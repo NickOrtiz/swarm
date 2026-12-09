@@ -5,6 +5,7 @@ import { mountHabitat } from './habitat/habitat';
 import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
 import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
+import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 
@@ -22,7 +23,15 @@ const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').mat
 const saved = sanitizeTuning(parseJson(storage.getItem(TUNING_KEY)), DEFAULT_TUNING);
 const tuning = prefersReduced ? { ...saved, reducedMotion: true } : saved;
 
-const world = new World({ seed, tuning, storage, openMicrophone: (deviceId) => MicrophoneSource.open(deviceId) });
+const world = new World({
+  seed,
+  tuning,
+  storage,
+  openMicrophone: (deviceId) => MicrophoneSource.open(deviceId),
+  openSpeech: onDeviceSpeech(),
+});
+// Push-to-talk is off until the owner opts in (and only if on-device recognition exists).
+let speechEnabled = false;
 
 const app = document.getElementById('app')!;
 const habitatEl = document.getElementById('habitat')!;
@@ -64,6 +73,21 @@ const habitat = mountHabitat(habitatEl, {
     stop: () => world.stopAudio(),
     listInputs: listAudioInputs,
   },
+  conversation: {
+    entries: () => world.conversation,
+    onChange: (l) => world.onConversation(l),
+    submit: (text) => world.submitPrompt(text, 'typed'),
+    clear: () => world.clearConversation(),
+  },
+  speech: {
+    status: () => onDeviceSpeechStatus(),
+    install: () => installOnDeviceSpeech(),
+    isEnabled: () => speechEnabled,
+    setEnabled: (v) => {
+      speechEnabled = v;
+    },
+    interim: () => world.speechInterim,
+  },
 });
 mountLaboratory(labEl, world);
 setLab(labOpen);
@@ -82,10 +106,11 @@ bindShortcuts({
   },
   x: { label: 'dismiss gag', down: () => world.dispatch({ type: 'gag.dismiss' }) },
   Space: {
-    label: 'attention (hold)',
-    down: () => world.dispatch({ type: 'attention.request' }),
-    up: () => world.dispatch({ type: 'attention.release' }),
+    label: 'attention / push-to-talk (hold)',
+    down: () => (speechEnabled ? void world.beginPushToTalk() : world.dispatch({ type: 'attention.request' })),
+    up: () => (speechEnabled ? void world.endPushToTalk() : world.dispatch({ type: 'attention.release' })),
   },
+  '/': { label: 'focus prompt', down: () => document.getElementById('prompt')?.focus() },
   Escape: { label: 'privacy stop', down: () => world.dispatch({ type: 'privacy.stop' }) },
   p: { label: 'resume', down: () => world.dispatch({ type: 'privacy.resume' }) },
   m: {
@@ -108,7 +133,16 @@ startLoop((dt) => {
 // ?scenario=<id> autoplays a fixture (reproducible demos); otherwise the boot
 // ritual: a short pause, then the wake-up stretch.
 const autoplay = world.scenarios.find((s) => s.id === params.get('scenario'));
-if (autoplay) {
+const preview = params.get('preview');
+if (preview === 'retrieval-found' || preview === 'retrieval-none') {
+  // Reference captures of the proposed retrieval animation: ?preview=retrieval-found&at=4000
+  world.dispatch({ type: 'command.wake' });
+  world.seek(3000);
+  world.setPaused(false);
+  world.previewRetrieval(preview === 'retrieval-found');
+  const at = Number(params.get('at'));
+  if (at > 0) world.seek(at);
+} else if (autoplay) {
   world.playScenario(autoplay);
   const at = Number(params.get('at'));
   if (at > 0) world.seek(Math.min(at, autoplay.durationMs));

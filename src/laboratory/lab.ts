@@ -263,6 +263,18 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     recMsg,
   );
 
+  // ── proposals: mock performance previews ───────────────────────────────
+  const proposals = section(
+    'Proposals (mock previews)',
+    h('p', { class: 'sub' }, 'Auditions of proposed performances. Not real retrieval — nothing is searched.'),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      btn('Retrieval: found', () => world.previewRetrieval(true)),
+      btn('Retrieval: nothing found', () => world.previewRetrieval(false)),
+    ),
+  );
+
   // ── audio ────────────────────────────────────────────────────────────────
   const meters = (['level', 'bass', 'mid', 'high', 'onset'] as const).map((k) => {
     const bar = h('meter', { min: 0, max: 1, value: 0, 'aria-label': k });
@@ -316,6 +328,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     status,
     triggers,
     tuning,
+    proposals,
     audio,
     presets,
     scenarios,
@@ -330,7 +343,9 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     const sc = world.scenario;
     stScenario.value = sc
       ? `${sc.scenario.title} ${(sc.progress * 100).toFixed(0)}%`
-      : world.recording
+      : world.previewing
+        ? 'mock preview'
+        : world.recording
         ? 'recording'
         : world.paused
           ? 'paused'

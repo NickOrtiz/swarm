@@ -1,0 +1,352 @@
+{
+ "id": "signs-and-symbols",
+ "title": "Signs & symbols",
+ "description": "Every M4 sign and symbol in turn, as scripted request results (mock). Watch unused dots tuck in behind each figure.",
+ "mock": true,
+ "seed": 9,
+ "durationMs": 65800,
+ "events": [
+  {
+   "at": 0,
+   "event": {
+    "type": "command.wake"
+   }
+  },
+  {
+   "at": 3500,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-1",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 4100,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-1",
+    "result": {
+     "tone": "greeting",
+     "message": "Hi! (scripted fixture)",
+     "source": "scripted",
+     "caption": "HI!"
+    }
+   }
+  },
+  {
+   "at": 7300,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-2",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 7900,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-2",
+    "result": {
+     "tone": "acknowledge",
+     "message": "Done. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "check"
+    }
+   }
+  },
+  {
+   "at": 11100,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-3",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 11700,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-3",
+    "result": {
+     "tone": "answer",
+     "message": "No. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "cross"
+    }
+   }
+  },
+  {
+   "at": 14900,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-4",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 15500,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-4",
+    "result": {
+     "tone": "uncertain",
+     "message": "Not sure. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "question"
+    }
+   }
+  },
+  {
+   "at": 18700,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-5",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 19300,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-5",
+    "result": {
+     "tone": "answer",
+     "message": "Look! (scripted fixture)",
+     "source": "scripted",
+     "symbol": "exclamation"
+    }
+   }
+  },
+  {
+   "at": 22500,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-6",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 23100,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-6",
+    "result": {
+     "tone": "answer",
+     "message": "An idea. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "lightbulb"
+    }
+   }
+  },
+  {
+   "at": 26300,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-7",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 26900,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-7",
+    "result": {
+     "tone": "answer",
+     "message": "This way. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "arrow"
+    }
+   }
+  },
+  {
+   "at": 30100,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-8",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 30700,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-8",
+    "result": {
+     "tone": "answer",
+     "message": "Takes a while. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "hourglass"
+    }
+   }
+  },
+  {
+   "at": 33900,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-9",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 34500,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-9",
+    "result": {
+     "tone": "answer",
+     "message": "Hmm\u2026 (scripted fixture)",
+     "source": "scripted",
+     "symbol": "ellipsis"
+    }
+   }
+  },
+  {
+   "at": 37700,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-10",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 38300,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-10",
+    "result": {
+     "tone": "answer",
+     "message": "Careful. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "warning"
+    }
+   }
+  },
+  {
+   "at": 41500,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-11",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 42100,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-11",
+    "result": {
+     "tone": "answer",
+     "message": "Stop. (scripted fixture)",
+     "source": "scripted",
+     "symbol": "stop"
+    }
+   }
+  },
+  {
+   "at": 45300,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-12",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 45900,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-12",
+    "result": {
+     "tone": "acknowledge",
+     "message": "Thanks! (scripted fixture)",
+     "source": "scripted",
+     "symbol": "smile"
+    }
+   }
+  },
+  {
+   "at": 49100,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-13",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 49700,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-13",
+    "result": {
+     "tone": "uncertain",
+     "message": "Can't answer yet. (scripted fixture)",
+     "source": "scripted",
+     "caption": "NOT YET"
+    }
+   }
+  },
+  {
+   "at": 52900,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-14",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 53500,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-14",
+    "result": {
+     "tone": "answer",
+     "message": "Try this. (scripted fixture)",
+     "source": "scripted",
+     "caption": "TRY THIS"
+    }
+   }
+  },
+  {
+   "at": 56700,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-15",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 57300,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-15",
+    "result": {
+     "tone": "answer",
+     "message": "Found it (mock). (scripted fixture)",
+     "source": "scripted",
+     "caption": "FOUND IT"
+    }
+   }
+  },
+  {
+   "at": 60500,
+   "event": {
+    "type": "request.start",
+    "requestId": "demo-16",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 61100,
+   "event": {
+    "type": "request.result",
+    "requestId": "demo-16",
+    "result": {
+     "tone": "acknowledge",
+     "message": "Saved (mock). (scripted fixture)",
+     "source": "scripted",
+     "caption": "SAVED"
+    }
+   }
+  }
+ ]
+}

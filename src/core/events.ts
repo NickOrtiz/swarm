@@ -5,6 +5,8 @@
  * Coordinates are normalized to the presentation surface: x, y in [0, 1],
  * origin top-left.
  */
+import type { RequestResult } from './requests';
+
 export type InputEvent =
   /** Ambient pointer movement. Never wakes a sleeping character or triggers AI. */
   | { type: 'pointer.move'; x: number; y: number }
@@ -38,7 +40,15 @@ export type InputEvent =
    * Perception's coarse, hysteresis-filtered "sustained sound" signal. Continuous
    * features (bands, onsets) go straight to the embodiment, never through here.
    */
-  | { type: 'audio.presence'; active: boolean };
+  | { type: 'audio.presence'; active: boolean }
+  /** Push-to-talk capture began / ended (only while attentive; intentional by construction). */
+  | { type: 'speech.start' }
+  | { type: 'speech.end' }
+  /** An owner request (typed or spoken) is being handled by the orchestrator. */
+  | { type: 'request.start'; requestId: string; via: 'typed' | 'speech' }
+  /** A validated result for a pending request. Stale ids are ignored. */
+  | { type: 'request.result'; requestId: string; result: RequestResult }
+  | { type: 'request.cancel'; requestId: string };
 
 export type InputEventType = InputEvent['type'];
 export type HumorFrequency = 'off' | 'low' | 'normal';

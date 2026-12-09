@@ -6,6 +6,7 @@ import {
   type Scenario,
   type TimedEvent,
   type TraceEntry,
+  type ExpressionIntent,
 } from '../core';
 import { TextEmbodiment } from '../communication/text-embodiment';
 import {
@@ -20,6 +21,24 @@ import {
 import type { LabAudioStatus, LabWorld, TuningValues } from '../laboratory/types';
 import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../perception/audio';
 import { SyntheticMusicSource } from '../perception/synthetic-audio';
+import type { OpenSpeech, SpeechCapture } from '../perception/speech';
+import { ALLOWED_ACTIONS, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
+import { ScriptedResponder } from '../cognition/scripted-responder';
+import { parseRequestResult } from '../core';
+
+export interface ConversationEntry {
+  id: number;
+  role: 'owner' | 'character';
+  text: string;
+  via?: 'typed' | 'speech';
+  /** For character entries: where the content came from. */
+  source?: 'scripted' | 'model' | 'knowledge';
+  symbol?: string;
+  caption?: string;
+}
+
+/** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
+const MIN_THINK_MS = 700;
 import { SCENARIOS } from '../../fixtures/scenarios';
 
 /**
@@ -60,6 +79,17 @@ export class World implements LabWorld {
   private features: AudioFeatures | null = null;
   private audioError: string | null = null;
   private readonly openMicrophone: ((deviceId?: string) => Promise<AudioSource>) | null;
+  private readonly openSpeech: OpenSpeech | null;
+  private readonly responder: Responder;
+  private requestCounter = 0;
+  private replies: Array<{ id: string; response: Response; readyAt: number }> = [];
+  private speech: SpeechCapture | null = null;
+  private pttHeld = false;
+  readonly conversation: ConversationEntry[] = [];
+  private entryCounter = 0;
+  private readonly conversationL = new Set<() => void>();
+  /** A mock performance audition that bypasses the runtime (Laboratory only). */
+  private preview: { steps: Array<{ intent: ExpressionIntent; ms: number }>; index: number; elapsed: number } | null = null;
 
   constructor(options: {
     seed: number;
@@ -67,11 +97,16 @@ export class World implements LabWorld {
     storage: KeyValueStore;
     /** Host adapter for an opt-in microphone; absent where unsupported. */
     openMicrophone?: (deviceId?: string) => Promise<AudioSource>;
+    /** Host adapter for on-device push-to-talk; absent where unsupported. */
+    openSpeech?: OpenSpeech;
+    responder?: Responder;
   }) {
     this.seed = options.seed;
     this.tuning = options.tuning;
     this.presets = new PresetStore(options.storage);
     this.openMicrophone = options.openMicrophone ?? null;
+    this.openSpeech = options.openSpeech ?? null;
+    this.responder = options.responder ?? new ScriptedResponder();
     this.build(options.seed);
   }
 
@@ -79,6 +114,8 @@ export class World implements LabWorld {
 
   private build(seed: number): void {
     this.stopAudio('world reset');
+    this.abortSpeech();
+    this.replies = [];
     this.scenarioAudio = null;
     this.detach.forEach((d) => d());
     this.body?.dispose();
@@ -96,6 +133,8 @@ export class World implements LabWorld {
         // Privacy stop and sleep end capture immediately, inside the same dispatch.
         if (e.type === 'transition' && (e.to === 'stopped' || e.to === 'dormant')) {
           this.stopAudio(e.to === 'stopped' ? 'privacy stop' : 'sleep');
+          this.abortSpeech();
+          this.replies = [];
         }
         this.traceL.forEach((f) => f(e));
       }),
@@ -128,9 +167,12 @@ export class World implements LabWorld {
         this.player = null;
         this.changed();
       }
+    } else if (this.preview) {
+      this.advancePreview(dt);
     } else {
       this.runtime.advance(dt);
     }
+    this.flushReplies();
     this.body.step(dt);
   }
 
@@ -138,6 +180,7 @@ export class World implements LabWorld {
 
   /** Live input from the user (pointer, keyboard, buttons). */
   dispatch(event: InputEvent): void {
+    if (this.preview && event.type !== 'pointer.move' && event.type !== 'pointer.leave') this.endPreview();
     // Privacy stop always works, including during scenario playback.
     if (event.type === 'privacy.stop' && this.player) this.stopScenario();
     // Other live input is ignored during playback so replays stay reproducible.
@@ -243,6 +286,177 @@ export class World implements LabWorld {
     this.features = features;
     this.body.setAudioFeatures(features);
     if (presence !== undefined && active === this.audio) this.dispatch({ type: 'audio.presence', active: presence });
+  }
+
+  // ── performance previews (proposals; mock, Laboratory only) ─────────────
+
+  get previewing(): boolean {
+    return this.preview !== null;
+  }
+
+  /**
+   * Proposed M5 retrieval animation, as a labeled mock: loading spin, then a
+   * result dot lights up and the camera zooms in (or, with nothing found, a shrug).
+   * Drives the body directly; the runtime is held still until it ends.
+   */
+  previewRetrieval(found: boolean): void {
+    if (this.player || this.runtime.snapshot().state === 'stopped') return;
+    const id = (s: string) => `preview-${s}-${this.runtime.snapshot().now.toFixed(0)}`;
+    const steps: Array<{ intent: ExpressionIntent; ms: number }> = [
+      { intent: { requestId: id('search'), kind: 'search', intensity: 0.6, mock: true }, ms: 2000 },
+      found
+        ? { intent: { requestId: id('found'), kind: 'discover', intensity: 0.8, durationMs: 4600, referenceId: 'mock-note', mock: true }, ms: 4600 }
+        : { intent: { requestId: id('none'), kind: 'discover', intensity: 0.5, durationMs: 2600, variant: 'none', mock: true }, ms: 2600 },
+    ];
+    this.preview = { steps, index: 0, elapsed: 0 };
+    this.body.perform(steps[0]!.intent);
+    this.text.perform(steps[0]!.intent);
+    this.changed();
+  }
+
+  private advancePreview(dt: number): void {
+    const pv = this.preview!;
+    pv.elapsed += dt;
+    if (pv.elapsed < pv.steps[pv.index]!.ms) return;
+    pv.index++;
+    pv.elapsed = 0;
+    const next = pv.steps[pv.index];
+    if (!next) return this.endPreview();
+    this.body.perform(next.intent);
+    this.text.perform(next.intent);
+  }
+
+  private endPreview(): void {
+    if (!this.preview) return;
+    this.preview = null;
+    const current = this.runtime.snapshot().current;
+    if (current) this.body.perform(current);
+    this.changed();
+  }
+
+  // ── communication (M4) ───────────────────────────────────────────────────
+
+  /** Owner prompt (typed or transcribed). Returns an error message if refused. */
+  submitPrompt(raw: string, via: 'typed' | 'speech' = 'typed'): string | null {
+    const text = raw.replace(/\s+/g, ' ').trim();
+    if (!text) return 'Type something first.';
+    if (text.length > MAX_PROMPT_CHARS) return `Keep it under ${MAX_PROMPT_CHARS} characters.`;
+    if (this.player) return 'Stop the scenario first.';
+    if (this.runtime.snapshot().state === 'stopped') return 'Paused for privacy. Resume first.';
+    const id = `req-${++this.requestCounter}`;
+    this.log({ role: 'owner', text, via });
+    this.dispatch({ type: 'request.start', requestId: id, via });
+    if (this.runtime.snapshot().pendingRequest !== id) return 'Busy with something important (warning). Dismiss it first.';
+    const startedAt = this.runtime.snapshot().now;
+    this.responder.respond(text).then(
+      (response) => this.replies.push({ id, response, readyAt: startedAt + MIN_THINK_MS }),
+      () =>
+        this.replies.push({
+          id,
+          response: { result: { tone: 'error', caption: 'OOPS', message: 'Something went wrong while answering.', source: 'scripted' } },
+          readyAt: startedAt,
+        }),
+    );
+    return null;
+  }
+
+  cancelRequest(): void {
+    const id = this.runtime.snapshot().pendingRequest;
+    if (id) this.dispatch({ type: 'request.cancel', requestId: id });
+    this.replies = [];
+  }
+
+  private flushReplies(): void {
+    if (!this.replies.length) return;
+    const now = this.runtime.snapshot().now;
+    const due = this.replies.filter((r) => r.readyAt <= now);
+    if (!due.length) return;
+    this.replies = this.replies.filter((r) => r.readyAt > now);
+    for (const { id, response } of due) {
+      if (this.runtime.snapshot().pendingRequest !== id) continue; // superseded, cancelled or abandoned
+      let result;
+      try {
+        result = parseRequestResult(response.result);
+      } catch {
+        result = { tone: 'error' as const, caption: 'OOPS', message: 'I produced an invalid reply, so I discarded it.', source: 'scripted' as const };
+      }
+      this.dispatch({ type: 'request.result', requestId: id, result });
+      this.log({
+        role: 'character',
+        text: result.message,
+        source: result.source,
+        ...(result.symbol ? { symbol: result.symbol } : {}),
+        ...(result.caption ? { caption: result.caption } : {}),
+      });
+      const action = response.action;
+      if (action && ALLOWED_ACTIONS.has(action.type)) this.dispatch({ type: action.type });
+    }
+  }
+
+  get speechAvailable(): boolean {
+    return this.openSpeech !== null;
+  }
+
+  /** Push-to-talk pressed: attention first, then on-device capture. */
+  async beginPushToTalk(): Promise<void> {
+    if (this.pttHeld) return;
+    this.pttHeld = true;
+    this.dispatch({ type: 'attention.request' });
+    if (!this.openSpeech || this.runtime.snapshot().state !== 'attentive') return;
+    try {
+      const capture = await this.openSpeech();
+      if (!this.pttHeld || this.runtime.snapshot().state !== 'attentive') {
+        capture.abort();
+        return;
+      }
+      this.speech = capture;
+      this.dispatch({ type: 'speech.start' });
+    } catch (e) {
+      this.log({ role: 'character', text: `Speech input failed: ${(e as Error).message}`, source: 'scripted' });
+    }
+  }
+
+  /** Push-to-talk released: finish capture and submit the transcript, if any. */
+  async endPushToTalk(): Promise<void> {
+    if (!this.pttHeld) return;
+    this.pttHeld = false;
+    const capture = this.speech;
+    this.speech = null;
+    if (!capture) {
+      this.dispatch({ type: 'attention.release' });
+      return;
+    }
+    const text = await capture.stop();
+    if (this.runtime.snapshot().state !== 'listening') return; // privacy stop / sleep in the meantime
+    this.dispatch({ type: 'speech.end' });
+    if (text.trim()) this.submitPrompt(text, 'speech');
+    else this.dispatch({ type: 'attention.release' });
+  }
+
+  get speechInterim(): string {
+    return this.speech?.interim ?? '';
+  }
+
+  private abortSpeech(): void {
+    this.pttHeld = false;
+    this.speech?.abort();
+    this.speech = null;
+  }
+
+  onConversation(l: () => void): () => void {
+    this.conversationL.add(l);
+    return () => this.conversationL.delete(l);
+  }
+
+  clearConversation(): void {
+    this.conversation.length = 0;
+    this.conversationL.forEach((f) => f());
+  }
+
+  private log(entry: Omit<ConversationEntry, 'id'>): void {
+    this.conversation.push({ id: ++this.entryCounter, ...entry });
+    if (this.conversation.length > 50) this.conversation.shift();
+    this.conversationL.forEach((f) => f());
   }
 
   setHumor(frequency: HumorFrequency): void {

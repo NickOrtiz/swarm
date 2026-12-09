@@ -2,6 +2,7 @@ import type { AmbientHabit, CharacterDefinition, GagDefinition } from './charact
 import type { IntentSink } from './embodiment';
 import type { HumorFrequency, InputEvent } from './events';
 import type { ExpressionIntent, FocusPoint, IntentKind } from './intents';
+import type { RequestResult } from './requests';
 import { createRng, type Rng } from './rng';
 
 /**
@@ -24,7 +25,10 @@ export type RuntimeState =
   | 'celebrating'
   | 'playing'
   | 'warning'
-  | 'music'; // responding to sustained music in manual music mode
+  | 'music' // responding to sustained music in manual music mode
+  | 'listening' // push-to-talk capture in progress
+  | 'thinking' // an owner request is pending
+  | 'presenting'; // showing a request's result
 
 export type TraceEntry =
   | { t: number; type: 'event'; event: InputEvent }
@@ -43,6 +47,8 @@ export interface RuntimeSnapshot {
   musicMode: boolean;
   /** Perception reports sustained sound. */
   soundActive: boolean;
+  /** Id of the owner request currently pending, if any. */
+  pendingRequest: string | null;
   timeScale: number;
   lastActivityAt: number;
 }
@@ -61,6 +67,7 @@ interface EnterExtra {
   gag?: GagDefinition;
   mock?: boolean;
   habit?: AmbientHabit;
+  result?: RequestResult;
 }
 
 /** States in which a gag or ambient habit would be an interruption. */
@@ -94,6 +101,7 @@ export class CharacterRuntime {
   private humor: HumorFrequency;
   private musicMode = false;
   private soundActive = false;
+  private pending: { id: string; via: 'typed' | 'speech' } | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
   private readonly gagCooldownUntil = new Map<string, number>();
@@ -134,6 +142,7 @@ export class CharacterRuntime {
       humor: this.humor,
       musicMode: this.musicMode,
       soundActive: this.soundActive,
+      pendingRequest: this.pending?.id ?? null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
     };
@@ -164,6 +173,16 @@ export class CharacterRuntime {
         break;
       case 'attentive':
         if (this.now - this.stateSince >= t.attentionTimeoutMs) this.settle('attention timeout');
+        break;
+      case 'thinking':
+        if (this.pending && this.now - this.stateSince >= t.thinkingTimeoutMs) {
+          const id = this.pending.id;
+          this.pending = null;
+          this.trace({ t: this.now, type: 'cancel', requestId: id, reason: 'request timed out' });
+          this.enter('presenting', 'request timed out', {
+            result: { tone: 'uncertain', caption: 'NOT YET', message: 'That took too long, so I stopped. Nothing was answered.', source: 'scripted' },
+          });
+        }
         break;
       case 'idle':
         if (this.now - this.lastActivityAt >= t.sleepAfterMs) {
@@ -223,7 +242,7 @@ export class CharacterRuntime {
         if (this.state === 'warning') return this.drop(event.type, 'warning active');
         return this.enter('attentive', 'attention requested');
       case 'attention.release':
-        if (this.state !== 'attentive') return this.drop(event.type, 'not attentive');
+        if (this.state !== 'attentive' && this.state !== 'listening') return this.drop(event.type, 'not attentive');
         this.markActivity();
         return this.settle('attention released');
       case 'warning.raise':
@@ -251,6 +270,33 @@ export class CharacterRuntime {
         return this.enter('waking', 'privacy resumed');
       case 'settings.humor':
         this.humor = event.frequency;
+        return;
+      case 'speech.start':
+        if (this.state !== 'attentive') return this.drop(event.type, 'speech requires attention first');
+        this.markActivity();
+        return this.enter('listening', 'push-to-talk');
+      case 'speech.end':
+        if (this.state !== 'listening') return this.drop(event.type, 'not listening');
+        return this.enter('attentive', 'speech ended');
+      case 'request.start':
+        if (this.state === 'warning') return this.drop(event.type, 'warning active');
+        if (this.pending) this.trace({ t: this.now, type: 'cancel', requestId: this.pending.id, reason: 'superseded by a new request' });
+        this.pending = { id: event.requestId, via: event.via };
+        this.markActivity();
+        return this.enter('thinking', `request ${event.requestId} (${event.via})`);
+      case 'request.result': {
+        if (!this.pending || this.pending.id !== event.requestId) return this.drop(event.type, 'stale result');
+        this.pending = null;
+        this.markActivity();
+        const r = event.result;
+        if (r.tone === 'action' && !r.caption && !r.symbol) return this.settle(`request ${event.requestId} done`);
+        return this.enter('presenting', `result for ${event.requestId}`, { result: r });
+      }
+      case 'request.cancel':
+        if (!this.pending || this.pending.id !== event.requestId) return this.drop(event.type, 'no such pending request');
+        this.pending = null;
+        this.trace({ t: this.now, type: 'cancel', requestId: event.requestId, reason: 'cancelled' });
+        if (this.state === 'thinking') return this.settle('request cancelled');
         return;
       case 'audio.mode':
         this.musicMode = event.mode === 'music';
@@ -389,6 +435,10 @@ export class CharacterRuntime {
       // Hosts stop capture on privacy stop and sleep; music mode must be re-enabled by the owner.
       this.musicMode = false;
       this.soundActive = false;
+      if (this.pending) {
+        this.trace({ t: this.now, type: 'cancel', requestId: this.pending.id, reason: `request abandoned: ${to}` });
+        this.pending = null;
+      }
     }
     this.state = to;
     this.stateSince = this.now;
@@ -425,6 +475,23 @@ export class CharacterRuntime {
         return base('idle', 0.3);
       case 'music':
         return base('music', 0.6);
+      case 'listening':
+        return base('listen', 0.6);
+      case 'thinking':
+        return base('think', 0.5);
+      case 'presenting': {
+        const r = extra.result!;
+        const kind: IntentKind = r.tone === 'uncertain' || r.tone === 'error' ? 'uncertain' : 'present';
+        const ms = Math.min(t.presentMaxMs, t.presentBaseMs + r.message.length * t.presentPerCharMs);
+        return {
+          ...base(kind, r.tone === 'greeting' ? 0.8 : 0.6),
+          durationMs: Math.round(ms * scale),
+          message: r.message,
+          variant: r.tone,
+          ...(r.caption ? { caption: r.caption } : {}),
+          ...(r.symbol ? { symbol: r.symbol } : {}),
+        };
+      }
       case 'curious':
         return extra.focus ? { ...base('notice', 0.5), focus: extra.focus } : base('notice', 0.5);
       case 'attentive':

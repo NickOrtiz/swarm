@@ -1,6 +1,6 @@
-# Implementation status — M0–M2
+# Implementation status — M0–M4
 
-**Date:** 2026-12-08 · **Scope:** M0 (foundation), M1 (physical entity), M2 (character laboratory), a personality pass, and the approved pre-M3 audio spike (manual music mode).
+**Date:** 2026-12-08 · **Scope:** M0 (foundation), M1 (physical entity), M2 (character laboratory), a personality pass, the approved pre-M3 audio spike (manual music mode), and M4 (communication). A proposed retrieval performance is previewable as a labeled mock.
 
 ## Run it
 
@@ -9,7 +9,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5173
 pnpm check        # typecheck + tests
 pnpm build        # production bundle in dist/
-pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (30 checks)
+pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (50 checks)
 ```
 
 URL parameters:
@@ -17,11 +17,12 @@ URL parameters:
 | Param | Effect |
 |---|---|
 | `?seed=42` | Seed for the live world (default 1) |
-| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `music-session`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
+| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `signs-and-symbols`, `conversation`, `music-session`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
 | `?scenario=first-contact&at=15400` | Fast-forward to 15.4 s and pause: a reproducible reference frame |
 | `?lab` | Force the Laboratory open |
+| `?preview=retrieval-found&at=5500` | Reference frame of the **proposed** retrieval animation (mock; also `retrieval-none`) |
 
-Keyboard: click the stage to poke · `W` wake · `S` sleep · `D` delight · hold `Space` for attention · `G` REALLY? gag · `X` dismiss gag · `Esc` privacy stop (works even while typing) · `P` resume · `M` reduced motion · `.` pause · `L` Laboratory.
+Keyboard: click the stage to poke · `W` wake · `S` sleep · `D` delight · hold `Space` for attention (or push-to-talk when enabled) · `/` focus the prompt · `G` REALLY? gag · `X` dismiss gag · `Esc` privacy stop (works even while typing) · `P` resume · `M` reduced motion · `.` pause · `L` Laboratory.
 
 ## Reproducible demo (Demo 1 — First contact)
 
@@ -140,7 +141,7 @@ Everything is local. Music mode uses your real microphone only when you turn it 
 
 ## Next smallest step
 
-A director review session: run Demo 1, tune cohesion, elasticity and energy, and save an approved "Mote v1" preset. Then capture reference frames with `?scenario=…&at=…`.
+(Updated after M4.) Try a few typed prompts and the *Proposals* previews in the Lab, then approve or redirect the retrieval performance before M5 builds on it. After that: a director review session: run Demo 1, tune cohesion, elasticity and energy, and save an approved "Mote v1" preset. Then capture reference frames with `?scenario=…&at=…`.
 
 ### Audio experiment (pre-M3 spike) — implemented 2026-12-08
 
@@ -175,3 +176,70 @@ The Laboratory's **♪ Synthetic band (mock)** does the same without a mic. `?sc
 - The mic is off after every reload and after sleep, by design. Each session starts with an explicit click.
 
 **Next smallest step:** a 10-minute tuning session with your guitar, adjusting thresholds, dance amplitude and the shimmer from highs. Then decide whether to add tempo-locked sways or a music/speech classifier spike for M3.
+
+
+## M4 — Communication (implemented 2026-12-08)
+
+**What works**
+
+- **Typed prompts.** The Habitat has a prompt box (`/` focuses it, Enter sends). Prompts are trimmed and limited to 1–500 characters. They're refused during a privacy stop or scenario playback.
+- **Request lifecycle in the shared runtime** (`request.start` / `request.result` / `request.cancel`):
+  - Mote goes thinking → presenting → back to rest, or back to music if a song is still playing.
+  - A newer request supersedes an older one, and the trace records the cancellation.
+  - Stale results are dropped.
+  - Thinking times out after 15 s into an honest "NOT YET".
+  - Privacy stop and sleep abandon the pending request.
+  - A warning blocks new requests.
+- **Validated results.** `RequestResult` is checked before it reaches the body:
+  - tone comes from an enum
+  - a sign caption must match `^[A-Z?!. ]{1,12}$`
+  - a symbol must come from an 11-item vocabulary
+  - the message is capped at 2000 characters, and the source is labeled
+  - an invalid reply is replaced by an error result
+
+  Nothing a responder returns can direct animation beyond that vocabulary.
+- **Short visual, long readable.** Mote forms a sign or symbol (check, cross, question, exclamation, lightbulb, arrow, hourglass, ellipsis, warning, stop, and smile as a body formation). The full message goes to the readable line and to a quiet, hideable conversation panel with `aria-live`. The panel is badged **SCRIPTED** and holds an in-memory log of 50 entries that is never persisted. How long a reply is presented scales with message length (2.4–6 s).
+- **Hidden spare dots (director request).** Dots a figure doesn't need now tuck in behind a figure dot and fade out, instead of hanging below. They are never removed or respawned, so particle identity is conserved, and they fade back in afterwards.
+- **Scripted responder** (`src/cognition/`, host- and character-independent):
+  - It's deterministic and honest. It handles greetings, thanks, praise and help.
+  - It maps "dance", "sleep" and "wake" only onto an allowlist of three runtime commands.
+  - Questions get "NOT YET: no knowledge source or AI is connected, and I won't guess."
+  - Prompts are treated as data, never as instructions.
+- **Push-to-talk (experiment).** This uses Web Speech **only when the browser reports on-device recognition** (`processLocally`). If the language pack can be downloaded, an install button appears; otherwise speech stays disabled with an explanation. It never falls back to cloud transcription.
+  - It's off until opted in. Holding Space requests attention and then starts listening, with the live transcript shown in the readable line. Releasing Space submits the transcript.
+  - Privacy stop and sleep abort capture immediately.
+- **Lab and fixtures:** `signs-and-symbols` (every figure in turn) and `conversation` (stale, superseded, cancelled and privacy-abandoned requests).
+
+**Verified:** 86 tests pass. They cover:
+- the request lifecycle: stale, supersede, cancel, privacy, sleep, timeout, music return and warning block
+- result validation
+- the responder, including its honesty and that it ignores injection text
+- World prompt orchestration, including the minimum 700 ms think pacing, the allowlisted action and privacy discarding a pending reply
+- push-to-talk with a fake capture: the transcript becomes a request, an empty transcript just releases attention, and privacy aborts capture
+- that every symbol forms from existing dots (≥85% of figure points covered)
+- that spare dots hide and come back
+- the cognition boundary
+- the retrieval preview
+
+`pnpm smoke` (50 checks) also covers the prompt focus key, a typed greeting reaching HI!, the conversation panel, and an honest NOT YET. Frames of the signs and symbols were inspected in headless Chrome.
+
+**Not verified / limitations**
+- **Real speech has not been exercised.** Headless Chrome reports the on-device pack as "downloadable", so only the fake-capture path is tested. Whether your Chrome offers on-device recognition depends on version and platform.
+- The responder is intentionally tiny, and its replies will feel limited until M5.
+- Symbols were checked as still frames, not for timing or charm.
+
+### Proposal: retrieval performance (for M5 — needs director approval)
+
+This was requested as a proposal and is implemented only as a **labeled mock preview**: Laboratory → *Proposals*, or `?preview=retrieval-found`. Nothing is searched.
+
+1. **Search — loading spin.** When a real retrieval starts, the dots gather into a ring that spins up. A brighter "comet head" runs ahead and the tail fades behind it. The dots keep their angular order, so they never cross.
+2. **Discover — highlight and zoom.** The ring slows. One dot lights up in the accent colour with a soft halo while the rest dim. It drifts to the centre and the camera zooms in about 5.5×, then eases back out as the dots regroup.
+   - In M5, the dot is chosen by the **real result id**, and the same note always gets the same dot.
+   - The readable panel shows the actual title, path and freshness beside it.
+3. **Nothing found.** The ring collapses into a small shrug, with no highlight and no zoom. It never fakes a find, which fits the brief's "real IDs only" rule for the discovery dance.
+4. **Reduced motion.** The ring spins at 15% speed and the zoom is capped at about 1.3×.
+
+Open questions for you:
+- Should the zoom lead into showing the note (for example, the dot "opens" into the readable card)?
+- For multiple results, should several dots light up with the best one zoomed, or only the top result?
+- Is 2 s of spinning the right minimum, or should the spin last only as long as the real search?

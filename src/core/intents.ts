@@ -6,12 +6,18 @@
  * Deliberately excluded: particle counts, formations, voices or any other
  * anatomy. Character-specific hints travel as the opaque `variant` string.
  */
+import type { SymbolId } from './requests';
+
 export type IntentKind =
   | 'wake' // coming online from rest
   | 'idle' // present, nothing happening
   | 'notice' // curious about something at `focus`
   | 'music' // moving with music that is playing
   | 'attend' // gathering attention for the owner
+  | 'listen' // receiving intentional speech
+  | 'present' // showing a short response (sign / symbol) with readable text
+  | 'search' // a real retrieval is in progress (M5); previews are mock
+  | 'discover' // retrieval finished: highlight actual result ids (or none)
   | 'celebrate' // delight / success
   | 'play' // a short gag or ambient habit
   | 'warn' // important information, no comedy
@@ -34,6 +40,8 @@ export interface ExpressionIntent {
   durationMs?: number;
   /** Short text a body may render as a sign (e.g. "REALLY?"). Always also shown as readable text. */
   caption?: string;
+  /** Semantic symbol to express (check, question, light bulb…). */
+  symbol?: SymbolId;
   /** Longer readable text for a secondary panel. */
   message?: string;
   focus?: FocusPoint;

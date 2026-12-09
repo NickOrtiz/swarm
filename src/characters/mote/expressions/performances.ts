@@ -37,6 +37,18 @@ export interface Pose {
   stray: number;
   /** 0..1 — sleepy "snore bubbles" rising from the top. */
   puff: number;
+  /** 0..1 — particles form a spinning loading ring. */
+  ring: number;
+  /** Ring rotation speed, rad/s. */
+  ringSpin: number;
+  /** 0..1 — one result dot lights up (retrieval). */
+  highlight: number;
+  /** 0..1 — the highlighted dot drifts to the centre of the body. */
+  highlightPull: number;
+  /** 0..1 — how much the other dots dim. */
+  dim: number;
+  /** Camera zoom toward the highlighted dot (1 = none). */
+  zoom: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -57,6 +69,12 @@ export const NEUTRAL: Pose = {
   scout: 0,
   stray: 0,
   puff: 0,
+  ring: 0,
+  ringSpin: 0,
+  highlight: 0,
+  highlightPull: 0,
+  dim: 0,
+  zoom: 1,
 };
 
 export interface PerformanceContext {
@@ -363,10 +381,37 @@ export function performPose(ctx: PerformanceContext): Pose {
     case 'warn':
       // Clear, restrained, no comedy: no jitter, swirl or bounce.
       return { ...NEUTRAL, sx: 0.9, sy: 0.9, brightness: 1, liveliness: 0.3, sign: seg(ctx.elapsed, 0.1, 0.6), signText: intent.caption ?? '!' };
-    case 'uncertain':
-      return { ...NEUTRAL, tilt: 0.12, sign: seg(ctx.elapsed, 0.2, 0.8), signText: '?' };
-    case 'think':
-      return { ...NEUTRAL, sx: 0.9, sy: 0.9, swirl: 0.8, liveliness: 0.6 };
+    case 'listen': {
+      // Open, receptive posture with a slow "ear" pulse; no fidgeting while listening.
+      const t = ctx.elapsed;
+      return {
+        ...NEUTRAL,
+        sx: 1.08 + 0.025 * Math.sin(t * 3),
+        sy: 0.95 - 0.02 * Math.sin(t * 3),
+        oy: -0.06,
+        tilt: 0.07 * Math.sin(t * 0.8),
+        liveliness: 0.6,
+        breathe: 0.4,
+        brightness: 1,
+      };
+    }
+    case 'think': {
+      // Controlled internal circulation with a thoughtful sway.
+      const t = ctx.elapsed;
+      return { ...NEUTRAL, sx: 0.9, sy: 0.92, swirl: 1.2, tilt: 0.1 * Math.sin(t * 1.3), oy: -0.04 * Math.abs(Math.sin(t * 2)), liveliness: 0.7, brightness: 0.95 };
+    }
+    case 'present':
+      return presentPose(ctx);
+    case 'search':
+      return searchPose(ctx);
+    case 'discover':
+      return discoverPose(ctx);
+    case 'uncertain': {
+      // Honest hesitation: a slow head tilt and a question (or the given sign).
+      const fig = figureKey(intent) ?? '#question';
+      const amount = ctx.progress === null ? seg(ctx.elapsed, 0.2, 0.8) : envelope(p, 0.08, 0.22, 0.86, 0.97);
+      return { ...NEUTRAL, tilt: 0.14 * Math.sin(ctx.elapsed * 1.1), sx: 0.96, liveliness: 0.6, sign: amount, signText: fig };
+    }
   }
 }
 
@@ -409,6 +454,74 @@ function celebrateBounces(p: number): Pose {
     NEUTRAL,
   );
   return { ...pose, smile: envelope(p, 0.6, 0.7, 0.9, 0.98) };
+}
+
+/** Loading: gather, then spin up into a ring with a comet-tail glow. */
+function searchPose(ctx: PerformanceContext): Pose {
+  const t = ctx.elapsed;
+  const ring = seg(t, 0.05, 0.5);
+  return { ...NEUTRAL, ring, ringSpin: 2 + 4 * seg(t, 0.2, 1), sx: 1 - 0.1 * ring, sy: 1 - 0.1 * ring, liveliness: 0.4, brightness: 0.95 };
+}
+
+/**
+ * Retrieval result. Found: the ring slows, one dot (an actual result id in M5)
+ * lights up while the others dim and regroup, then the camera zooms in on it.
+ * None: the ring slows and collapses into a small shrug — no fake highlight.
+ */
+function discoverPose(ctx: PerformanceContext): Pose {
+  const p = ctx.progress ?? Math.min(1, ctx.elapsed / 4);
+  const slow = 1 - seg(p, 0, 0.3);
+  if (ctx.intent.variant === 'none') {
+    const shrug = envelope(p, 0.35, 0.5, 0.7, 0.9);
+    return {
+      ...NEUTRAL,
+      ring: 1 - seg(p, 0.1, 0.4),
+      ringSpin: 6 * slow,
+      sx: 1 + 0.15 * shrug,
+      sy: 1 - 0.18 * shrug,
+      oy: 0.08 * shrug,
+      tilt: 0.12 * shrug,
+      brightness: 0.75,
+    };
+  }
+  return {
+    ...NEUTRAL,
+    ring: 1 - seg(p, 0.2, 0.45),
+    ringSpin: 6 * slow,
+    highlight: seg(p, 0.15, 0.3) * (1 - seg(p, 0.92, 1)),
+    highlightPull: seg(p, 0.3, 0.5),
+    dim: seg(p, 0.2, 0.4) * (1 - seg(p, 0.85, 1)),
+    zoom: 1 + 4.5 * envelope(p, 0.45, 0.7, 0.8, 0.97),
+    liveliness: 0.5,
+    brightness: 0.95,
+  };
+}
+
+/** The figure to form for an intent: its sign text, else "#<symbol>" (smile is handled as a body formation). */
+function figureKey(intent: ExpressionIntent): string | null {
+  if (intent.caption) return intent.caption;
+  if (intent.symbol && intent.symbol !== 'smile') return `#${intent.symbol}`;
+  return null;
+}
+
+/** Show a short response: little anticipation, pop the sign/symbol, hold with a happy bob, dissolve. */
+function presentPose(ctx: PerformanceContext): Pose {
+  const p = ctx.progress ?? Math.min(1, ctx.elapsed / 3);
+  const greeting = ctx.intent.variant === 'greeting';
+  const pose = keyframes(
+    p,
+    [
+      { p: 0, sx: 1, sy: 1 },
+      { p: 0.06, sx: 1.14, sy: 0.8, oy: 0.08, brightness: 1 },
+      { p: 0.14, sx: 0.94, sy: 1.08, oy: greeting ? -0.45 : -0.15 },
+      { p: 0.22, sx: 1, sy: 1, oy: 0 },
+      { p: 1, sx: 1, sy: 1, brightness: 0.9 },
+    ],
+    NEUTRAL,
+  );
+  const fig = figureKey(ctx.intent);
+  const smile = ctx.intent.symbol === 'smile' ? envelope(p, 0.1, 0.2, 0.85, 0.97) : 0;
+  return { ...pose, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '', smile };
 }
 
 /**
@@ -546,7 +659,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // Signs fade out of the old pose rather than snapping.

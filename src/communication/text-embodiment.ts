@@ -65,6 +65,18 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
       return `${name} wakes up and stretches.`;
     case 'idle':
       return `${name} is resting quietly, breathing.`;
+    case 'search':
+      return `${name} spins up, searching…${intent.mock ? ' [mock preview]' : ''}`;
+    case 'discover':
+      return intent.variant === 'none'
+        ? `${name} found nothing and shrugs.${intent.mock ? ' [mock preview]' : ''}`
+        : `${name} found something and zooms in on it.${intent.mock ? ' [mock preview]' : ''}`;
+    case 'listen':
+      return `${name} is listening.`;
+    case 'present': {
+      const shown = intent.caption ? `“${intent.caption}”` : intent.symbol ? `a ${intent.symbol} symbol` : 'its answer';
+      return `${name} shows ${shown}.${intent.message ? ` ${intent.message}` : ''}`;
+    }
     case 'music':
       return `${name} feels the music and starts to dance.`;
     case 'notice':
@@ -85,7 +97,7 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
         ? `${name} is paused for privacy. Nothing is being observed.`
         : `${name} curls up and sleeps.`;
     case 'uncertain':
-      return `${name} hesitates — not sure.${caption}`;
+      return `${name} hesitates — not sure.${caption}${intent.message ? ` ${intent.message}` : ''}`;
     case 'think':
       return `${name} is thinking.`;
   }

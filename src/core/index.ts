@@ -4,5 +4,6 @@ export * from './events';
 export * from './intents';
 export * from './rng';
 export * from './runtime';
+export * from './requests';
 export * from './scenario';
 export * from './validate';

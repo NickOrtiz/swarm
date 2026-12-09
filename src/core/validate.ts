@@ -4,7 +4,10 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  * Runtime validation for data crossing an external boundary (fixture files,
  * imported recordings). Hand-written to avoid a schema dependency for now.
  */
-export class ValidationError extends Error {}
+import { ValidationError } from './validate-error';
+import { parseRequestResult, REQUEST_ID } from './requests';
+
+export { ValidationError };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isUnit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -20,6 +23,8 @@ const SIMPLE = new Set([
   'gag.dismiss',
   'privacy.stop',
   'privacy.resume',
+  'speech.start',
+  'speech.end',
 ]);
 
 export function parseInputEvent(raw: unknown): InputEvent {
@@ -57,6 +62,16 @@ export function parseInputEvent(raw: unknown): InputEvent {
     case 'audio.presence':
       if (typeof raw.active !== 'boolean') throw new ValidationError('audio.presence needs active: boolean');
       return { type, active: raw.active };
+    case 'request.start':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      if (raw.via !== 'typed' && raw.via !== 'speech') throw new ValidationError('request.start via must be typed or speech');
+      return { type, requestId: raw.requestId, via: raw.via };
+    case 'request.result':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      return { type, requestId: raw.requestId, result: parseRequestResult(raw.result) };
+    case 'request.cancel':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      return { type, requestId: raw.requestId };
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };

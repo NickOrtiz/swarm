@@ -30,6 +30,12 @@ export interface BehaviorTiming {
   /** Accumulated normalized pointer travel needed to count as novelty. */
   curiosityNoveltyThreshold: number;
   attentionTimeoutMs: number;
+  /** Give up on a pending request after this long (honest NOT YET). */
+  thinkingTimeoutMs: number;
+  /** Presentation time: base + per character of message, capped. */
+  presentBaseMs: number;
+  presentPerCharMs: number;
+  presentMaxMs: number;
   /** Inactivity before the character falls asleep on its own. */
   sleepAfterMs: number;
   /** Minimum gap between any two jokes, per humor frequency. */

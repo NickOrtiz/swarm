@@ -185,6 +185,23 @@ check('release → back to music', (await state()) === 'music', await state());
 await clickBtn('■ Stop synthetic band'); await sleep(100);
 check('stop synthetic → idle', (await state()) === 'idle', await state());
 
+// ── Communication (M4) ───────────────────────────────────────────────────
+await until('swarm.snapshot().state === "idle"', 6000);
+await key('/', 'Slash'); await sleep(50);
+check('/ focuses the prompt', (await ev('document.activeElement && document.activeElement.id')) === 'prompt');
+const send_ = (text) => ev(`(() => { const i = document.getElementById('prompt'); i.value = ${JSON.stringify(text)}; i.form.requestSubmit(); return true; })()`);
+await send_('hello Mote');
+check('typed prompt → thinking', (await state()) === 'thinking', await state());
+check('reply presented (HI!)', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.caption === "HI!"', 3000)), await ev('JSON.stringify(swarm.snapshot().current)'));
+check('conversation panel shows both turns, labeled scripted', (await ev('(() => { const p = document.querySelector(".convo"); return !p.hidden && p.querySelectorAll("li").length === 2 && /SCRIPTED/.test(p.textContent); })()')) === true);
+await until('swarm.snapshot().state === "idle"', 8000);
+await send_('What does array_merge do with numeric keys?');
+check('knowledge question → honest NOT YET', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.caption === "NOT YET"', 3000)));
+await ev('document.activeElement.blur()');
+await key('Escape', 'Escape'); await sleep(50);
+await key('p', 'KeyP');
+results.push('INFO  push-to-talk: ' + (await ev('document.querySelector(".speech").nextElementSibling.nextElementSibling.textContent')));
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');

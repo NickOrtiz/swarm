@@ -72,6 +72,8 @@ export interface LabWorld {
 
   readonly audioStatus: LabAudioStatus;
   startSynthetic(): void;
+  previewRetrieval(found: boolean): void;
+  readonly previewing: boolean;
   stopAudio(): void;
 
   onTrace(l: (e: TraceEntry) => void): () => void;

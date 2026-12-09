@@ -22,6 +22,20 @@ export interface HabitatBindings {
     stop(): void;
     listInputs(): Promise<Array<{ deviceId: string; label: string }>>;
   };
+  conversation: {
+    entries(): ReadonlyArray<{ id: number; role: 'owner' | 'character'; text: string; via?: string; source?: string; caption?: string; symbol?: string }>;
+    onChange(l: () => void): () => void;
+    submit(text: string): string | null;
+    clear(): void;
+  };
+  speech: {
+    /** 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported' */
+    status(): Promise<string>;
+    install(): Promise<boolean>;
+    isEnabled(): boolean;
+    setEnabled(v: boolean): void;
+    interim(): string;
+  };
 }
 
 export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HTMLElement; canvas: HTMLCanvasElement; dispose: () => void } {
@@ -29,7 +43,94 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     role: 'img',
     'aria-label': `${b.characterName}, a small particle creature. Its current expression is described below.`,
   });
-  const stage = h('div', { class: 'stage', tabindex: 0, 'aria-describedby': 'readable' }, canvas);
+  // Quiet secondary panel for readable conversation (longer text never goes into dots).
+  const convoList = h('ol', { class: 'convo-list', 'aria-label': 'Conversation', 'aria-live': 'polite' });
+  const convoToggle = h('button', { type: 'button', class: 'link', 'aria-expanded': 'true' }, 'Hide');
+  const convo = h(
+    'section',
+    { class: 'convo', 'aria-label': 'Conversation panel', hidden: true },
+    h(
+      'header',
+      {},
+      h('span', {}, 'Conversation'),
+      h('span', { class: 'badge mock', title: 'Replies are scripted: no AI or knowledge is connected yet.' }, 'SCRIPTED'),
+      convoToggle,
+      h('button', { type: 'button', class: 'link', onclick: () => b.conversation.clear() }, 'Clear'),
+    ),
+    convoList,
+  );
+  convoToggle.addEventListener('click', () => {
+    const open = convoList.hidden;
+    convoList.hidden = !open;
+    convoToggle.textContent = open ? 'Hide' : 'Show';
+    convoToggle.setAttribute('aria-expanded', String(open));
+  });
+  const stage = h('div', { class: 'stage', tabindex: 0, 'aria-describedby': 'readable' }, canvas, convo);
+
+  const promptInput = h('input', {
+    type: 'text',
+    id: 'prompt',
+    maxlength: 500,
+    autocomplete: 'off',
+    placeholder: `Say something to ${b.characterName}…  (press / to focus)`,
+    'aria-label': `Message to ${b.characterName}`,
+  });
+  const promptMsg = h('span', { class: 'audio-msg', role: 'status' });
+  const promptForm = h(
+    'form',
+    { class: 'prompt' },
+    promptInput,
+    h('button', { type: 'submit' }, 'Send'),
+  );
+  promptForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const err = b.conversation.submit(promptInput.value);
+    promptMsg.textContent = err ?? '';
+    if (!err) promptInput.value = '';
+  });
+
+  const speechBox = h('input', { type: 'checkbox', disabled: true });
+  const speechLabel = h('label', { class: 'row speech' }, speechBox, ' Push-to-talk (hold Space)');
+  const speechNote = h('span', { class: 'audio-msg' });
+  const speechInstall = h('button', { type: 'button', hidden: true }, 'Install on-device speech');
+  speechBox.addEventListener('change', () => b.speech.setEnabled(speechBox.checked));
+  speechInstall.addEventListener('click', async () => {
+    speechNote.textContent = 'Installing the on-device language pack…';
+    await b.speech.install();
+    void checkSpeech();
+  });
+  const checkSpeech = async () => {
+    const s = await b.speech.status();
+    const ok = s === 'available';
+    speechBox.disabled = !ok;
+    if (!ok && b.speech.isEnabled()) b.speech.setEnabled(false);
+    speechInstall.hidden = s !== 'downloadable';
+    speechNote.textContent = ok
+      ? 'On-device only; nothing leaves this computer.'
+      : s === 'downloadable'
+        ? 'On-device speech needs a one-time language download.'
+        : s === 'downloading'
+          ? 'Downloading the on-device language pack…'
+          : 'On-device speech recognition isn’t available in this browser, so speech is off (no cloud transcription). Typed prompts work.';
+  };
+  void checkSpeech();
+
+  const renderConvo = () => {
+    const entries = b.conversation.entries();
+    convo.hidden = entries.length === 0;
+    convoList.replaceChildren(
+      ...entries.slice(-12).map((e) =>
+        h(
+          'li',
+          { class: e.role },
+          h('span', { class: 'who' }, e.role === 'owner' ? (e.via === 'speech' ? 'You 🗣' : 'You') : b.characterName),
+          e.caption ? h('span', { class: 'sign-chip' }, e.caption) : e.symbol ? h('span', { class: 'sign-chip' }, e.symbol) : null,
+          h('span', { class: 'text' }, e.text),
+        ),
+      ),
+    );
+    convoList.scrollTop = convoList.scrollHeight;
+  };
   const sign = h('div', { class: 'sign', 'aria-hidden': 'true' });
   const readable = h('p', { id: 'readable', class: 'readable', 'aria-live': 'polite' });
   const stateChip = h('span', { class: 'chip' });
@@ -75,6 +176,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       'div',
       { class: 'habitat-bar' },
       h('div', { class: 'readout' }, sign, readable),
+      h('div', { class: 'controls' }, promptForm, promptMsg),
       h(
         'div',
         { class: 'controls' },
@@ -94,6 +196,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         'Click to poke · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · Esc privacy stop · P resume',
       ),
       audioMsg,
+      h('div', { class: 'controls' }, speechLabel, speechInstall, speechNote),
     ),
   );
 
@@ -119,12 +222,17 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     meter.hidden = !a.source;
     (meter.firstElementChild as HTMLElement).style.width = `${Math.round(a.level * 100)}%`;
     audioMsg.textContent = a.error ?? (a.source === 'microphone' ? 'Listening locally for music only. Nothing is recorded or sent. Esc stops instantly.' : '');
+    speechBox.checked = b.speech.isEnabled();
+    const heard = b.speech.interim();
+    if (s.state === 'listening') readable.textContent = heard ? `Listening… “${heard}”` : 'Listening…';
   };
   const offText = b.onText((text, kind) => {
     if (kind === 'cancel') return;
     readable.textContent = text;
   });
   const offChange = b.onChange(refresh);
+  const offConvo = b.conversation.onChange(renderConvo);
+  renderConvo();
   const timer = window.setInterval(refresh, 100);
   refresh();
   return {
@@ -133,6 +241,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     dispose: () => {
       offText();
       offChange();
+      offConvo();
       clearInterval(timer);
     },
   };

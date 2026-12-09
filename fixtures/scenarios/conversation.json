@@ -1,0 +1,127 @@
+{
+ "id": "conversation",
+ "title": "Conversation lifecycle",
+ "description": "Typed requests: a greeting, an honest NOT YET, a request superseded by a newer one (stale result ignored), a cancelled request, and a request abandoned by privacy stop.",
+ "mock": true,
+ "seed": 12,
+ "durationMs": 26000,
+ "events": [
+  {
+   "at": 0,
+   "event": {
+    "type": "command.wake"
+   }
+  },
+  {
+   "at": 3200,
+   "event": {
+    "type": "request.start",
+    "requestId": "c-1",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 3900,
+   "event": {
+    "type": "request.result",
+    "requestId": "c-1",
+    "result": {
+     "tone": "greeting",
+     "caption": "HI!",
+     "message": "Hi! I'm here.",
+     "source": "scripted"
+    }
+   }
+  },
+  {
+   "at": 8000,
+   "event": {
+    "type": "request.start",
+    "requestId": "c-2",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 8300,
+   "event": {
+    "type": "request.start",
+    "requestId": "c-3",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 8800,
+   "event": {
+    "type": "request.result",
+    "requestId": "c-2",
+    "result": {
+     "tone": "answer",
+     "caption": "OLD",
+     "message": "This stale answer must not be shown.",
+     "source": "scripted"
+    }
+   }
+  },
+  {
+   "at": 9000,
+   "event": {
+    "type": "request.result",
+    "requestId": "c-3",
+    "result": {
+     "tone": "uncertain",
+     "caption": "NOT YET",
+     "message": "I can't answer questions yet, and I won't guess.",
+     "source": "scripted"
+    }
+   }
+  },
+  {
+   "at": 14000,
+   "event": {
+    "type": "request.start",
+    "requestId": "c-4",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 14300,
+   "event": {
+    "type": "request.cancel",
+    "requestId": "c-4"
+   }
+  },
+  {
+   "at": 17000,
+   "event": {
+    "type": "request.start",
+    "requestId": "c-5",
+    "via": "typed"
+   }
+  },
+  {
+   "at": 17300,
+   "event": {
+    "type": "privacy.stop"
+   }
+  },
+  {
+   "at": 17700,
+   "event": {
+    "type": "request.result",
+    "requestId": "c-5",
+    "result": {
+     "tone": "answer",
+     "caption": "LATE",
+     "message": "Must be ignored after privacy stop.",
+     "source": "scripted"
+    }
+   }
+  },
+  {
+   "at": 20000,
+   "event": {
+    "type": "privacy.resume"
+   }
+  }
+ ]
+}

@@ -60,6 +60,17 @@ describe('dependency boundaries', () => {
     }
   });
 
+  it('shared cognition is host- and character-independent', () => {
+    const banned = /\b(document|window|navigator|fetch|XMLHttpRequest|WebSocket|localStorage|eval|Function)\b/;
+    for (const f of files(join(SRC, 'cognition'))) {
+      for (const target of resolvedImports(f)) {
+        expect(/^(characters|hosts|laboratory|habitat|app)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
+      }
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(banned.test(code), `${relative(ROOT, f)} uses a host API`).toBe(false);
+    }
+  });
+
   it('the laboratory is character-independent (wired by the composition root)', () => {
     for (const f of files(join(SRC, 'laboratory'))) {
       for (const target of resolvedImports(f)) {

@@ -3,6 +3,8 @@ import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } f
 import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
 import { textDots, type Point } from './font';
+import { symbolPoints } from './symbols';
+import { SYMBOLS, type SymbolId } from '../../../core';
 
 /**
  * Mote's particle body. Headless (no DOM/Canvas) so it can be stepped in
@@ -27,6 +29,10 @@ export interface Particle {
   readonly freq: number;
   readonly stiffness: number;
   readonly accent: boolean;
+  /** 0..1 visibility; dots not needed for a sign hide behind it (they never vanish or respawn). */
+  vis: number;
+  /** Brightness multiplier (loading-ring glow, dimming around a highlight). */
+  lum: number;
 }
 
 export const FIXED_DT = 1 / 120;
@@ -61,6 +67,8 @@ interface Performance {
   strayId: number;
   strayDir: { x: number; y: number };
   variation: number;
+  /** Particle standing in for the result (stable per result id); -1 if none. */
+  highlightId: number;
 }
 
 export class MoteBody implements Embodiment, AudioReactive {
@@ -70,6 +78,13 @@ export class MoteBody implements Embodiment, AudioReactive {
   tilt = 0;
   private tiltV = 0;
   brightness = 0.45;
+  /** Camera for the renderer: zoom and the (weighted) world point it centres on. */
+  readonly camera = { zoom: 1, x: 0, y: 0 };
+  /** The particle representing a retrieval result, and how lit it is. */
+  highlightId = -1;
+  highlightAmount = 0;
+  private ringPhase = 0;
+  private ringRank: Float64Array = new Float64Array(0);
   /** Sim time, seconds. */
   time = 0;
 
@@ -81,7 +96,7 @@ export class MoteBody implements Embodiment, AudioReactive {
   private focusWorld: { x: number; y: number } | null = null;
   private view = { w: 16, h: 10 };
   private accumulator = 0;
-  private signCache: { text: string; assign: Map<number, Point>; pitch: number } | null = null;
+  private signCache: { text: string; assign: Map<number, Point>; hidden: Map<number, Point>; pitch: number } | null = null;
   private smileAssign: Map<number, Point> = new Map();
   private puffIds: number[] = [];
   /** Per-particle radial factor from the Spread control (indexed by id). */
@@ -196,6 +211,9 @@ export class MoteBody implements Embodiment, AudioReactive {
     while (this.tilt - targetTilt < -Math.PI) this.tilt += TAU;
     this.tiltV += (wt * wt * (targetTilt - this.tilt) - 2 * zt * wt * this.tiltV) * dt;
     this.tilt += this.tiltV * dt;
+    this.ringPhase += pose.ringSpin * (reduced ? 0.15 : 1) * dt;
+    this.highlightId = this.perf.highlightId;
+    this.highlightAmount += (pose.highlight - this.highlightAmount) * Math.min(1, dt * 6);
     this.brightness += (pose.brightness - this.brightness) * Math.min(1, dt * 4);
 
     const cos = Math.cos(this.tilt);
@@ -210,6 +228,14 @@ export class MoteBody implements Embodiment, AudioReactive {
     const sign = pose.sign > 0 ? this.signAssignment(pose.signText) : null;
     const smileAmt = pose.smile * (reduced ? 0.6 : 1);
     const scouts = this.perf.scouts;
+    const n = this.particles.length;
+    // Camera: zoom toward the highlighted result dot (much gentler with reduced motion).
+    const zoomTarget = reduced ? 1 + (pose.zoom - 1) * 0.06 : pose.zoom;
+    this.camera.zoom += (zoomTarget - this.camera.zoom) * Math.min(1, dt * 5);
+    const hp = this.particles[this.perf.highlightId];
+    const w = this.camera.zoom > 1.001 ? Math.min(1, (this.camera.zoom - 1) / 1.5) : 0;
+    this.camera.x = hp ? hp.x * w : 0;
+    this.camera.y = hp ? hp.y * w : 0;
 
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
@@ -230,20 +256,43 @@ export class MoteBody implements Embodiment, AudioReactive {
       let tx2 = c.x + lx * cos - ly * sin;
       let ty2 = c.y + lx * sin + ly * cos;
 
+      let visTarget = 1;
       if (sign) {
         const dot = sign.assign.get(p.id);
-        // Staggered cascade so the sign forms from left to right, not all at once.
-        const stagger = clamp01((pose.sign - (dot ? ((dot.x / 30) + 0.5) * 0.25 : 0)) / 0.75);
-        const amount = smooth(stagger);
-        if (dot) {
-          tx2 = lerp(tx2, dot.x * sign.pitch, amount);
-          ty2 = lerp(ty2, SIGN_Y + dot.y * sign.pitch, amount);
-        } else {
-          // Particles not in the sign gather into a small body beneath it.
-          tx2 = lerp(tx2, c.x + p.hx * 0.42, amount);
-          ty2 = lerp(ty2, c.y + 1.45 + p.hy * 0.3, amount);
+        const tuck = dot ? undefined : sign.hidden.get(p.id);
+        const target = dot ?? tuck;
+        if (target) {
+          // Staggered cascade so the figure forms from left to right, not all at once.
+          const stagger = clamp01((pose.sign - ((target.x * sign.pitch) / 6 + 0.5) * 0.25) / 0.75);
+          const amount = smooth(stagger);
+          tx2 = lerp(tx2, target.x * sign.pitch, amount);
+          ty2 = lerp(ty2, SIGN_Y + target.y * sign.pitch, amount);
+          // Dots the figure doesn't need tuck in behind a figure dot and fade out.
+          if (tuck) visTarget = 1 - amount;
         }
       }
+      p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);
+
+      let lumTarget = 1;
+      if (pose.ring > 0) {
+        // Loading ring: ordered by home angle so dots don't cross; a brighter comet head runs ahead.
+        const rank = this.ringRank[p.id] ?? 0;
+        const a = (rank / n) * Math.PI * 2 + this.ringPhase;
+        const r = 0.85 + 0.07 * Math.sin(p.id * 7.3);
+        const amt = smooth(pose.ring);
+        tx2 = lerp(tx2, c.x + Math.cos(a) * r, amt);
+        ty2 = lerp(ty2, c.y + Math.sin(a) * r, amt);
+        const rel = (((rank / n) * Math.PI * 2 - this.ringPhase * 0.6) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+        lumTarget = lerp(1, 0.3 + 0.9 * (1 - rel) ** 2, amt);
+      }
+      if (p.id === this.perf.highlightId && (pose.highlight > 0 || pose.highlightPull > 0)) {
+        tx2 = lerp(tx2, c.x, pose.highlightPull);
+        ty2 = lerp(ty2, c.y - 0.1, pose.highlightPull);
+        lumTarget = 1 + 1.5 * pose.highlight;
+      } else if (pose.dim > 0) {
+        lumTarget *= 1 - 0.65 * pose.dim;
+      }
+      p.lum += (lumTarget - p.lum) * Math.min(1, dt * 8);
 
       if (pose.puff > 0) {
         const k = this.puffIds.indexOf(p.id);
@@ -327,6 +376,10 @@ export class MoteBody implements Embodiment, AudioReactive {
       startedAt: this.time,
       from,
       variation: hash01(hash(intent.requestId), this.seed),
+      highlightId:
+        intent.kind === 'discover' && intent.variant !== 'none' && this.particles.length
+          ? this.nearCentre(hash(intent.referenceId ?? intent.requestId))
+          : -1,
       scouts: this.pickScouts(intent.focus),
       strayId: this.pickEdgeParticle(strayDir),
       strayDir,
@@ -367,6 +420,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         freq: rng.range(0.8, 2.4),
         stiffness: rng.range(0.8, 1.2),
         accent: rng.next() < 0.08,
+        vis: prev?.vis ?? 1,
+        lum: prev?.lum ?? 1,
       });
     }
     this.particles = parts;
@@ -374,6 +429,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.smileAssign = nearestAssignment(parts, SMILE_SPOTS);
     this.puffIds = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(0, PUFF_COUNT).map((p) => p.id);
     this.computeSpread();
+    this.computeRingRank();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
   }
 
@@ -381,6 +437,19 @@ export class MoteBody implements Embodiment, AudioReactive {
    * Spread: a larger body and a flatter radial distribution (inner dots pushed
    * outward), so dots sit further apart. Applied to home positions only.
    */
+  /** A stable, roughly central particle for a result id (central so the zoom stays on-screen). */
+  private nearCentre(h: number): number {
+    const inner = this.particles.filter((p) => Math.hypot(p.hx, p.hy) < 0.5);
+    const pool = inner.length ? inner : this.particles;
+    return pool[h % pool.length]!.id;
+  }
+
+  private computeRingRank(): void {
+    const order = [...this.particles].sort((a, b) => Math.atan2(a.hy, a.hx) - Math.atan2(b.hy, b.hx) || a.id - b.id);
+    this.ringRank = new Float64Array(this.particles.length);
+    order.forEach((p, i) => (this.ringRank[p.id] = i));
+  }
+
   private computeSpread(): void {
     const s = this.tuning.spread;
     const scale = lerp(0.9, 1.35, s);
@@ -392,10 +461,15 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
   }
 
-  /** Map particle ids → sign dot positions, reusing the mapping while the text is unchanged. */
-  private signAssignment(text: string): { assign: Map<number, Point>; pitch: number } {
-    if (this.signCache?.text === text) return this.signCache;
-    let dots = textDots(text);
+  /**
+   * Map particle ids → figure dot positions, reusing the mapping while the
+   * figure is unchanged. A figure key is sign text, or "#<symbol>".
+   * Particles the figure doesn't need are mapped onto a nearby figure dot to hide.
+   */
+  private signAssignment(key: string): { assign: Map<number, Point>; hidden: Map<number, Point>; pitch: number } {
+    if (this.signCache?.text === key) return this.signCache;
+    const symbol = key.startsWith('#') ? (key.slice(1) as SymbolId) : null;
+    let dots = symbol && SYMBOLS.includes(symbol) ? symbolPoints(symbol) : textDots(key);
     const budget = Math.floor(this.particles.length * 0.8);
     if (dots.length > budget) dots = dots.filter((_, i) => i % Math.ceil(dots.length / budget) === 0);
     // Sweep assignment: particles ordered left→right take dots ordered left→right,
@@ -408,10 +482,20 @@ export class MoteBody implements Embodiment, AudioReactive {
       const p = byX[Math.min(idx, byX.length - 1)]!;
       if (!assign.has(p.id)) assign.set(p.id, dot);
     });
-    // Shrink the dot pitch so the sign fits within 90% of the surface width.
-    const span = dots.length ? Math.max(...dots.map((d) => d.x)) - Math.min(...dots.map((d) => d.x)) + 1 : 1;
-    const pitch = Math.min(SIGN_PITCH, (this.view.w * 0.9) / span);
-    this.signCache = { text, assign, pitch };
+    const hidden = new Map<number, Point>();
+    if (sortedDots.length) {
+      const rest = byX.filter((p) => !assign.has(p.id));
+      rest.forEach((p, i) => {
+        hidden.set(p.id, sortedDots[Math.min(sortedDots.length - 1, Math.floor(((i + 0.5) * sortedDots.length) / rest.length))]!);
+      });
+    }
+    let pitch = 1;
+    if (!symbol) {
+      // Shrink the dot pitch so the sign fits within 90% of the surface width.
+      const span = dots.length ? Math.max(...dots.map((d) => d.x)) - Math.min(...dots.map((d) => d.x)) + 1 : 1;
+      pitch = Math.min(SIGN_PITCH, (this.view.w * 0.9) / span);
+    }
+    this.signCache = { text: key, assign, hidden, pitch };
     return this.signCache;
   }
 
