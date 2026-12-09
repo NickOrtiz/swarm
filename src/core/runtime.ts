@@ -4,7 +4,7 @@ import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } fr
 import type { IntentSink } from './embodiment';
 import type { HumorFrequency, InputEvent } from './events';
 import type { ExpressionIntent, FocusPoint, IntentKind } from './intents';
-import type { RequestResult } from './requests';
+import type { Freshness, RequestResult, Sufficiency } from './requests';
 import { createRng, type Rng } from './rng';
 
 /**
@@ -55,6 +55,8 @@ export interface RuntimeSnapshot {
   musicMood: MusicMood | null;
   /** Id of the owner request currently pending, if any. */
   pendingRequest: string | null;
+  /** Last real knowledge retrieval, if any. */
+  retrieval: RetrievalSnapshot | null;
   timeScale: number;
   lastActivityAt: number;
 }
@@ -74,6 +76,17 @@ interface EnterExtra {
   mock?: boolean;
   habit?: AmbientHabit;
   result?: RequestResult;
+  /** thinking sub-phase: a real search in progress, or reading a retrieved document (null id = nothing found). */
+  search?: true;
+  discover?: { documentId: string | null; alternates: number };
+}
+
+/** The most recent real retrieval (ids best-first); citations must come from here. */
+export interface RetrievalSnapshot {
+  requestId: string;
+  documentIds: string[];
+  sufficiency: Sufficiency;
+  freshness: Freshness;
 }
 
 /** States in which a gag or ambient habit would be an interruption. */
@@ -110,6 +123,7 @@ export class CharacterRuntime {
   private context: AmbientContext = EMPTY_CONTEXT;
   private musicMood: MusicMood | null = null;
   private pending: { id: string; via: RequestVia } | null = null;
+  private retrieval: RetrievalSnapshot | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
   private readonly gagCooldownUntil = new Map<string, number>();
@@ -153,6 +167,7 @@ export class CharacterRuntime {
       context: this.context,
       musicMood: this.musicMood,
       pendingRequest: this.pending?.id ?? null,
+      retrieval: this.retrieval,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
     };
@@ -294,11 +309,31 @@ export class CharacterRuntime {
         this.pending = { id: event.requestId, via: event.via };
         this.markActivity();
         return this.enter('thinking', `request ${event.requestId} (${event.via})`);
+      case 'knowledge.search.started':
+        if (!this.pending || this.pending.id !== event.requestId || this.state !== 'thinking') return this.drop(event.type, 'no matching pending request');
+        return this.enter('thinking', `searching for ${event.requestId}`, { search: true });
+      case 'knowledge.search.completed':
+        if (!this.pending || this.pending.id !== event.requestId || this.state !== 'thinking') return this.drop(event.type, 'no matching pending request');
+        this.retrieval = { requestId: event.requestId, documentIds: event.documentIds, sufficiency: event.sufficiency, freshness: event.freshness };
+        return this.enter('thinking', `search found ${event.documentIds.length}`, {
+          discover: { documentId: event.documentIds[0] ?? null, alternates: Math.max(0, event.documentIds.length - 1) },
+        });
+      case 'knowledge.focus':
+        if (!this.pending || this.pending.id !== event.requestId || this.state !== 'thinking') return this.drop(event.type, 'no matching pending request');
+        if (!this.retrieval?.documentIds.includes(event.documentId)) return this.drop(event.type, 'document was not retrieved');
+        return this.enter('thinking', `showing ${event.documentId}`, { discover: { documentId: event.documentId, alternates: event.alternates } });
       case 'request.result': {
         if (!this.pending || this.pending.id !== event.requestId) return this.drop(event.type, 'stale result');
         this.pending = null;
         this.markActivity();
-        const r = event.result;
+        let r = event.result;
+        if (r.citations) {
+          const known = new Set(this.retrieval?.documentIds ?? []);
+          const kept = r.citations.filter((c) => known.has(c));
+          if (kept.length !== r.citations.length) this.drop('request.result', 'citation of a document that was not retrieved removed');
+          const { citations: _dropped, ...rest } = r;
+          r = kept.length ? { ...rest, citations: kept } : rest;
+        }
         if (r.tone === 'action' && !r.caption && !r.symbol) return this.settle(`request ${event.requestId} done`);
         return this.enter('presenting', `result for ${event.requestId}`, { result: r });
       }
@@ -505,6 +540,13 @@ export class CharacterRuntime {
       case 'listening':
         return base('listen', 0.6);
       case 'thinking':
+        if (extra.search) return base('search', 0.6);
+        if (extra.discover) {
+          const d = extra.discover;
+          return d.documentId
+            ? { ...base('discover', 0.8), referenceId: d.documentId, ...(d.alternates ? { alternates: d.alternates } : {}) }
+            : { ...base('discover', 0.5), variant: 'none' };
+        }
         return base('think', 0.5);
       case 'presenting': {
         const r = extra.result!;

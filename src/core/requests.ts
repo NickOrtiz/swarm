@@ -47,7 +47,23 @@ export interface RequestResult {
   source: 'scripted' | 'model' | 'knowledge';
   /** Optional ritual performance around the reveal (validated vocabulary). */
   flourish?: Flourish;
+  /**
+   * Document ids the answer is grounded in. The runtime keeps only ids that a
+   * real retrieval returned — a responder cannot invent a citation.
+   */
+  citations?: string[];
 }
+
+/** Stable logical document id (vault notes): lowercase slug. */
+export const DOC_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+export const MAX_CITATIONS = 5;
+export const MAX_RETRIEVED = 20;
+/** Whether retrieved evidence answers the question. `none`: nothing matched. */
+export const SUFFICIENCY = ['sufficient', 'partial', 'insufficient', 'none'] as const;
+export type Sufficiency = (typeof SUFFICIENCY)[number];
+/** Freshness of the best evidence. */
+export const FRESHNESS = ['fresh', 'stale', 'unknown'] as const;
+export type Freshness = (typeof FRESHNESS)[number];
 
 /** Ritual reveals: a drumroll (word of the day), an oracle orb (advice), a joke's rimshot. */
 export const FLOURISHES = ['drumroll', 'oracle', 'joke'] as const;
@@ -67,6 +83,11 @@ export function parseRequestResult(raw: unknown): RequestResult {
   }
   if (r.symbol !== undefined && !SYMBOLS.includes(r.symbol as SymbolId)) throw new ValidationError('unknown symbol');
   if (r.flourish !== undefined && !FLOURISHES.includes(r.flourish as Flourish)) throw new ValidationError('unknown flourish');
+  if (r.citations !== undefined) {
+    if (!Array.isArray(r.citations) || r.citations.length > MAX_CITATIONS || !r.citations.every((c) => typeof c === 'string' && DOC_ID.test(c))) {
+      throw new ValidationError(`citations must be ≤ ${MAX_CITATIONS} note ids`);
+    }
+  }
   return {
     tone: r.tone as ResultTone,
     message: r.message,
@@ -74,6 +95,7 @@ export function parseRequestResult(raw: unknown): RequestResult {
     ...(r.caption !== undefined ? { caption: r.caption as string } : {}),
     ...(r.symbol !== undefined ? { symbol: r.symbol as SymbolId } : {}),
     ...(r.flourish !== undefined ? { flourish: r.flourish as Flourish } : {}),
+    ...(r.citations !== undefined ? { citations: [...(r.citations as string[])] } : {}),
   };
 }
 

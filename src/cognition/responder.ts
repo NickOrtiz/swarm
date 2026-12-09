@@ -24,8 +24,11 @@ export function isAllowedAction(a: AllowedAction | undefined): a is AllowedActio
 }
 
 export interface Response {
+  /** The reply — or, when `knowledge` is set, the fallback if no knowledge source is loaded. */
   result: RequestResult;
   action?: AllowedAction;
+  /** The prompt needs the knowledge orchestrator: a real search, or the next already-retrieved result. */
+  knowledge?: { kind: 'search'; query: string } | { kind: 'next' };
 }
 
 /** What a responder may know about the moment: local time and ambient context. Never the vault or the user's data. */

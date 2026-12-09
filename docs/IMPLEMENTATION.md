@@ -9,7 +9,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5173
 pnpm check        # typecheck + tests
 pnpm build        # production bundle in dist/
-pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (52 checks)
+pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (62 checks)
 ```
 
 URL parameters:
@@ -381,3 +381,65 @@ These are original rituals inspired by the idea of a daily word and a wish-grant
   - `hosts/browser/open-meteo.ts`: fetch with an 8 s timeout, JSON-only, a size cap, and geolocation.
   - The CSP `connect-src` lists only the two Open-Meteo hosts.
 - **Verified:** unit tests (mapping, validation, opt-in flow, rounding, denial fallback, turning off, privacy) and `SMOKE_NETWORK=1 pnpm smoke`, which ran a live end-to-end with the generic city "Berlin". The normal `pnpm smoke` stays offline.
+
+
+## M5 — Knowledge-first intelligence (2026-12-08)
+
+**Gate:** an existing question retrieves and cites a note, and missing or stale evidence is identified. **Met**, using a synthetic fixture vault. It's tested in unit tests, World tests and the browser smoke test. No model is connected.
+
+**Flow.** It follows the request lifecycle in `KNOWLEDGE.md`, using real events with typed, validated payloads:
+
+1. You ask a question. The scripted responder handles small talk, rituals, tricks, time and weather itself, and never searches for those. Questions, "search my notes for …", "tell me about …" and other substantive statements are marked for knowledge.
+2. **`knowledge.search.started`** → Mote performs the search spin.
+3. The World searches the vault, synchronously and locally. It holds the spin for at least 2 s (the director's decision), then sends **`knowledge.search.completed { documentIds, sufficiency, freshness }`** carrying the actual matched ids, best first.
+4. → Mote's discover performance zooms in on the dot for the **real best id**, or shrugs if nothing matched. It holds about 1.8 s while "reading".
+5. → `request.result` with `source: 'knowledge'` and `citations`. **The runtime drops any citation that wasn't in the retrieved set**, so neither a responder nor a future model can invent one (tested).
+6. **"Next result"**, typed or from the button in the panel, sends **`knowledge.focus`** for the next *already retrieved* id. No new search is implied.
+
+**Search** (`src/knowledge/`, host-free and covered by the boundary test):
+- A strict Markdown and frontmatter parser for the note format in `KNOWLEDGE.md`:
+  - It reads id, status, dates, `review_after`, tags, aliases, `sources`, `conflicts_with` and `superseded_by`.
+  - It rejects path traversal, invalid ids, unknown statuses, oversized notes and non-https source URLs.
+  - Duplicate or bad files are skipped and listed, never fatal.
+- BM25 full-text search over weighted fields (title and aliases ×3, tags ×2, summary ×1.5, body). No embeddings. Deterministic.
+- **Assessment:**
+  - **Sufficiency:** sufficient, partial, insufficient or none, based on how many of the question's terms the note covers, with matches in the title, aliases or tags counting most. A query word the vault has never seen (e.g. "violin") stops loosely related notes from being offered as answers.
+  - **Freshness:** a note is stale if its status is stale or superseded, or its `review_after` date has passed.
+  - **Conflicts:** found via `conflicts_with`.
+  - **Superseded notes** rank below their replacement and point to it.
+- **Answer provider interface.** Today it is `extractiveProvider`, which quotes the note's Summary and labels it: rank, title, status, and "fixture". It then states partial coverage, staleness ("may be out of date because its review date (2024-11-01) has passed"), disagreement (both notes cited, warning symbol) and further results. If nothing is found, it says the notes don't cover the question, that this doesn't make it false, that research isn't connected, and that it won't guess.
+
+**Fixture vault** (`fixtures/vault/`, 11 notes): each note is `fixture: true`, original, and has no external sources, because none were consulted. It covers:
+- known answers (canvas HiDPI, Web Audio autoplay, `Array.sort`, Drop D)
+- a provisional Inbox idea
+- a stale note (Node LTS)
+- a conflicting pair (pour-over ratio)
+- a superseded note
+- a note quoting a prompt injection, which is shown as text and never acted on (tested)
+
+The vault is bundled read-only with `import.meta.glob`.
+
+**UI:**
+- **Habitat:**
+  - a `notes: fixture vault (11)` chip
+  - a conversation badge `SCRIPTED + NOTES`
+  - a **Sources** list on each answer, showing title, id, status and fixture. Expanding a source shows the note as plain text, and only for notes that were actually retrieved.
+  - a **Next result (n more)** button
+- **Lab → Knowledge (M5):** the vault status, any skipped files, sample questions for each case (known, stale, conflict, superseded, missing, injection), and the last search's assessment (query, sufficiency, freshness and reasons, ranked ids, conflicts).
+
+**Verified:**
+- 151 unit and World tests:
+  - parser safety
+  - retrieval quality on 7 cases
+  - the runtime's citation guard and event validation
+  - the timing of spin ≥ 2 s → zoom on the real id → cited answer
+  - next result, the missing topic, injection, privacy stop mid-search, a fresh session, and small talk never searching
+- `pnpm smoke`: 62 checks pass with no console errors. `SMOKE_SHOTS=<dir> pnpm smoke` saves review frames.
+
+**Not done or limitations:**
+- **It's not your vault.** Reading your real Obsidian vault read-only is the M6 entry point. The proposal: an opt-in folder picker via the File System Access API, with a visible indicator and a "forget folder" option, falling back to a small local read-only service.
+- **No model.** Answers quote notes and never synthesise. A model-backed `AnswerProvider` would need a provider choice, its terms and costs checked, and a server-side key. Your approval is required, and it isn't needed for the gate.
+- **No research.** For missing topics Mote says so. Research is M6 (bounded, permissioned, sourced).
+- The ranking is tuned on 11 notes. Expect to tune the thresholds (`assess.ts`) on a real vault. Full-text search misses synonyms that aren't listed in aliases.
+- The search runs on the main thread, which is fine for hundreds of notes. A large vault would want a worker and an index cache.
+- The open question from the retrieval proposal is still open: should the zoomed dot "open" into a note card? For now the panel shows the note.

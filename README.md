@@ -19,6 +19,8 @@ pnpm dev     # http://127.0.0.1:5173 — Mote wakes after a moment; L toggles th
 pnpm check   # typecheck + tests
 ```
 
+Implemented so far: M0–M5. M5 is knowledge-first answers over a labelled synthetic fixture vault, with no AI and no network. Live weather is opt-in. Try asking "Why is my canvas blurry on retina screens?".
+
 Demo: `http://127.0.0.1:5173/?scenario=first-contact`. Current status, decisions, limitations and next step: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 ## Start here

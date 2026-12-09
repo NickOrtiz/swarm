@@ -33,7 +33,21 @@ export interface HabitatBindings {
     listInputs(): Promise<Array<{ deviceId: string; label: string }>>;
   };
   conversation: {
-    entries(): ReadonlyArray<{ id: number; role: 'owner' | 'character'; text: string; via?: string; source?: string; caption?: string; symbol?: string }>;
+    entries(): ReadonlyArray<{
+      id: number;
+      role: 'owner' | 'character';
+      text: string;
+      via?: string;
+      source?: string;
+      caption?: string;
+      symbol?: string;
+      citations?: ReadonlyArray<{ id: string; title: string; path: string; status: string; fixture: boolean }>;
+      more?: number;
+    }>;
+    /** Plain text of a retrieved note, or null if it was not retrieved. */
+    openNote(id: string): { title: string; path: string; status: string; fixture: boolean; text: string } | null;
+    /** Label of the loaded knowledge source, if any (e.g. the fixture vault). */
+    knowledgeLabel(): string | null;
     onChange(l: () => void): () => void;
     submit(text: string): string | null;
     clear(): void;
@@ -63,7 +77,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       'header',
       {},
       h('span', {}, 'Conversation'),
-      h('span', { class: 'badge mock', title: 'Replies are scripted: no AI or knowledge is connected yet.' }, 'SCRIPTED'),
+      b.conversation.knowledgeLabel()
+        ? h('span', { class: 'badge mock', title: 'Small talk is scripted. Questions search a local, read-only fixture vault and quote it. No AI.' }, 'SCRIPTED + NOTES')
+        : h('span', { class: 'badge mock', title: 'Replies are scripted: no AI or knowledge is connected yet.' }, 'SCRIPTED'),
       convoToggle,
       h('button', { type: 'button', class: 'link', onclick: () => b.conversation.clear() }, 'Clear'),
     ),
@@ -86,6 +102,12 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     'aria-label': `Message to ${b.characterName}`,
   });
   const promptMsg = h('span', { class: 'audio-msg', role: 'status' });
+  const showMsg = (err: string | null) => {
+    promptMsg.textContent = err ?? '';
+  };
+  const kLabel = b.conversation.knowledgeLabel();
+  promptInput.placeholder = kLabel ? 'Say hi, ask a question about your notes, or try “help”' : promptInput.placeholder;
+  const knowledgeChip = kLabel ? h('span', { class: 'chip mock', title: 'Questions search this local, read-only note set. No network, no AI.' }, `notes: ${kLabel}`) : null;
   const promptForm = h(
     'form',
     { class: 'prompt' },
@@ -128,6 +150,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   const renderConvo = () => {
     const entries = b.conversation.entries();
     convo.hidden = entries.length === 0;
+    const last = entries[entries.length - 1];
     convoList.replaceChildren(
       ...entries.slice(-12).map((e) =>
         h(
@@ -136,6 +159,33 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
           h('span', { class: 'who' }, e.role === 'owner' ? (e.via === 'speech' ? 'You 🗣' : 'You') : b.characterName),
           e.caption ? h('span', { class: 'sign-chip' }, e.caption) : e.symbol ? h('span', { class: 'sign-chip' }, e.symbol) : null,
           h('span', { class: 'text' }, e.text),
+          e.citations?.length
+            ? h(
+                'div',
+                { class: 'citations' },
+                h('span', { class: 'who' }, 'Sources:'),
+                ...e.citations.map((c) => {
+                  const box = h('details', { class: 'cite' });
+                  const body = h('div', { class: 'note-text' });
+                  box.append(
+                    h('summary', { title: `${c.path} · ${c.status}` }, `${c.title} [${c.id}] · ${c.status}${c.fixture ? ' · fixture' : ''}`),
+                    body,
+                  );
+                  box.addEventListener('toggle', () => {
+                    if (!box.open || body.childElementCount) return;
+                    const n = b.conversation.openNote(c.id);
+                    body.append(
+                      h('p', { class: 'sub' }, n ? `${n.path} — ${n.status}${n.fixture ? ' (synthetic fixture, not your note)' : ''}` : 'Not available.'),
+                      h('p', {}, n?.text ?? ''),
+                    );
+                  });
+                  return box;
+                }),
+              )
+            : null,
+          e === last && e.more
+            ? h('button', { type: 'button', class: 'next-result', onclick: () => showMsg(b.conversation.submit('next result')) }, `Next result (${e.more} more)`)
+            : null,
         ),
       ),
     );
@@ -256,7 +306,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       'div',
       { class: 'habitat-bar' },
       h('div', { class: 'readout' }, sign, readable),
-      h('div', { class: 'controls' }, promptForm, promptMsg),
+      h('div', { class: 'controls' }, promptForm, knowledgeChip, promptMsg),
       h(
         'div',
         { class: 'controls' },

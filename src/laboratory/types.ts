@@ -78,6 +78,9 @@ export interface LabWorld {
   setMockWeather(condition: string | null): void;
   readonly dailyWord: boolean;
   setDailyWord(on: boolean): void;
+  /** Loaded knowledge source and the last real search (M5). */
+  knowledgeStatus(): LabKnowledgeStatus | null;
+  submitPrompt(raw: string): string | null;
   setOccasionOverride(occasions: string[] | null): void;
   readonly ambient: { occasions: string[]; daypart: string | null; weather: { condition: string; mock: boolean } | null };
   readonly occasionsToday: string[];
@@ -90,4 +93,12 @@ export interface LabWorld {
   onTrace(l: (e: TraceEntry) => void): () => void;
   onText(l: (text: string, kind: string) => void): () => void;
   onChange(l: () => void): () => void;
+}
+
+export interface LabKnowledgeStatus {
+  label: string;
+  fixture: boolean;
+  notes: number;
+  skipped: ReadonlyArray<{ path: string; reason: string }>;
+  last: { query: string; sufficiency: string; freshness: string; results: string[]; focus: number; staleReasons: string[]; conflicts: string[] } | null;
 }

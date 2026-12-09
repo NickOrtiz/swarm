@@ -22,7 +22,7 @@ import {
   type KeyValueStore,
   type MoteTuning,
 } from '../characters/mote';
-import type { LabAudioStatus, LabWorld, TuningValues } from '../laboratory/types';
+import type { LabAudioStatus, LabWorld, TuningValues, LabKnowledgeStatus } from '../laboratory/types';
 import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../perception/audio';
 import { SyntheticMusicSource, type SyntheticStyle } from '../perception/synthetic-audio';
 import { MoodTracker } from '../perception/music-mood';
@@ -30,7 +30,17 @@ import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
 import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
-import { parseRequestResult } from '../core';
+import { assess, extractiveProvider, plain, type AnswerProvider, type Assessment, type LoadedVault } from '../knowledge';
+import { MAX_RETRIEVED, parseRequestResult, type RequestResult } from '../core';
+
+/** A cited note, as shown in the conversation panel (plain text only). */
+export interface Citation {
+  id: string;
+  title: string;
+  path: string;
+  status: string;
+  fixture: boolean;
+}
 
 export interface ConversationEntry {
   id: number;
@@ -41,10 +51,18 @@ export interface ConversationEntry {
   source?: 'scripted' | 'model' | 'knowledge';
   symbol?: string;
   caption?: string;
+  /** Notes the reply is grounded in (only ids a real retrieval returned). */
+  citations?: Citation[];
+  /** More retrieved results the owner can ask for ("next result"). */
+  more?: number;
 }
 
 /** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
 const MIN_THINK_MS = 700;
+/** Knowledge: the search spin shows for at least this long (director decision), then the result is "read". */
+const SEARCH_SPIN_MS = 2000;
+const READ_MS = 1800;
+const NOTHING_FOUND_MS = 1500;
 /** Storage keys for the daily word ritual: the setting and the last local date it ran. */
 const DAILY_WORD_KEY = 'swarm.mote.ritual.daily-word.v1';
 const DAILY_WORD_LAST_KEY = 'swarm.mote.ritual.daily-word.last.v1';
@@ -102,6 +120,14 @@ export class World implements LabWorld {
   private pttHeld = false;
   readonly conversation: ConversationEntry[] = [];
   private readonly clock: () => Date;
+  readonly vault: LoadedVault | null;
+  private readonly answerer: AnswerProvider;
+  /** The knowledge request in flight: search spin, then reading the focused result. */
+  private job: { id: string; phase: 'search' | 'read'; at: number; assessment: Assessment; focus: number } | null = null;
+  /** Last completed search, for "next result". */
+  private lastSearch: { assessment: Assessment; focus: number } | null = null;
+  /** Last search of any outcome (Lab status). */
+  private lastAssessed: { assessment: Assessment; focus: number } | null = null;
   private readonly storage: KeyValueStore;
   /** Daily word ritual (on by default; local only). */
   dailyWord: boolean;
@@ -134,10 +160,14 @@ export class World implements LabWorld {
     /** Host adapter for on-device push-to-talk; absent where unsupported. */
     openSpeech?: OpenSpeech;
     responder?: Responder;
+    /** Local knowledge source (fixture vault now; read-only real vault in M6). */
+    knowledge?: { vault: LoadedVault; provider?: AnswerProvider };
     /** Local clock for seasons and time of day (injectable for tests). */
     clock?: () => Date;
   }) {
     this.clock = options.clock ?? (() => new Date());
+    this.vault = options.knowledge?.vault ?? null;
+    this.answerer = options.knowledge?.provider ?? extractiveProvider;
     this.seed = options.seed;
     this.tuning = options.tuning;
     this.presets = new PresetStore(options.storage);
@@ -214,6 +244,7 @@ export class World implements LabWorld {
       this.runtime.advance(dt);
     }
     this.flushReplies();
+    this.advanceKnowledge();
     this.maybeDailyWord(dt);
     this.contextCheckInMs -= realDtMs;
     if (this.contextCheckInMs <= 0) {
@@ -543,7 +574,7 @@ export class World implements LabWorld {
     if (this.runtime.snapshot().pendingRequest !== id) return 'Busy with something important (warning). Dismiss it first.';
     const startedAt = this.runtime.snapshot().now;
     this.responder.respond(text, { now: this.clock(), ...this.runtime.snapshot().context }).then(
-      (response) => this.replies.push({ id, response, readyAt: startedAt + MIN_THINK_MS }),
+      (response) => this.replies.push({ id, response, readyAt: startedAt + (response.knowledge && this.vault ? 0 : MIN_THINK_MS) }),
       () =>
         this.replies.push({
           id,
@@ -568,6 +599,10 @@ export class World implements LabWorld {
     this.replies = this.replies.filter((r) => r.readyAt > now);
     for (const { id, response } of due) {
       if (this.runtime.snapshot().pendingRequest !== id) continue; // superseded, cancelled or abandoned
+      if (response.knowledge && this.vault) {
+        this.startKnowledge(id, response.knowledge);
+        continue;
+      }
       let result;
       try {
         result = parseRequestResult(response.result);
@@ -585,6 +620,113 @@ export class World implements LabWorld {
       const action = response.action;
       if (isAllowedAction(action)) this.dispatch(action);
     }
+  }
+
+  // ── knowledge (M5): real local retrieval, choreographed ─────────────────
+
+  private startKnowledge(id: string, k: NonNullable<Response['knowledge']>): void {
+    const vault = this.vault!;
+    const now = this.runtime.snapshot().now;
+    if (k.kind === 'next') {
+      const last = this.lastSearch;
+      const next = last ? last.focus + 1 : 0;
+      if (!last || next >= last.assessment.results.length) {
+        const message = last ? 'That was the last result.' : "There's no earlier search to show more results from.";
+        this.finishWith(id, { tone: 'uncertain', symbol: 'question', message, source: 'knowledge' });
+        return;
+      }
+      const doc = last.assessment.results[next]!.id;
+      this.dispatch({ type: 'knowledge.focus', requestId: id, documentId: doc, alternates: last.assessment.results.length - 1 - next });
+      this.job = { id, phase: 'read', at: now + READ_MS, assessment: last.assessment, focus: next };
+      return;
+    }
+    const assessment = assess(vault.index, k.query, this.clock());
+    this.dispatch({ type: 'knowledge.search.started', requestId: id });
+    this.job = { id, phase: 'search', at: now + SEARCH_SPIN_MS, assessment, focus: 0 };
+  }
+
+  private advanceKnowledge(): void {
+    const job = this.job;
+    if (!job) return;
+    const s = this.runtime.snapshot();
+    if (s.pendingRequest !== job.id) {
+      this.job = null; // cancelled, superseded, privacy stop or sleep
+      return;
+    }
+    if (s.now < job.at) return;
+    if (job.phase === 'search') {
+      const a = job.assessment;
+      const ids = a.results.map((h) => h.id);
+      // Evidence the answer leans on (a replacement or a conflicting note) counts as retrieved.
+      for (const extra of [a.supersededBy, ...a.conflicts]) if (extra && !ids.includes(extra)) ids.push(extra);
+      this.dispatch({
+        type: 'knowledge.search.completed',
+        requestId: job.id,
+        documentIds: ids.slice(0, MAX_RETRIEVED),
+        sufficiency: a.sufficiency,
+        freshness: a.freshness,
+      });
+      job.phase = 'read';
+      job.at = s.now + (ids.length ? READ_MS : NOTHING_FOUND_MS);
+      return;
+    }
+    this.job = null;
+    const result = this.answerer.answer(job.assessment, this.vault!.index, job.focus);
+    this.lastSearch = job.assessment.results.length ? { assessment: job.assessment, focus: job.focus } : null;
+    this.lastAssessed = { assessment: job.assessment, focus: job.focus };
+    this.finishWith(job.id, result, job.assessment.results.length - 1 - job.focus);
+  }
+
+  /** Validate and present a knowledge result; log it with readable citations. */
+  private finishWith(id: string, raw: RequestResult, more = 0): void {
+    let result: RequestResult;
+    try {
+      result = parseRequestResult(raw);
+    } catch {
+      result = { tone: 'error', caption: 'OOPS', message: 'I produced an invalid reply, so I discarded it.', source: 'scripted' };
+    }
+    this.dispatch({ type: 'request.result', requestId: id, result });
+    // Show only citations the runtime accepted (it drops ids that were not retrieved).
+    const retrieved = new Set(this.runtime.snapshot().retrieval?.documentIds ?? []);
+    const citations = (result.citations ?? [])
+      .filter((c) => retrieved.has(c))
+      .map((c) => this.vault?.index.notes.get(c))
+      .filter((n): n is NonNullable<typeof n> => !!n)
+      .map((n) => ({ id: n.id, title: n.title, path: n.path, status: n.status, fixture: n.fixture }));
+    this.log({
+      role: 'character',
+      text: result.message,
+      source: result.source,
+      ...(result.symbol ? { symbol: result.symbol } : {}),
+      ...(result.caption ? { caption: result.caption } : {}),
+      ...(citations.length ? { citations } : {}),
+      ...(more > 0 ? { more } : {}),
+    });
+  }
+
+  knowledgeStatus(): LabKnowledgeStatus | null {
+    const v = this.vault;
+    if (!v) return null;
+    const src = this.job ?? this.lastAssessed;
+    const a = src?.assessment;
+    return {
+      label: v.label,
+      fixture: v.fixture,
+      notes: v.index.size,
+      skipped: v.skipped,
+      last: a
+        ? { query: a.query, sufficiency: a.sufficiency, freshness: a.freshness, results: a.results.map((r) => r.id), focus: src!.focus, staleReasons: a.staleReasons, conflicts: a.conflicts }
+        : null,
+    };
+  }
+
+  /** Readable text of a note that was actually retrieved (for "open note"). Plain text only. */
+  noteText(id: string): { title: string; path: string; status: string; fixture: boolean; text: string } | null {
+    const retrieved = this.runtime.snapshot().retrieval?.documentIds ?? [];
+    const cited = this.conversation.some((e) => e.citations?.some((c) => c.id === id));
+    if (!retrieved.includes(id) && !cited) return null;
+    const n = this.vault?.index.notes.get(id);
+    return n ? { title: n.title, path: n.path, status: n.status, fixture: n.fixture, text: plain(n.body) } : null;
   }
 
   get speechAvailable(): boolean {

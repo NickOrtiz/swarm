@@ -56,6 +56,19 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
     });
   }
 
+  // Knowledge: explicit searches and "next result".
+  if (has(/^(next|another|other|more)( one| result| results| match| note)?$|\b(next|another|other) (result|match|note)s?\b|\bshow me (the )?(next|another|other)\b/)) {
+    return {
+      ...say({ tone: 'uncertain', symbol: 'question', message: "There's no earlier search to show more results from." }),
+      knowledge: { kind: 'next' },
+    };
+  }
+  const explicit = /^(?:search|look up|lookup|find|check)(?: (?:my|the|in my|in the))? ?(?:notes|vault)?(?: for| about)? (.+)$|^what do (?:my|the) notes say about (.+)$|^tell me about (?!yourself\b)(.+)$/.exec(p);
+  if (explicit) {
+    const query = (explicit[1] ?? explicit[2] ?? explicit[3] ?? '').replace(/\?$/, '').trim();
+    if (query) return { ...notYet(), knowledge: { kind: 'search', query } };
+  }
+
   // Rituals.
   if (has(/\bword of the day\b|\bnew word\b|\bteach me a word\b/)) {
     const w = wordOfTheDay(ctx.now);
@@ -96,7 +109,7 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
   }
   if (has(/^(hi|hello|hey|heya|yo|howdy|hiya|sup)\b/)) return say({ tone: 'greeting', caption: 'HI!', message: greeting(ctx) });
   if (has(/\bhow are you\b|\bhow'?s it going\b|\bhow do you feel\b/)) return say({ tone: 'acknowledge', symbol: 'smile', message: howAreYou(ctx) });
-  if (has(/\b(who|what) are you\b|\byour name\b/)) {
+  if (has(/\b(who|what) are you\b|\byour name\b|\babout yourself\b/)) {
     return say({
       tone: 'answer',
       caption: 'MOTE',
@@ -124,17 +137,22 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
       caption: 'TRY THIS',
       message:
         'Say hi or ask how I am. Ask for a joke, advice, or the word of the day. Ask me to dance, juggle, sneeze, fetch, do the zoomies, ' +
-        "build a snowman, go to sleep or wake up. I can tell you the time. I can't answer real questions yet — that comes when your notes are connected (M5).",
+        "build a snowman, go to sleep or wake up. I can tell you the time. Ask a question (or “search my notes for …”) and I'll look in the notes I can read, cite them, and say “next result” for more. I won't guess beyond them.",
     });
   }
-  if (asking || QUESTION_START.test(p)) {
-    return say({
-      tone: 'uncertain',
-      caption: 'NOT YET',
-      message: "I can't answer questions yet: no knowledge source or AI is connected, and I won't guess. Once your notes are connected I'll search them first.",
-    });
-  }
-  return say({ tone: 'uncertain', symbol: 'question', message: 'I heard you, but I only understand a few things so far. Try “help”.' });
+  if (asking || QUESTION_START.test(p)) return { ...notYet(), knowledge: { kind: 'search', query: prompt.trim() } };
+  const fallback = say({ tone: 'uncertain', symbol: 'question', message: 'I heard you, but I only understand a few things so far. Try “help”.' });
+  // Knowledge-first: anything substantive that isn't small talk is looked up in the notes.
+  return p.split(' ').length >= 2 ? { ...fallback, knowledge: { kind: 'search', query: prompt.trim() } } : fallback;
+}
+
+/** Honest fallback when no knowledge source is loaded. */
+function notYet(): Response {
+  return say({
+    tone: 'uncertain',
+    caption: 'NOT YET',
+    message: "I can't answer questions yet: no knowledge source or AI is connected, and I won't guess. Once your notes are connected I'll search them first.",
+  });
 }
 
 function trick(habitId: Extract<AllowedAction, { type: 'habit.trigger' }>['habitId']): AllowedAction {

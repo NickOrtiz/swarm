@@ -9,7 +9,7 @@ export type RequestVia = 'typed' | 'speech' | 'ritual';
  * Coordinates are normalized to the presentation surface: x, y in [0, 1],
  * origin top-left.
  */
-import type { RequestResult } from './requests';
+import type { RequestResult, Freshness, Sufficiency } from './requests';
 
 export type InputEvent =
   /** Ambient pointer movement. Never wakes a sleeping character or triggers AI. */
@@ -61,7 +61,13 @@ export type InputEvent =
   | { type: 'request.start'; requestId: string; via: RequestVia }
   /** A validated result for a pending request. Stale ids are ignored. */
   | { type: 'request.result'; requestId: string; result: RequestResult }
-  | { type: 'request.cancel'; requestId: string };
+  | { type: 'request.cancel'; requestId: string }
+  /** A real local knowledge search began for the pending request (M5). */
+  | { type: 'knowledge.search.started'; requestId: string }
+  /** The search finished: actual matched document ids (best first) and the orchestrator's assessment. */
+  | { type: 'knowledge.search.completed'; requestId: string; documentIds: string[]; sufficiency: Sufficiency; freshness: Freshness }
+  /** Show another already-retrieved document ("next result"); no new search is implied. */
+  | { type: 'knowledge.focus'; requestId: string; documentId: string; alternates: number };
 
 export type InputEventType = InputEvent['type'];
 export type HumorFrequency = 'off' | 'low' | 'normal';

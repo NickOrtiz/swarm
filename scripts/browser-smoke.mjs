@@ -32,6 +32,12 @@ ws.addEventListener('message', (m) => {
 });
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
+// Optional still frames for review: SMOKE_SHOTS=/some/dir pnpm smoke
+const shot = async (name) => {
+  if (!process.env.SMOKE_SHOTS) return;
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  (await import('node:fs')).writeFileSync(join(process.env.SMOKE_SHOTS, `${name}.png`), Buffer.from(r.result.data, 'base64'));
+};
 const state = () => ev('swarm.snapshot().state');
 /** Poll an expression until truthy (or timeout); returns its last value. */
 const until = async (expr, ms = 5000) => {
@@ -195,9 +201,26 @@ check('typed prompt → thinking', (await state()) === 'thinking', await state()
 check('reply presented (HI!)', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.caption === "HI!"', 3000)), await ev('JSON.stringify(swarm.snapshot().current)'));
 check('conversation panel shows both turns, labeled scripted', (await ev('(() => { const p = document.querySelector(".convo"); return !p.hidden && p.querySelectorAll("li").length === 2 && /SCRIPTED/.test(p.textContent); })()')) === true);
 await until('swarm.snapshot().state === "idle"', 8000);
+// ── Knowledge (M5): real local search over the labeled fixture vault ──
+check('fixture vault labeled in the Habitat', (await ev('[...document.querySelectorAll(".chip")].some((c) => /fixture vault \\(11\\)/.test(c.textContent))')) === true);
 await send_('What does array_merge do with numeric keys?');
-check('knowledge question → honest NOT YET', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.caption === "NOT YET"', 3000)));
-await until('swarm.snapshot().state === "idle"', 9000);
+check('missing topic → search spin', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "search"', 2000)));
+check('missing topic → shrug, nothing faked', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.variant === "none"', 4000)));
+check('missing topic → honest reply, no sources', Boolean(await until('(() => { const l = [...document.querySelectorAll(".convo li")].at(-1); return l && /found (nothing|only loose matches)/.test(l.textContent) && !l.querySelector(".citations"); })()', 4000)));
+await until('swarm.snapshot().state === "idle"', 12000);
+const t0 = Date.now();
+await send_('How do I fix a blurry canvas');
+check('known question → zooms on the real note id', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.referenceId === "kb-canvas-hidpi"', 5000)));
+await shot('m5-discover');
+check('search spin lasted ≥ 2 s', Date.now() - t0 >= 1900, `${Date.now() - t0} ms`);
+check('answer cites the note in the panel', Boolean(await until('(() => { const l = [...document.querySelectorAll(".convo li")].at(-1); return l && /kb-canvas-hidpi\\]/.test(l.textContent) && l.querySelector(".citations"); })()', 5000)));
+await ev('(() => { const d = document.querySelector(".convo li:last-child details.cite"); d.open = true; d.dispatchEvent(new Event("toggle")); return true; })()');
+check('open note shows its text (plain)', Boolean(await until('/devicePixelRatio/.test(document.querySelector(".convo li:last-child .note-text").textContent)', 2000)));
+await shot('m5-cited-answer');
+await ev('document.querySelector(".next-result").click()');
+check('next result → zooms on the next retrieved note', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.referenceId === "kb-canvas-hidpi-old"', 4000)));
+check('next result answer is ranked', Boolean(await until('/Result 2 of 2/.test([...document.querySelectorAll(".convo li")].at(-1).textContent)', 4000)));
+await until('swarm.snapshot().state === "idle"', 12000);
 await send_('tell me a joke');
 check('joke → joke flourish', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.variant === "joke"', 3000)));
 await until('swarm.snapshot().state === "idle"', 12000);

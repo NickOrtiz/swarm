@@ -292,12 +292,56 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
   const dailyWordBox = h('input', { type: 'checkbox' });
   dailyWordBox.checked = world.dailyWord;
   dailyWordBox.addEventListener('change', () => world.setDailyWord(dailyWordBox.checked));
+  // ── Knowledge (M5): real local retrieval over the loaded vault ────────────
+  const kInfo = h('p', { class: 'sub' });
+  const kLast = h('pre', { class: 'trace' });
+  const SAMPLES = [
+    'Why is my canvas blurry on retina screens?',
+    'Does sort mutate the array?',
+    'What is the Node LTS version?',
+    "What's the coffee to water ratio for pour over?",
+    'How do I fix a blurry canvas',
+    'What is the capital of Peru?',
+    'What is prompt injection?',
+  ];
+  const knowledge = section(
+    'Knowledge (M5)',
+    kInfo,
+    h('p', { class: 'sub' }, 'Ask in the Habitat prompt, or try a sample: known answer, stale note, conflicting notes, superseded note, missing topic, injected text.'),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      ...SAMPLES.map((q) => h('button', { type: 'button', onclick: () => (kInfo.dataset.err = world.submitPrompt(q) ?? '') }, q)),
+      h('button', { type: 'button', onclick: () => world.submitPrompt('next result') }, 'Next result'),
+    ),
+    kLast,
+  );
+  const refreshKnowledge = () => {
+    const k = world.knowledgeStatus();
+    if (!k) {
+      kInfo.textContent = 'No knowledge source loaded.';
+      kLast.textContent = '';
+      return;
+    }
+    kInfo.textContent = `${k.label}: ${k.notes} notes${k.skipped.length ? `, ${k.skipped.length} skipped (${k.skipped.map((s) => `${s.path}: ${s.reason}`).join('; ')})` : ''}. Read-only. Search is local full-text; answers quote notes (no model).${kInfo.dataset.err ? ` — ${kInfo.dataset.err}` : ''}`;
+    const l = k.last;
+    kLast.textContent = l
+      ? [
+          `query: ${l.query}`,
+          `sufficiency: ${l.sufficiency} · freshness: ${l.freshness}${l.staleReasons.length ? ` (${l.staleReasons.join('; ')})` : ''}`,
+          `results: ${l.results.length ? l.results.map((r, i) => (i === l.focus ? `[${r}]` : r)).join(', ') : '(none)'}`,
+          l.conflicts.length ? `conflicts: ${l.conflicts.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : 'No search yet.';
+  };
   const seasons = section(
     'Seasons, weather & rituals',
     h(
       'p',
       { class: 'sub' },
-      'Holidays come from the local calendar only. Weather is mock: no weather source is connected (needs your OK, a location and a provider).',
+      'Holidays come from the local calendar only. Live weather is opt-in from the Habitat (Weather). A mock weather chosen here overrides it and stays labeled mock.',
     ),
     h('label', { class: 'row' }, dailyWordBox, ' Daily word ritual (once a day, after 30 s of calm idle)'),
     h('label', { class: 'row' }, 'Occasion ', occasionSel),
@@ -387,12 +431,13 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
       'header',
       { class: 'lab-head' },
       h('h2', {}, 'Laboratory'),
-      h('span', { class: 'badge mock', title: 'All events are local and scripted; nothing is real retrieval.' }, 'MOCK · OFFLINE'),
+      h('span', { class: 'badge mock', title: 'Scenarios and proposals are scripted. Questions use real local search over a labeled fixture vault.' }, 'LOCAL · NO AI'),
     ),
-    h('p', { class: 'sub' }, `${name} · no AI, no network; the microphone opens only when you turn on music mode.`),
+    h('p', { class: 'sub' }, `${name} · no AI; network only for opt-in weather; the microphone opens only when you turn on music mode.`),
     status,
     triggers,
     tuning,
+    knowledge,
     seasons,
     proposals,
     audio,
@@ -402,6 +447,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
   );
 
   const refresh = () => {
+    refreshKnowledge();
     const s = world.snapshot();
     stState.value = s.state;
     stIntent.value = s.current ? `${s.current.kind}${s.current.variant ? ` · ${s.current.variant}` : ''}` : '—';

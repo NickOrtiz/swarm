@@ -5,7 +5,7 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  * imported recordings). Hand-written to avoid a schema dependency for now.
  */
 import { ValidationError } from './validate-error';
-import { parseRequestResult, REQUEST_ID } from './requests';
+import { DOC_ID, FRESHNESS, MAX_RETRIEVED, parseRequestResult, REQUEST_ID, SUFFICIENCY, type Freshness, type Sufficiency } from './requests';
 import { DAYPARTS, MUSIC_MOODS, OCCASION_ID, WEATHER, type Daypart, type MusicMood, type WeatherCondition } from './context';
 
 export { ValidationError };
@@ -96,8 +96,25 @@ export function parseInputEvent(raw: unknown): InputEvent {
       if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
       return { type, requestId: raw.requestId, result: parseRequestResult(raw.result) };
     case 'request.cancel':
+    case 'knowledge.search.started':
       if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
       return { type, requestId: raw.requestId };
+    case 'knowledge.search.completed': {
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      const ids = raw.documentIds;
+      if (!Array.isArray(ids) || ids.length > MAX_RETRIEVED || !ids.every((d) => typeof d === 'string' && DOC_ID.test(d)) || new Set(ids).size !== ids.length) {
+        throw new ValidationError(`documentIds must be ≤ ${MAX_RETRIEVED} unique note ids`);
+      }
+      if (!SUFFICIENCY.includes(raw.sufficiency as Sufficiency)) throw new ValidationError('invalid sufficiency');
+      if (!FRESHNESS.includes(raw.freshness as Freshness)) throw new ValidationError('invalid freshness');
+      if (ids.length === 0 && raw.sufficiency !== 'none') throw new ValidationError('no documents means sufficiency none');
+      return { type, requestId: raw.requestId, documentIds: [...(ids as string[])], sufficiency: raw.sufficiency as Sufficiency, freshness: raw.freshness as Freshness };
+    }
+    case 'knowledge.focus':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      if (typeof raw.documentId !== 'string' || !DOC_ID.test(raw.documentId)) throw new ValidationError('invalid documentId');
+      if (!Number.isInteger(raw.alternates) || (raw.alternates as number) < 0 || (raw.alternates as number) > MAX_RETRIEVED) throw new ValidationError('invalid alternates');
+      return { type, requestId: raw.requestId, documentId: raw.documentId, alternates: raw.alternates as number };
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };

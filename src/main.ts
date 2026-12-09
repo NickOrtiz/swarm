@@ -8,6 +8,7 @@ import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
 import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
 import { openMeteo } from './hosts/browser/open-meteo';
 import { WeatherController } from './app/weather';
+import { loadFixtureVault } from './app/fixture-vault';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 
@@ -31,6 +32,8 @@ const world = new World({
   storage,
   openMicrophone: (deviceId) => MicrophoneSource.open(deviceId),
   openSpeech: onDeviceSpeech(),
+  // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
+  knowledge: { vault: loadFixtureVault() },
 });
 // Local weather: off until the owner opts in (browser location, or a typed city).
 const weather = new WeatherController(openMeteo, storage, {
@@ -93,6 +96,8 @@ const habitat = mountHabitat(habitatEl, {
     entries: () => world.conversation,
     onChange: (l) => world.onConversation(l),
     submit: (text) => world.submitPrompt(text, 'typed'),
+    openNote: (id) => world.noteText(id),
+    knowledgeLabel: () => (world.vault ? `${world.vault.fixture ? 'fixture vault' : world.vault.label} (${world.vault.index.size})` : null),
     clear: () => world.clearConversation(),
   },
   speech: {

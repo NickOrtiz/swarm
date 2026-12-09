@@ -68,7 +68,7 @@ describe('dependency boundaries', () => {
 
   it('shared cognition is host- and character-independent', () => {
     const banned = /\b(document|window|navigator|fetch|XMLHttpRequest|WebSocket|localStorage|eval|Function)\b/;
-    for (const f of files(join(SRC, 'cognition'))) {
+    for (const f of [...files(join(SRC, 'cognition')), ...files(join(SRC, 'knowledge'))]) {
       for (const target of resolvedImports(f)) {
         expect(/^(characters|hosts|laboratory|habitat|app)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
       }
