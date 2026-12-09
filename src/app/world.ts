@@ -28,8 +28,8 @@ import { SyntheticMusicSource, type SyntheticStyle } from '../perception/synthet
 import { MoodTracker } from '../perception/music-mood';
 import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
-import { ALLOWED_ACTIONS, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
-import { ScriptedResponder } from '../cognition/scripted-responder';
+import { isAllowedAction, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
+import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
 import { parseRequestResult } from '../core';
 
 export interface ConversationEntry {
@@ -45,6 +45,11 @@ export interface ConversationEntry {
 
 /** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
 const MIN_THINK_MS = 700;
+/** Storage keys for the daily word ritual: the setting and the last local date it ran. */
+const DAILY_WORD_KEY = 'swarm.mote.ritual.daily-word.v1';
+const DAILY_WORD_LAST_KEY = 'swarm.mote.ritual.daily-word.last.v1';
+/** Calm idle time before the daily word may appear. */
+const DAILY_WORD_IDLE_MS = 30_000;
 /** Director decision: the retrieval spin always lasts at least this long. */
 export const MIN_SEARCH_SPIN_MS = 2000;
 import { SCENARIOS } from '../../fixtures/scenarios';
@@ -97,6 +102,11 @@ export class World implements LabWorld {
   private pttHeld = false;
   readonly conversation: ConversationEntry[] = [];
   private readonly clock: () => Date;
+  private readonly storage: KeyValueStore;
+  /** Daily word ritual (on by default; local only). */
+  dailyWord: boolean;
+  private idleForMs = 0;
+  private ritualCounter = 0;
   private contextSent = '';
   private contextCheckInMs = 0;
   private weather: { condition: WeatherCondition; mock: boolean } | null = null;
@@ -129,6 +139,8 @@ export class World implements LabWorld {
     this.seed = options.seed;
     this.tuning = options.tuning;
     this.presets = new PresetStore(options.storage);
+    this.storage = options.storage;
+    this.dailyWord = options.storage.getItem(DAILY_WORD_KEY) !== 'off';
     this.openMicrophone = options.openMicrophone ?? null;
     this.openSpeech = options.openSpeech ?? null;
     this.responder = options.responder ?? new ScriptedResponder();
@@ -200,12 +212,38 @@ export class World implements LabWorld {
       this.runtime.advance(dt);
     }
     this.flushReplies();
+    this.maybeDailyWord(dt);
     this.contextCheckInMs -= realDtMs;
     if (this.contextCheckInMs <= 0) {
       this.contextCheckInMs = 5000;
       this.syncContext();
     }
     this.body.step(dt);
+  }
+
+  // ── rituals ─────────────────────────────────────────────────────────────
+
+  setDailyWord(on: boolean): void {
+    this.dailyWord = on;
+    this.storage.setItem(DAILY_WORD_KEY, on ? 'on' : 'off');
+    this.changed();
+  }
+
+  /** Once per local day, after a calm idle stretch: a drumroll and the word of the day. */
+  private maybeDailyWord(dt: number): void {
+    const s = this.runtime.snapshot();
+    this.idleForMs = s.state === 'idle' && !this.player && !this.preview ? this.idleForMs + dt : 0;
+    if (!this.dailyWord || this.idleForMs < DAILY_WORD_IDLE_MS) return;
+    const now = this.clock();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (this.storage.getItem(DAILY_WORD_LAST_KEY) === today) return;
+    this.storage.setItem(DAILY_WORD_LAST_KEY, today);
+    this.idleForMs = 0;
+    const id = `ritual-${++this.ritualCounter}`;
+    this.dispatch({ type: 'request.start', requestId: id, via: 'ritual' });
+    if (this.runtime.snapshot().pendingRequest !== id) return;
+    const response = respondTo('word of the day', { now, ...s.context });
+    this.replies.push({ id, response, readyAt: this.runtime.snapshot().now + MIN_THINK_MS });
   }
 
   // ── ambient context (local calendar; weather is mock until a source is approved) ──
@@ -495,7 +533,7 @@ export class World implements LabWorld {
     this.dispatch({ type: 'request.start', requestId: id, via });
     if (this.runtime.snapshot().pendingRequest !== id) return 'Busy with something important (warning). Dismiss it first.';
     const startedAt = this.runtime.snapshot().now;
-    this.responder.respond(text).then(
+    this.responder.respond(text, { now: this.clock(), ...this.runtime.snapshot().context }).then(
       (response) => this.replies.push({ id, response, readyAt: startedAt + MIN_THINK_MS }),
       () =>
         this.replies.push({
@@ -536,7 +574,7 @@ export class World implements LabWorld {
         ...(result.caption ? { caption: result.caption } : {}),
       });
       const action = response.action;
-      if (action && ALLOWED_ACTIONS.has(action.type)) this.dispatch({ type: action.type });
+      if (isAllowedAction(action)) this.dispatch(action);
     }
   }
 

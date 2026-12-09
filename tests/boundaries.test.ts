@@ -36,7 +36,10 @@ describe('dependency boundaries', () => {
   it('shared core does not touch DOM, canvas, audio or network APIs', () => {
     const banned = /\b(document|window|HTMLElement|CanvasRenderingContext2D|AudioContext|navigator|fetch|XMLHttpRequest|WebSocket|localStorage)\b/;
     for (const f of files(join(SRC, 'core'))) {
-      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      // Strip comments and plain string literals: content text (e.g. "out of a window") isn't code.
+      const code = readFileSync(f, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+        .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''");
       expect(banned.test(code), `${relative(ROOT, f)} uses a host API`).toBe(false);
     }
   });
@@ -55,7 +58,10 @@ describe('dependency boundaries', () => {
       for (const target of resolvedImports(f)) {
         expect(/^(characters|hosts|laboratory|habitat|app)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
       }
-      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      // Strip comments and plain string literals: content text (e.g. "out of a window") isn't code.
+      const code = readFileSync(f, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+        .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''");
       expect(banned.test(code), `${relative(ROOT, f)} uses a host API`).toBe(false);
     }
   });
@@ -66,7 +72,10 @@ describe('dependency boundaries', () => {
       for (const target of resolvedImports(f)) {
         expect(/^(characters|hosts|laboratory|habitat|app)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
       }
-      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      // Strip comments and plain string literals: content text (e.g. "out of a window") isn't code.
+      const code = readFileSync(f, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+        .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''");
       expect(banned.test(code), `${relative(ROOT, f)} uses a host API`).toBe(false);
     }
   });

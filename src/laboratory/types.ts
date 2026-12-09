@@ -76,6 +76,8 @@ export interface LabWorld {
   previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
   previewNextResult(): boolean;
   setMockWeather(condition: string | null): void;
+  readonly dailyWord: boolean;
+  setDailyWord(on: boolean): void;
   setOccasionOverride(occasions: string[] | null): void;
   readonly ambient: { occasions: string[]; daypart: string | null; weather: { condition: string; mock: boolean } | null };
   readonly occasionsToday: string[];

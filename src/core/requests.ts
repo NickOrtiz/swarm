@@ -45,7 +45,13 @@ export interface RequestResult {
   message: string;
   /** Where the content came from. Scripted results must never be presented as knowledge. */
   source: 'scripted' | 'model' | 'knowledge';
+  /** Optional ritual performance around the reveal (validated vocabulary). */
+  flourish?: Flourish;
 }
+
+/** Ritual reveals: a drumroll (word of the day), an oracle orb (advice), a joke's rimshot. */
+export const FLOURISHES = ['drumroll', 'oracle', 'joke'] as const;
+export type Flourish = (typeof FLOURISHES)[number];
 
 const TONES: readonly ResultTone[] = ['answer', 'greeting', 'acknowledge', 'uncertain', 'error', 'action'];
 const SOURCES = ['scripted', 'model', 'knowledge'] as const;
@@ -60,12 +66,14 @@ export function parseRequestResult(raw: unknown): RequestResult {
     throw new ValidationError('caption must be 1–12 of A–Z ? ! . and spaces');
   }
   if (r.symbol !== undefined && !SYMBOLS.includes(r.symbol as SymbolId)) throw new ValidationError('unknown symbol');
+  if (r.flourish !== undefined && !FLOURISHES.includes(r.flourish as Flourish)) throw new ValidationError('unknown flourish');
   return {
     tone: r.tone as ResultTone,
     message: r.message,
     source: r.source as RequestResult['source'],
     ...(r.caption !== undefined ? { caption: r.caption as string } : {}),
     ...(r.symbol !== undefined ? { symbol: r.symbol as SymbolId } : {}),
+    ...(r.flourish !== undefined ? { flourish: r.flourish as Flourish } : {}),
   };
 }
 

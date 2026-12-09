@@ -574,6 +574,8 @@ function figureKey(intent: ExpressionIntent): string | null {
 
 /** Show a short response: little anticipation, pop the sign/symbol, hold with a happy bob, dissolve. */
 function presentPose(ctx: PerformanceContext): Pose {
+  const v = ctx.intent.variant;
+  if (v === 'drumroll' || v === 'oracle' || v === 'joke') return flourishPose(ctx, v);
   const p = ctx.progress ?? Math.min(1, ctx.elapsed / 3);
   const greeting = ctx.intent.variant === 'greeting';
   const pose = keyframes(
@@ -590,6 +592,63 @@ function presentPose(ctx: PerformanceContext): Pose {
   const fig = figureKey(ctx.intent);
   const smile = ctx.intent.symbol === 'smile' ? envelope(p, 0.1, 0.2, 0.85, 0.97) : 0;
   return { ...pose, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '', smile };
+}
+
+/**
+ * Ritual reveals. The build-up takes the first ~1.8 s (the runtime adds that
+ * time), then the figure appears; the readable text carries the content.
+ */
+function flourishPose(ctx: PerformanceContext, v: 'drumroll' | 'oracle' | 'joke'): Pose {
+  const total = (ctx.intent.durationMs ?? 5000) / 1000;
+  const p = ctx.progress ?? Math.min(1, ctx.elapsed / total);
+  const lead = Math.min(0.6, 1.8 / total);
+  const fig = figureKey(ctx.intent);
+  const t = ctx.elapsed;
+  const reveal = envelope(p, lead, lead + 0.06, 0.88, 0.98);
+  const pop = envelope(p, lead - 0.02, lead + 0.02, lead + 0.04, lead + 0.1);
+  if (v === 'drumroll') {
+    // Tense little shimmy that builds, then TA-DA.
+    const roll = envelope(p, 0, lead * 0.2, lead * 0.9, lead);
+    return {
+      ...NEUTRAL,
+      tilt: 0.07 * Math.sin(t * 38) * roll,
+      sx: 1 - 0.12 * roll + 0.1 * pop,
+      sy: 1 - 0.12 * roll - 0.1 * pop,
+      oy: 0.06 * roll - 0.3 * pop,
+      jitter: 1.2 * roll,
+      brightness: 0.75 + 0.25 * Math.max(seg(p, 0, lead), pop),
+      sign: fig ? reveal : 0,
+      signText: fig ?? '',
+    };
+  }
+  if (v === 'oracle') {
+    // Gathers into a slowly glowing orb, swirls, then the answer surfaces.
+    const orb = envelope(p, 0, lead * 0.4, lead * 0.95, lead + 0.04);
+    const glow = 0.5 + 0.5 * Math.sin(t * 3.2);
+    return {
+      ...NEUTRAL,
+      sx: 1 - 0.32 * orb,
+      sy: 1 - 0.32 * orb,
+      oy: -0.18 * orb,
+      swirl: 3 * orb,
+      liveliness: 1 - 0.5 * orb,
+      brightness: 0.75 + 0.25 * (orb * glow + pop),
+      sign: fig ? reveal : 0,
+      signText: fig ?? '',
+    };
+  }
+  // Joke: show the sign right away; a "ba-dum-tss" double hop at the end.
+  let hop = 0;
+  for (const at of [0.8, 0.86]) hop = Math.max(hop, envelope(p, at, at + 0.02, at + 0.03, at + 0.06));
+  return {
+    ...NEUTRAL,
+    oy: -0.25 * hop,
+    sy: 1 + 0.1 * hop,
+    jitter: envelope(p, 0.9, 0.91, 0.93, 0.97) * 1.5,
+    sign: fig ? envelope(p, 0.06, 0.16, 0.78, 0.86) : 0,
+    signText: fig ?? '',
+    smile: envelope(p, 0.88, 0.92, 0.97, 1),
+  };
 }
 
 /**

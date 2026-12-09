@@ -289,13 +289,17 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     ...world.allWeather.map((w) => h('option', { value: w }, `${w} (mock)`)),
   );
   weatherSel.addEventListener('change', () => world.setMockWeather(weatherSel.value || null));
+  const dailyWordBox = h('input', { type: 'checkbox' });
+  dailyWordBox.checked = world.dailyWord;
+  dailyWordBox.addEventListener('change', () => world.setDailyWord(dailyWordBox.checked));
   const seasons = section(
-    'Seasons & weather',
+    'Seasons, weather & rituals',
     h(
       'p',
       { class: 'sub' },
       'Holidays come from the local calendar only. Weather is mock: no weather source is connected (needs your OK, a location and a provider).',
     ),
+    h('label', { class: 'row' }, dailyWordBox, ' Daily word ritual (once a day, after 30 s of calm idle)'),
     h('label', { class: 'row' }, 'Occasion ', occasionSel),
     h('label', { class: 'row' }, 'Weather ', weatherSel, h('span', { class: 'badge mock' }, 'MOCK')),
     h('p', { class: 'sub' }, 'Seasonal and weather habits (eligible only in matching context; buttons play them anyway)'),

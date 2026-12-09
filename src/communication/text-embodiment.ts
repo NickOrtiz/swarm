@@ -74,6 +74,9 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
     case 'listen':
       return `${name} is listening.`;
     case 'present': {
+      if (intent.variant === 'drumroll') return `${name} does a drumroll and reveals:${caption}${intent.message ? ` ${intent.message}` : ''}`;
+      if (intent.variant === 'oracle') return `${name} swirls into a glowing orb, then offers:${intent.message ? ` ${intent.message}` : ''}`;
+      if (intent.variant === 'joke') return `${name} tells a joke:${intent.message ? ` ${intent.message}` : ''} (ba-dum-tss)`;
       const shown = intent.caption ? `“${intent.caption}”` : intent.symbol ? `a ${intent.symbol} symbol` : 'its answer';
       return `${name} shows ${shown}.${intent.message ? ` ${intent.message}` : ''}`;
     }

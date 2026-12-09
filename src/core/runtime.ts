@@ -1,4 +1,5 @@
 import type { AmbientHabit, CharacterDefinition, GagDefinition } from './character';
+import type { RequestVia } from './events';
 import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } from './context';
 import type { IntentSink } from './embodiment';
 import type { HumorFrequency, InputEvent } from './events';
@@ -108,7 +109,7 @@ export class CharacterRuntime {
   private soundActive = false;
   private context: AmbientContext = EMPTY_CONTEXT;
   private musicMood: MusicMood | null = null;
-  private pending: { id: string; via: 'typed' | 'speech' } | null = null;
+  private pending: { id: string; via: RequestVia } | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
   private readonly gagCooldownUntil = new Map<string, number>();
@@ -508,12 +509,13 @@ export class CharacterRuntime {
       case 'presenting': {
         const r = extra.result!;
         const kind: IntentKind = r.tone === 'uncertain' || r.tone === 'error' ? 'uncertain' : 'present';
-        const ms = Math.min(t.presentMaxMs, t.presentBaseMs + r.message.length * t.presentPerCharMs);
+        // A ritual flourish gets extra time for its build-up before the reveal.
+        const ms = Math.min(t.presentMaxMs, t.presentBaseMs + r.message.length * t.presentPerCharMs) + (r.flourish ? 1800 : 0);
         return {
           ...base(kind, r.tone === 'greeting' ? 0.8 : 0.6),
           durationMs: Math.round(ms * scale),
           message: r.message,
-          variant: r.tone,
+          variant: r.flourish ?? r.tone,
           ...(r.caption ? { caption: r.caption } : {}),
           ...(r.symbol ? { symbol: r.symbol } : {}),
         };

@@ -1,4 +1,7 @@
 import type { Daypart, MusicMood, WeatherCondition } from './context';
+
+/** How a request began: typed, spoken (push-to-talk), or a character ritual (e.g. the daily word). */
+export type RequestVia = 'typed' | 'speech' | 'ritual';
 /**
  * Normalized, host-neutral input events. Hosts (browser, later desktop/mobile)
  * translate their native input into these; the core never sees DOM events.
@@ -55,7 +58,7 @@ export type InputEvent =
   | { type: 'speech.start' }
   | { type: 'speech.end' }
   /** An owner request (typed or spoken) is being handled by the orchestrator. */
-  | { type: 'request.start'; requestId: string; via: 'typed' | 'speech' }
+  | { type: 'request.start'; requestId: string; via: RequestVia }
   /** A validated result for a pending request. Stale ids are ignored. */
   | { type: 'request.result'; requestId: string; result: RequestResult }
   | { type: 'request.cancel'; requestId: string };

@@ -197,6 +197,12 @@ check('conversation panel shows both turns, labeled scripted', (await ev('(() =>
 await until('swarm.snapshot().state === "idle"', 8000);
 await send_('What does array_merge do with numeric keys?');
 check('knowledge question → honest NOT YET', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.caption === "NOT YET"', 3000)));
+await until('swarm.snapshot().state === "idle"', 9000);
+await send_('tell me a joke');
+check('joke → joke flourish', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.variant === "joke"', 3000)));
+await until('swarm.snapshot().state === "idle"', 12000);
+await send_('juggle');
+check('"juggle" → juggling habit', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.variant === "juggle"', 3000)));
 await ev('document.activeElement.blur()');
 await key('Escape', 'Escape'); await sleep(50);
 await key('p', 'KeyP');

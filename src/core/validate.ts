@@ -90,7 +90,7 @@ export function parseInputEvent(raw: unknown): InputEvent {
     }
     case 'request.start':
       if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
-      if (raw.via !== 'typed' && raw.via !== 'speech') throw new ValidationError('request.start via must be typed or speech');
+      if (raw.via !== 'typed' && raw.via !== 'speech' && raw.via !== 'ritual') throw new ValidationError('request.start via must be typed, speech or ritual');
       return { type, requestId: raw.requestId, via: raw.via };
     case 'request.result':
       if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');

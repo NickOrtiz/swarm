@@ -9,7 +9,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5173
 pnpm check        # typecheck + tests
 pnpm build        # production bundle in dist/
-pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (50 checks)
+pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (52 checks)
 ```
 
 URL parameters:
@@ -17,7 +17,7 @@ URL parameters:
 | Param | Effect |
 |---|---|
 | `?seed=42` | Seed for the live world (default 1) |
-| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `signs-and-symbols`, `conversation`, `music-session`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
+| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `rare-reel`, `seasons-reel`, `signs-and-symbols`, `conversation`, `music-session`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
 | `?scenario=first-contact&at=15400` | Fast-forward to 15.4 s and pause: a reproducible reference frame |
 | `?lab` | Force the Laboratory open |
 | `?preview=retrieval-found&at=5500` | Reference frame of the **proposed** retrieval animation (mock; also `retrieval-none`) |
@@ -293,3 +293,66 @@ Mote stays nonverbal in its own voice but can occasionally *play* a short clip, 
 - **Performance:** a `quote` intent with a clip id. Mote does a "radio-tuning" particle wiggle while the clip plays, and the caption always appears as readable text.
 - **Controls:** clips are off by default, with a volume and mute control. They never play during warnings, listening or focus, and they're on a cooldown like gags.
 - **Timing:** an online media search adapter stays gated to M8, after its provider's terms and costs are checked. A small local library could come earlier as an M4.5 spike.
+
+
+## Personality pass 2 (director requests, 2026-12-08)
+
+Everything below is local, deterministic and offline. Tests cover each part. How it feels in motion still needs your review.
+
+**Rare behaviours.** Each happens about once per 1,500 idle seconds, which works out to roughly one rare moment every five idle minutes in total. All have Lab buttons and appear in the `rare-reel` scenario.
+- **Sneeze:** "ah… ah…", then Mote scatters apart, regroups and looks embarrassed.
+- **Escape:** a dot runs off sideways and Mote chases it across the stage, with the trail streaming behind. The escaping dot stays visible.
+- **Juggle:** Mote juggles three of its own dots in a cascade, then takes a bow.
+- **Doze:** Mote nods off standing up, jolts awake and checks that nobody saw.
+- **Hiccups.**
+- **Constellation:** Mote forms a star and admires it.
+
+**New idle fidgets:** peek, tumble, shiver, side-stretch and boing.
+
+**Seasons and holidays.** These come from the local date only, assuming the Northern Hemisphere (`perception/calendar.ts`):
+- **Seasons:** winter, spring, summer and autumn.
+- **Holidays:** the holiday season (December), new year (Dec 31–Jan 1), Valentine's Day, April Fools' Day and Halloween (Oct 25–31).
+- **Habits:**
+  - winter: snowman, snowflake
+  - holiday season: tree
+  - new year: firework plus a NEW YEAR! sign
+  - Valentine's: heart
+  - Halloween: pumpkin, ghostly BOO!
+  - April Fools': upside-down GOTCHA
+
+The shared core gained `context.update` (occasions, time of day, weather) and `when` conditions on habits. Context never interrupts anything; it only decides which habits are eligible. The World sends context when it changes, never during scenario playback, and re-sends it after a privacy resume.
+
+**Weather (mock).** Habits:
+- rain: shake-off, raindrop
+- snow: catch a snowflake
+- clear: sunbathe by day, stargaze by night
+- clouds or fog: cloud
+- storm: thunder startle
+- wind: windblown
+- fog: fog peer
+
+**No weather source is connected.** The Lab has a weather picker, labelled MOCK. Real weather needs your approval of a provider and of how location is chosen: browser geolocation (opt-in) or a city you type in. A candidate is Open-Meteo, which needs no key and is free for non-commercial use, but its terms need checking first. The fetch would run from the World on an interval, never from the animation loop.
+
+**Music mood.** This is a local heuristic (`perception/music-mood.ts`). It uses the onset rate over 4 s and the spectral tilt (treble against bass, from raw band powers), with a 4 s warm-up and a 3.5 s hold so it never flickers. It was calibrated on five synthetic band styles, each of which is recognised (tested). The moods and dances:
+- **heavy:** headbang
+- **chill:** slow sway and float
+- **upbeat:** bounce and side-step
+- **bright:** lifted twinkle
+- **groove:** the original dance
+
+The mood changes the dance in place. **Not verified on real music or guitar.** Thresholds will likely need tuning with your instrument and room. The Lab shows onsets per second and tilt live to help with that.
+
+**Rituals.** Results may carry a validated `flourish` (drumroll, oracle or joke):
+- **Word of the day:** a drumroll, then the word in dots; the definition goes in the readable text. It's a list of 42 real words with plain definitions written for Swarm, and the same word lasts all day. It also runs **once a day by itself** after 30 s of calm idle, using `via: 'ritual'`. The date is remembered across reloads, and a Lab toggle turns it off.
+- **Advice:** an "oracle" ritual in which Mote gathers into a glowing orb, swirls, then reveals a lightbulb. It draws on 34 original, practical lines and never gives medical, legal or financial advice.
+- **Jokes:** 12 original dot jokes, ending in a "ba-dum-tss" double hop.
+
+These are original rituals inspired by the idea of a daily word and a wish-granting oracle. They don't reuse any existing show's characters, names or catchphrases.
+
+**More scripted reactions.** Mote now responds to:
+- how are you (aware of the time of day, weather and season), who are you, good morning or night
+- praise (a heart) and scolding (a sheepish ellipsis)
+- the time and date (local), and the weather (honest "no source", or clearly pretend weather)
+- tricks: juggle, sneeze, fetch, zoomies, hiccups, snowman, star, boo and sing. Tricks map only onto an allowlist of habits (`isAllowedAction`), which the runtime validates again.
+- **Distress:** a gentle reply with no jokes.
+- **Crisis wording:** a serious reply that points to emergency services and to 988 in the US.
