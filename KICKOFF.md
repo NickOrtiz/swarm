@@ -1,0 +1,15 @@
+# Initial coding-agent prompt
+
+I am beginning a greenfield personal project called Swarm, a platform for embodied intelligence. Mote is its first character, a slightly adorable, nonverbal particle creature inspired by the behavioral qualities of WALL-E, R2-D2, BB-8, Baby Groot, Grogu, Flubber, Wile E. Coyote, Jambi and Conky. Read README.md, AGENTS.md and every document in docs/ before implementing. These documents are requirements and proposed architecture, not evidence of existing code.
+
+Swarm must eventually support other personalities and embodiments, including animated bodies and speaking characters, without rewriting the shared cognition, perception, knowledge or permission systems. Mote-specific motion, particle physics and nonverbal behavior belong to its reference implementation. A character's identity must be stable across model providers. The human owner directs the character.
+
+When intelligence is introduced, use the second brain as the canonical durable memory: retrieve first, assess sufficiency and freshness, investigate gaps if authorized, then retain sourced reusable knowledge. Future cultural awareness includes current developments, memes, GIFs and original visual gags, but must not overwrite identity, flood the vault or create an unsolicited news feed. Music/guitar and speech responsiveness are core experiences. Browser first, native capability adapters later.
+
+For this session implement M0–M2 only. Inspect the current directory; if empty, scaffold a lean TypeScript/Vite browser application, with Canvas 2D for Mote and optional React for controls. If useful code exists, preserve it. Summarize the proposed boundaries and first thin slice before coding; propose concrete defaults for tuning instead of asking about every minor decision. Name and fundamental identity changes need owner approval.
+
+Build a shared typed event/semantic expression contract, a small character runtime and Mote's own embodiment. Establish a recognizable resting silhouette, physically coherent motion, wake-up stretch, curious tilt, delight and transitions. Provide a developer-facing Laboratory with replayable scenarios, tuning and saved presets, accessible controls and reduced motion. Use a trivial test-double embodiment that logs semantic intents or displays readable text to prove the shared runtime does not require particles. Do not build a second production character or a generic character editor.
+
+Keep the simulation outside the UI render lifecycle. Add seeded behavioral tests, test cancellation and privacy controls, run typecheck/tests, and provide the start command and reproducible demo instructions. Record what works, what is mocked, known limitations and the next smallest step. If M0–M2 are stable, propose a bounded permissioned audio experiment before starting M3.
+
+Do not add an LLM, research/media integration, knowledge backend, paid service, desktop wrapper, mobile app, multi-agent system or plugin marketplace in this session. Cultural behaviors can be scripted fixtures for performance tests, with no claim of real retrieval. First prove that the character feels alive and the core is not tied to Mote's body.

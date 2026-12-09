@@ -1,0 +1,20 @@
+{
+  "id": "humor-suppression",
+  "title": "Gags respect attention, warnings and cooldowns",
+  "description": "A scripted gag is suppressed while attentive and during a warning, plays once when idle, and is held back by its cooldown after being dismissed.",
+  "mock": true,
+  "seed": 3,
+  "durationMs": 26000,
+  "events": [
+    { "at": 0, "event": { "type": "command.wake" } },
+    { "at": 4000, "event": { "type": "attention.request" } },
+    { "at": 5000, "event": { "type": "reference.recognized", "referenceId": "really", "mock": true } },
+    { "at": 7000, "event": { "type": "attention.release" } },
+    { "at": 9000, "event": { "type": "warning.raise", "message": "Build failed three times in a row (mock fixture)." } },
+    { "at": 10000, "event": { "type": "reference.recognized", "referenceId": "oops", "mock": true } },
+    { "at": 13000, "event": { "type": "warning.dismiss" } },
+    { "at": 15000, "event": { "type": "reference.recognized", "referenceId": "really", "mock": true } },
+    { "at": 16000, "event": { "type": "gag.dismiss" } },
+    { "at": 20000, "event": { "type": "reference.recognized", "referenceId": "really", "mock": true } }
+  ]
+}

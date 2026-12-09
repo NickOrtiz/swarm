@@ -1,0 +1,403 @@
+import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Rng } from '../../../core';
+import { blendPose, clamp01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
+import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
+import { textDots, type Point } from './font';
+
+/**
+ * Mote's particle body. Headless (no DOM/Canvas) so it can be stepped in
+ * tests; a separate renderer draws it.
+ *
+ * World units: the resting body has a radius of ~1. y points down. The anchor
+ * (0, 0) is the middle of the presentation surface.
+ */
+export interface Particle {
+  /** Stable for the life of the body; particles never teleport or respawn. */
+  readonly id: number;
+  /** Home offset within the resting silhouette. */
+  readonly hx: number;
+  readonly hy: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  readonly size: number;
+  readonly glow: number;
+  readonly phase: number;
+  readonly freq: number;
+  readonly stiffness: number;
+  readonly accent: boolean;
+}
+
+export const FIXED_DT = 1 / 120;
+const MAX_FRAME_S = 0.1;
+const CROSSFADE_S = 0.3;
+const SIGN_PITCH = 0.13;
+const SIGN_Y = -0.35;
+const SCOUT_COUNT = 4;
+const SMILE_SPOTS: Point[] = [
+  ...Array.from({ length: 11 }, (_, i) => {
+    const x = -0.42 + (0.84 * i) / 10;
+    return { x, y: 0.18 + 0.2 * (1 - (x / 0.42) ** 2) };
+  }),
+  { x: -0.3, y: -0.28 },
+  { x: -0.34, y: -0.22 },
+  { x: 0.3, y: -0.28 },
+  { x: 0.34, y: -0.22 },
+];
+
+/** Pixel size of one world unit for a surface. Shared with the renderer. */
+export function unitPx(widthPx: number, heightPx: number): number {
+  return Math.max(24, Math.min(widthPx, heightPx) * 0.11);
+}
+
+interface Performance {
+  intent: ExpressionIntent;
+  startedAt: number;
+  from: Pose;
+  scouts: number[];
+  strayId: number;
+  strayDir: { x: number; y: number };
+}
+
+export class MoteBody implements Embodiment {
+  particles: Particle[] = [];
+  /** Center of mass (spring-driven, carries inertia). */
+  readonly center = { x: 0, y: 0, vx: 0, vy: 0 };
+  tilt = 0;
+  private tiltV = 0;
+  brightness = 0.45;
+  /** Sim time, seconds. */
+  time = 0;
+
+  private tuning: MoteTuning;
+  private rng: Rng;
+  private readonly seed: number;
+  private perf: Performance;
+  private lastPose: Pose = NEUTRAL;
+  private focusWorld: { x: number; y: number } | null = null;
+  private view = { w: 16, h: 10 };
+  private accumulator = 0;
+  private signCache: { text: string; assign: Map<number, Point> } | null = null;
+  private smileAssign: Map<number, Point> = new Map();
+  private disposed = false;
+
+  constructor(seed: number, tuning: MoteTuning = DEFAULT_TUNING) {
+    this.seed = seed;
+    this.tuning = { ...tuning };
+    this.rng = createRng(seed).fork(2);
+    this.perf = this.newPerformance({ requestId: 'init', kind: 'rest', intensity: 0, variant: 'sleep' });
+    this.build();
+  }
+
+  // ── Embodiment contract ──────────────────────────────────────────────────
+
+  perform(intent: ExpressionIntent): void {
+    if (this.disposed) return;
+    this.perf = this.newPerformance(intent);
+    if (intent.focus) this.setFocus(intent.focus);
+  }
+
+  cancel(requestId: string): void {
+    if (this.perf.intent.requestId === requestId) {
+      this.perf = this.newPerformance({ requestId: `${requestId}:cancelled`, kind: 'idle', intensity: 0.3 });
+    }
+  }
+
+  setFocus(focus: FocusPoint | null): void {
+    this.focusWorld = focus ? { x: (focus.x - 0.5) * this.view.w, y: (focus.y - 0.5) * this.view.h } : null;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.particles = [];
+  }
+
+  // ── configuration ────────────────────────────────────────────────────────
+
+  setViewport(widthPx: number, heightPx: number): void {
+    const u = unitPx(widthPx, heightPx);
+    this.view = { w: widthPx / u, h: heightPx / u };
+  }
+
+  setTuning(next: MoteTuning): void {
+    const rebuild = Math.round(next.density) !== this.particles.length;
+    this.tuning = { ...next };
+    if (rebuild) this.build();
+  }
+
+  getTuning(): MoteTuning {
+    return { ...this.tuning };
+  }
+
+  currentIntent(): ExpressionIntent {
+    return this.perf.intent;
+  }
+
+  // ── simulation ───────────────────────────────────────────────────────────
+
+  /** Advance by a real frame delta; uses fixed substeps and clamps long gaps. */
+  step(dtMs: number): void {
+    if (this.disposed) return;
+    this.accumulator += Math.min(Math.max(dtMs, 0) / 1000, MAX_FRAME_S);
+    while (this.accumulator >= FIXED_DT) {
+      this.substep(FIXED_DT);
+      this.accumulator -= FIXED_DT;
+    }
+  }
+
+  /** Largest particle speed (world units/s); used by reduced-motion tests. */
+  maxSpeed(): number {
+    let m = 0;
+    for (const p of this.particles) m = Math.max(m, Math.hypot(p.vx, p.vy));
+    return m;
+  }
+
+  private substep(dt: number): void {
+    this.time += dt;
+    const tune = this.tuning;
+    const reduced = tune.reducedMotion;
+    const pose = this.currentPose();
+    this.lastPose = pose;
+
+    // Center of mass: a spring toward the pose offset. Inertia lowers its frequency.
+    const motionScale = reduced ? 0.25 : 1;
+    const wc = lerp(11, 3.2, tune.inertia) * (reduced ? 0.8 : 1);
+    const zc = reduced ? 1 : lerp(0.9, 0.42, tune.elasticity);
+    const tx = pose.ox * motionScale;
+    const ty = pose.oy * motionScale;
+    const c = this.center;
+    c.vx += (wc * wc * (tx - c.x) - 2 * zc * wc * c.vx) * dt;
+    c.vy += (wc * wc * (ty - c.y) - 2 * zc * wc * c.vy) * dt;
+    c.x += c.vx * dt;
+    c.y += c.vy * dt;
+
+    const wt = 7;
+    const zt = reduced ? 1 : 0.55;
+    const targetTilt = pose.tilt * (reduced ? 0.4 : 1);
+    this.tiltV += (wt * wt * (targetTilt - this.tilt) - 2 * zt * wt * this.tiltV) * dt;
+    this.tilt += this.tiltV * dt;
+    this.brightness += (pose.brightness - this.brightness) * Math.min(1, dt * 4);
+
+    const cos = Math.cos(this.tilt);
+    const sin = Math.sin(this.tilt);
+    const energy = tune.energy * pose.liveliness * (reduced ? 0.15 : 1);
+    const breathAmp = 0.045 * pose.breathe * (0.4 + tune.energy) * (reduced ? 0.35 : 1);
+    const breath = 1 + breathAmp * Math.sin((2 * Math.PI * this.time) / pose.breathPeriod);
+    const w0 = lerp(5, 15, tune.cohesion) * (reduced ? 0.8 : 1);
+    const z0 = reduced ? 1.05 : lerp(0.95, 0.32, tune.elasticity);
+    const jitter = reduced ? 0 : pose.jitter * (0.5 + tune.energy);
+    const swirl = pose.swirl * (reduced ? 0.2 : 1);
+    const sign = pose.sign > 0 ? this.signAssignment(pose.signText) : null;
+    const smileAmt = pose.smile * (reduced ? 0.6 : 1);
+    const scouts = this.perf.scouts;
+
+    for (const p of this.particles) {
+      // Resting silhouette, breathing and internal drift.
+      const wob = 0.07 * energy;
+      let lx = p.hx * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
+      let ly = p.hy * pose.sy * breath + wob * Math.cos(this.time * p.freq * 0.8 + p.phase * 1.3);
+
+      if (smileAmt > 0) {
+        const spot = this.smileAssign.get(p.id);
+        if (spot) {
+          lx = lerp(lx, spot.x, smileAmt);
+          ly = lerp(ly, spot.y, smileAmt);
+        }
+      }
+
+      // Rotate into the lean, then place on the center of mass.
+      let tx2 = c.x + lx * cos - ly * sin;
+      let ty2 = c.y + lx * sin + ly * cos;
+
+      if (sign) {
+        const dot = sign.get(p.id);
+        // Staggered cascade so the sign forms from left to right, not all at once.
+        const stagger = clamp01((pose.sign - (dot ? ((dot.x / 30) + 0.5) * 0.25 : 0)) / 0.75);
+        const amount = smooth(stagger);
+        if (dot) {
+          tx2 = lerp(tx2, dot.x * SIGN_PITCH, amount);
+          ty2 = lerp(ty2, SIGN_Y + dot.y * SIGN_PITCH, amount);
+        } else {
+          // Particles not in the sign gather into a small body beneath it.
+          tx2 = lerp(tx2, c.x + p.hx * 0.42, amount);
+          ty2 = lerp(ty2, c.y + 1.45 + p.hy * 0.3, amount);
+        }
+      }
+
+      if (pose.scout > 0 && this.focusWorld && scouts.includes(p.id)) {
+        const fx = this.focusWorld.x - tx2;
+        const fy = this.focusWorld.y - ty2;
+        const d = Math.hypot(fx, fy) || 1;
+        const reach = Math.min(d * 0.4, 1.3) * pose.scout * (reduced ? 0.4 : 1);
+        tx2 += (fx / d) * reach;
+        ty2 += (fy / d) * reach;
+      }
+
+      if (pose.stray > 0 && p.id === this.perf.strayId) {
+        const d = this.perf.strayDir;
+        const wander = 1.9 * pose.stray * (reduced ? 0.5 : 1);
+        const curl = 0.35 * Math.sin(this.time * 1.7) * pose.stray;
+        tx2 += d.x * wander - d.y * curl;
+        ty2 += d.y * wander + d.x * curl;
+      }
+
+      if (swirl !== 0) {
+        const rx = p.x - c.x;
+        const ry = p.y - c.y;
+        p.vx += -ry * swirl * dt * 6;
+        p.vy += rx * swirl * dt * 6;
+      }
+
+      const w = w0 * p.stiffness;
+      p.vx += (w * w * (tx2 - p.x) - 2 * z0 * w * p.vx) * dt;
+      p.vy += (w * w * (ty2 - p.y) - 2 * z0 * w * p.vy) * dt;
+      if (jitter > 0) {
+        p.vx += (this.rng.next() - 0.5) * jitter * 40 * dt;
+        p.vy += (this.rng.next() - 0.5) * jitter * 40 * dt;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+  }
+
+  private currentPose(): Pose {
+    const intent = this.perf.intent;
+    const elapsed = this.time - this.perf.startedAt;
+    const progress = intent.durationMs ? clamp01((elapsed * 1000) / intent.durationMs) : null;
+    const focus = this.focusWorld;
+    const pose = performPose({ intent, elapsed, progress, focus, strayDir: this.perf.strayDir });
+    return blendPose(this.perf.from, pose, smooth(elapsed / CROSSFADE_S));
+  }
+
+  private newPerformance(intent: ExpressionIntent): Performance {
+    const strayRng = createRng(hash(intent.requestId) ^ this.seed);
+    const angle = strayRng.range(-Math.PI, Math.PI);
+    const strayDir = { x: Math.cos(angle), y: Math.sin(angle) * 0.6 };
+    return {
+      intent,
+      startedAt: this.time,
+      from: this.lastPose,
+      scouts: this.pickScouts(intent.focus),
+      strayId: this.pickEdgeParticle(strayDir),
+      strayDir,
+    };
+  }
+
+  // ── construction & formations ────────────────────────────────────────────
+
+  private build(): void {
+    const n = Math.round(this.tuning.density);
+    const rng = createRng(this.seed).fork(3);
+    const parts: Particle[] = [];
+    for (let id = 0; id < n; id++) {
+      // Soft teardrop: a little narrower on top, rounder at the bottom.
+      let hx = 0;
+      let hy = 0;
+      for (let tries = 0; tries < 50; tries++) {
+        const a = rng.range(0, Math.PI * 2);
+        const r = Math.pow(rng.next(), 0.78); // >0.5 concentrates toward the core
+        hx = Math.cos(a) * r;
+        hy = Math.sin(a) * r * 1.06;
+        const widthAtY = 0.92 * (1 + 0.16 * hy);
+        if ((hx / widthAtY) ** 2 + (hy / 1.06) ** 2 <= 1) break;
+      }
+      const prev = this.particles[id];
+      const size = rng.range(0.7, 1.2) * (1.15 - 0.25 * Math.hypot(hx, hy));
+      parts.push({
+        id,
+        hx,
+        hy,
+        x: prev?.x ?? hx * 0.6,
+        y: prev?.y ?? hy * 0.5 + 0.4,
+        vx: prev?.vx ?? 0,
+        vy: prev?.vy ?? 0,
+        size,
+        glow: rng.range(0.6, 1),
+        phase: rng.range(0, Math.PI * 2),
+        freq: rng.range(0.6, 1.6),
+        stiffness: rng.range(0.8, 1.2),
+        accent: rng.next() < 0.08,
+      });
+    }
+    this.particles = parts;
+    this.signCache = null;
+    this.smileAssign = nearestAssignment(parts, SMILE_SPOTS);
+    this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
+  }
+
+  /** Map particle ids → sign dot positions, reusing the mapping while the text is unchanged. */
+  private signAssignment(text: string): Map<number, Point> {
+    if (this.signCache?.text === text) return this.signCache.assign;
+    let dots = textDots(text);
+    const budget = Math.floor(this.particles.length * 0.8);
+    if (dots.length > budget) dots = dots.filter((_, i) => i % Math.ceil(dots.length / budget) === 0);
+    // Sweep assignment: particles ordered left→right take dots ordered left→right,
+    // so each travels a short, readable path.
+    const sortedDots = [...dots].sort((a, b) => a.x - b.x || a.y - b.y);
+    const byX = [...this.particles].sort((a, b) => a.hx - b.hx || a.id - b.id);
+    const assign = new Map<number, Point>();
+    sortedDots.forEach((dot, i) => {
+      const idx = Math.floor(((i + 0.5) * byX.length) / sortedDots.length);
+      const p = byX[Math.min(idx, byX.length - 1)]!;
+      if (!assign.has(p.id)) assign.set(p.id, dot);
+    });
+    this.signCache = { text, assign };
+    return assign;
+  }
+
+  private pickScouts(focus?: FocusPoint): number[] {
+    if (!this.particles.length) return [];
+    const fx = focus ? (focus.x - 0.5) * this.view.w : 1;
+    const fy = focus ? (focus.y - 0.5) * this.view.h : 0;
+    const d = Math.hypot(fx, fy) || 1;
+    return [...this.particles]
+      .sort((a, b) => (b.hx * fx + b.hy * fy) / d - (a.hx * fx + a.hy * fy) / d || a.id - b.id)
+      .slice(0, SCOUT_COUNT)
+      .map((p) => p.id);
+  }
+
+  private pickEdgeParticle(dir: { x: number; y: number }): number {
+    let best = 0;
+    let bestScore = -Infinity;
+    for (const p of this.particles) {
+      const s = p.hx * dir.x + p.hy * dir.y;
+      if (s > bestScore) {
+        bestScore = s;
+        best = p.id;
+      }
+    }
+    return best;
+  }
+}
+
+function nearestAssignment(parts: Particle[], spots: Point[]): Map<number, Point> {
+  const used = new Set<number>();
+  const out = new Map<number, Point>();
+  for (const spot of spots) {
+    let best: Particle | null = null;
+    let bestD = Infinity;
+    for (const p of parts) {
+      if (used.has(p.id)) continue;
+      const d = (p.hx - spot.x) ** 2 + (p.hy - spot.y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    if (best) {
+      used.add(best.id);
+      out.set(best.id, spot);
+    }
+  }
+  return out;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}

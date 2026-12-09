@@ -1,0 +1,67 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(__dirname, '..');
+const SRC = join(ROOT, 'src');
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : [];
+  });
+}
+
+function imports(file: string): string[] {
+  const text = readFileSync(file, 'utf8');
+  return [...text.matchAll(/(?:import|export)[^'"]*from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]!);
+}
+
+function resolvedImports(file: string): string[] {
+  return imports(file)
+    .filter((s) => s.startsWith('.'))
+    .map((s) => relative(SRC, resolve(file, '..', s)));
+}
+
+describe('dependency boundaries', () => {
+  it('shared core imports nothing outside core', () => {
+    for (const f of files(join(SRC, 'core'))) {
+      for (const target of resolvedImports(f)) {
+        expect(target.startsWith('core'), `${relative(ROOT, f)} imports ${target}`).toBe(true);
+      }
+      expect(imports(f).filter((s) => !s.startsWith('.')), `${relative(ROOT, f)} has external imports`).toEqual([]);
+    }
+  });
+
+  it('shared core does not touch DOM, canvas, audio or network APIs', () => {
+    const banned = /\b(document|window|HTMLElement|CanvasRenderingContext2D|AudioContext|navigator|fetch|XMLHttpRequest|WebSocket|localStorage)\b/;
+    for (const f of files(join(SRC, 'core'))) {
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(banned.test(code), `${relative(ROOT, f)} uses a host API`).toBe(false);
+    }
+  });
+
+  it('shared communication does not depend on any character or host', () => {
+    for (const f of files(join(SRC, 'communication'))) {
+      for (const target of resolvedImports(f)) {
+        expect(/^(characters|hosts|laboratory|habitat)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
+      }
+    }
+  });
+
+  it('the laboratory is character-independent (wired by the composition root)', () => {
+    for (const f of files(join(SRC, 'laboratory'))) {
+      for (const target of resolvedImports(f)) {
+        expect(target.startsWith('characters'), `${relative(ROOT, f)} imports ${target}`).toBe(false);
+      }
+    }
+  });
+
+  it("Mote's body and performances are headless (no DOM), so they run in tests", () => {
+    const dir = join(SRC, 'characters', 'mote');
+    for (const f of files(dir).filter((f) => !f.endsWith('render-canvas.ts'))) {
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(/\b(document|window|CanvasRenderingContext2D)\b/.test(code), relative(ROOT, f)).toBe(false);
+    }
+  });
+});

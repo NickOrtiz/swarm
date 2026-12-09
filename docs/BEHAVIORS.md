@@ -1,0 +1,56 @@
+# Behavior and expression specification
+
+## Behavioral model
+
+Use a deterministic state machine or equivalent explicit controller, with a separate expression/motion layer. These physical mappings describe Mote, not all Swarm characters. The shared runtime emits semantic intents; the active embodiment chooses an appropriate performance. Keep persistent identity, transient mood, task state and environmental inputs distinct. Mood can modulate energy or elasticity without replacing the underlying task state.
+
+| State | Visual intent | Trigger / exit |
+|---|---|---|
+| Dormant / sleep | Compact, almost motionless | Inactivity or explicit sleep; wake on intentional interaction |
+| Idle | Quiet breathing, cohesive body | No active task or sustained sound |
+| Curious | Tilt, cautious outward particles | Pointer interaction or permitted novelty; cooldown to idle |
+| Attentive | Quickly gathers toward focus | Explicit activation; then listening or processing |
+| Listening | Responsive cadence, open posture | Authorized speech session; stop or end-of-utterance |
+| Thinking | Controlled internal circulation | Request pending; exit on result/error |
+| Searching | Distributed exploration | Actual retrieval operation begins |
+| Retrieving | Highlight relevant document particles | Actual results received; then present |
+| Researching | Outward exploratory movement, distinct sign | Knowledge gap and permitted external lookup |
+| Presenting | Short sign/formation plus readable result | Result available; dismiss/timeout as appropriate |
+| Uncertain | Hesitation, question mark | Low confidence, incomplete or conflicting evidence |
+| Warning | Clear sign, restrained emphasis | Authorized important event; acknowledge/dismiss |
+| Celebrating | Short bounce/flourish | Successful task or user approval; then settle |
+| Music | Organic audio-driven motion | Sustained music or explicit selection; fade on silence |
+
+## Arbitration
+
+Priority: privacy stop/sleep > intentional interaction (and approved critical alerts) > active task > proactive relevant suggestion (including topical discoveries) > music > ambient activity. Do not allow ordinary sounds to trigger AI requests. Use hysteresis, minimum state durations and cooldowns; avoid flickering between music and speech. Restore music after a conversation if it is still active. Stop microphone capture immediately when disabled; no hidden capture on sleep.
+
+## Expression vocabulary
+
+Signs: `WAIT`, `FOUND IT`, `NOT YET`, `NEED MORE`, `CHECKING`, `TRY THIS`, `AGAIN?`, `OOPS`, `SAVED`, `OFFLINE`.
+
+Shapes: question mark, exclamation mark, check, cross, warning triangle, stop sign, arrow, ellipsis, light bulb, temporary smile, hourglass, simple ASCII-like art. Render via target point sampling from text/vector masks, or another tested technique; particles move into positions with physically consistent easing. Preserve a normal readable text equivalent. Longer answers appear in a quiet secondary panel rather than forcing paragraphs into dot formations.
+
+Nonverbal chirps and original synthetic motifs are optional later. Default silent; never interfere with music or microphone capture. Avoid constant UI confirmation sounds.
+
+## Audio awareness
+
+Start with user-selected microphone/audio input and explicit modes: ambient, music, speech/push-to-talk. Use Web Audio analysis for amplitude, frequency bands and transients. Approximate tempo only when enough evidence exists. Map bass to expansion, mids to deformation, highs to fine shimmer, onsets to impulses and sustained tones to flow. Smooth inputs to avoid jitter.
+
+Add automatic music/speech discrimination after manual modes work; amplitude alone is not a classifier. Evaluate voice activity detection and a local music classifier, confidence thresholds and mixed-audio cases. A person singing, playing guitar, or speaking nearby must not automatically become a command. Speech capture requires intentional activation (button/shortcut first, wake phrase later). No continuous cloud transcription. Default to no raw audio storage.
+
+### Signature audio scenario
+
+Idle → guitar starts → sustained music detected/selected → organic music response → intentional activation → attentive/listening → short response or scripted acknowledgment → resume music if still present → fade to idle after silence.
+
+Browser capture only works for available, permissioned sources. Direct guitar/audio-interface input is an option. System-wide audio, tab sharing and background capture vary by host; do not promise access to arbitrary laptop audio.
+
+## Behavior laboratory
+
+Developer-facing controls: state, expression, intensity, density, cohesion, inertia, elasticity, energy, timing, seeded randomness, synthetic audio bands/onsets, simulated events and a timeline/replay. Save named presets and scenario fixtures. Show real/mock mode clearly. Include reduced-motion and pause controls.
+
+Initial regression scenarios: topical fixture never overrides listening, stale item not presented as fresh, rejected gag observes cooldown, serious warning has no comic overlay; boot/stretch; cursor curiosity; repeated idle without attention spam; music to intentional speech and back; missing knowledge to honest uncertainty; retrieval success; research failure; privacy stop; offline operation; reduced motion. Tests should assert transitions, cooldowns, cancellation and determinism; human review evaluates charm and timing.
+
+## Topical references as behavior
+
+Treat humor and media as optional short performances layered on the current task, not as a replacement for the state machine. Examples: `reference.recognized`, `discovery.available`, `gag.eligible`, `media.present.requested`. Actual source and media availability come from the relevant adapters; mock events are explicitly labeled. A short gag can play then resume the previous expression. Suppress during listening, important results, urgent alerts, focus/sleep and privacy stop. The user can dismiss, mute topical suggestions, disable external media and opt out of proactive discoveries independently. See CULTURE.md.

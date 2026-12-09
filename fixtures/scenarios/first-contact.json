@@ -1,0 +1,24 @@
+{
+  "id": "first-contact",
+  "title": "Demo 1 — First contact",
+  "description": "Mote wakes and stretches, investigates the cursor, performs delight and a scripted REALLY? gag, then goes back to rest. All events are scripted (mock).",
+  "mock": true,
+  "seed": 7,
+  "durationMs": 24000,
+  "events": [
+    { "at": 0, "event": { "type": "command.wake" } },
+    { "at": 3500, "event": { "type": "pointer.move", "x": 0.82, "y": 0.34 } },
+    { "at": 3600, "event": { "type": "pointer.move", "x": 0.8, "y": 0.35 } },
+    { "at": 3700, "event": { "type": "pointer.move", "x": 0.78, "y": 0.36 } },
+    { "at": 3800, "event": { "type": "pointer.move", "x": 0.76, "y": 0.38 } },
+    { "at": 3900, "event": { "type": "pointer.move", "x": 0.74, "y": 0.4 } },
+    { "at": 4300, "event": { "type": "pointer.move", "x": 0.72, "y": 0.42 } },
+    { "at": 4900, "event": { "type": "pointer.move", "x": 0.7, "y": 0.43 } },
+    { "at": 5600, "event": { "type": "pointer.move", "x": 0.69, "y": 0.45 } },
+    { "at": 6400, "event": { "type": "pointer.move", "x": 0.7, "y": 0.47 } },
+    { "at": 9000, "event": { "type": "pointer.leave" } },
+    { "at": 10500, "event": { "type": "command.delight" } },
+    { "at": 14000, "event": { "type": "reference.recognized", "referenceId": "really", "mock": true } },
+    { "at": 19500, "event": { "type": "command.sleep" } }
+  ]
+}

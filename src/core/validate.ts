@@ -1,0 +1,72 @@
+import type { HumorFrequency, InputEvent, TimedEvent } from './events';
+
+/**
+ * Runtime validation for data crossing an external boundary (fixture files,
+ * imported recordings). Hand-written to avoid a schema dependency for now.
+ */
+export class ValidationError extends Error {}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isUnit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+const HUMOR: readonly HumorFrequency[] = ['off', 'low', 'normal'];
+const SIMPLE = new Set([
+  'pointer.leave',
+  'command.wake',
+  'command.sleep',
+  'command.delight',
+  'attention.request',
+  'attention.release',
+  'warning.dismiss',
+  'gag.dismiss',
+  'privacy.stop',
+  'privacy.resume',
+]);
+
+export function parseInputEvent(raw: unknown): InputEvent {
+  if (!isObj(raw) || typeof raw.type !== 'string') throw new ValidationError('event must be an object with a type');
+  const type = raw.type;
+  if (SIMPLE.has(type)) return { type } as InputEvent;
+  switch (type) {
+    case 'pointer.move':
+      if (!isUnit(raw.x) || !isUnit(raw.y)) throw new ValidationError('pointer.move needs x, y in [0,1]');
+      return { type, x: raw.x, y: raw.y };
+    case 'interaction.poke': {
+      if (raw.x === undefined && raw.y === undefined) return { type };
+      if (!isUnit(raw.x) || !isUnit(raw.y)) throw new ValidationError('interaction.poke x, y must be in [0,1]');
+      return { type, x: raw.x, y: raw.y };
+    }
+    case 'warning.raise':
+      if (typeof raw.message !== 'string' || raw.message.length === 0 || raw.message.length > 280) {
+        throw new ValidationError('warning.raise needs a message of 1–280 chars');
+      }
+      return { type, message: raw.message };
+    case 'reference.recognized':
+      if (typeof raw.referenceId !== 'string' || !/^[a-z0-9-]{1,64}$/.test(raw.referenceId)) {
+        throw new ValidationError('reference.recognized needs a referenceId slug');
+      }
+      if (typeof raw.mock !== 'boolean') throw new ValidationError('reference.recognized needs mock: boolean');
+      return { type, referenceId: raw.referenceId, mock: raw.mock };
+    case 'settings.humor':
+      if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
+      return { type, frequency: raw.frequency as HumorFrequency };
+    default:
+      throw new ValidationError(`unknown event type "${type}"`);
+  }
+}
+
+export function parseTimedEvents(raw: unknown): TimedEvent[] {
+  if (!Array.isArray(raw)) throw new ValidationError('events must be an array');
+  let last = 0;
+  return raw.map((item, i) => {
+    if (!isObj(item) || typeof item.at !== 'number' || !Number.isFinite(item.at) || item.at < 0) {
+      throw new ValidationError(`events[${i}].at must be a non-negative number`);
+    }
+    if (item.at < last) throw new ValidationError(`events[${i}] is out of order`);
+    last = item.at;
+    try {
+      return { at: item.at, event: parseInputEvent(item.event) };
+    } catch (e) {
+      throw new ValidationError(`events[${i}]: ${(e as Error).message}`);
+    }
+  });
+}

@@ -1,0 +1,420 @@
+import type { AmbientHabit, CharacterDefinition, GagDefinition } from './character';
+import type { IntentSink } from './embodiment';
+import type { HumorFrequency, InputEvent } from './events';
+import type { ExpressionIntent, FocusPoint, IntentKind } from './intents';
+import { createRng, type Rng } from './rng';
+
+/**
+ * Shared character runtime: an explicit, deterministic state machine with
+ * arbitration, cooldowns, hysteresis and cancellation. It is driven by virtual
+ * time (`advance`) so scenarios replay exactly, and it knows nothing about
+ * particles, canvases or any specific character.
+ *
+ * Arbitration (highest first), per docs/BEHAVIORS.md:
+ *   privacy stop / sleep > intentional interaction & approved warnings >
+ *   active task > proactive suggestion / gag > (music, M3) > ambient activity
+ */
+export type RuntimeState =
+  | 'stopped' // privacy stop: ignores everything except privacy.resume
+  | 'dormant'
+  | 'waking'
+  | 'idle'
+  | 'curious'
+  | 'attentive'
+  | 'celebrating'
+  | 'playing'
+  | 'warning';
+
+export type TraceEntry =
+  | { t: number; type: 'event'; event: InputEvent }
+  | { t: number; type: 'transition'; from: RuntimeState; to: RuntimeState; reason: string }
+  | { t: number; type: 'perform'; intent: ExpressionIntent }
+  | { t: number; type: 'cancel'; requestId: string; reason: string }
+  | { t: number; type: 'drop'; event: InputEvent['type'] | 'ambient'; reason: string };
+
+export interface RuntimeSnapshot {
+  now: number;
+  state: RuntimeState;
+  stateSince: number;
+  current: ExpressionIntent | null;
+  humor: HumorFrequency;
+  timeScale: number;
+  lastActivityAt: number;
+}
+
+export interface RuntimeOptions {
+  character: CharacterDefinition;
+  seed: number;
+  /** Multiplies the duration of transient performances (lab "timing"). */
+  timeScale?: number;
+  initialState?: 'dormant' | 'idle';
+}
+
+interface EnterExtra {
+  focus?: FocusPoint;
+  message?: string;
+  gag?: GagDefinition;
+  mock?: boolean;
+  habit?: AmbientHabit;
+}
+
+/** States in which a gag or ambient habit would be an interruption. */
+const HUMOR_ALLOWED: ReadonlySet<RuntimeState> = new Set(['idle', 'curious']);
+const AMBIENT_CHECK_MS = 1000;
+const MIN_POINTER_STEP = 0.002;
+
+export class CharacterRuntime {
+  readonly character: CharacterDefinition;
+  private readonly rng: Rng;
+  private readonly sinks = new Set<IntentSink>();
+  private readonly traceListeners = new Set<(entry: TraceEntry) => void>();
+
+  private now = 0;
+  private state: RuntimeState;
+  private stateSince = 0;
+  private current: ExpressionIntent | null = null;
+  private currentEndsAt: number | null = null;
+  private requestCounter = 0;
+  private timeScale: number;
+
+  private lastActivityAt = 0;
+  private lastAmbientAt = 0;
+  private nextAmbientCheckAt = AMBIENT_CHECK_MS;
+
+  private lastPointer: FocusPoint | null = null;
+  private pointerTravel = 0;
+  private lastNovelAt = 0;
+  private curiosityRefractoryUntil = 0;
+
+  private humor: HumorFrequency;
+  private lastGagAt = -Infinity;
+  private lastGagId: string | null = null;
+  private readonly gagCooldownUntil = new Map<string, number>();
+
+  constructor(options: RuntimeOptions) {
+    this.character = options.character;
+    this.rng = createRng(options.seed).fork(1);
+    this.timeScale = options.timeScale ?? 1;
+    this.humor = options.character.defaultHumor;
+    this.state = options.initialState ?? 'dormant';
+  }
+
+  // ── wiring ────────────────────────────────────────────────────────────────
+
+  attach(sink: IntentSink): () => void {
+    this.sinks.add(sink);
+    if (this.current) sink.perform(this.current);
+    return () => this.sinks.delete(sink);
+  }
+
+  onTrace(listener: (entry: TraceEntry) => void): () => void {
+    this.traceListeners.add(listener);
+    return () => this.traceListeners.delete(listener);
+  }
+
+  /** Emit the intent for the initial state. Call once after attaching sinks. */
+  start(): void {
+    if (this.current) return;
+    this.enter(this.state, 'start');
+  }
+
+  snapshot(): RuntimeSnapshot {
+    return {
+      now: this.now,
+      state: this.state,
+      stateSince: this.stateSince,
+      current: this.current,
+      humor: this.humor,
+      timeScale: this.timeScale,
+      lastActivityAt: this.lastActivityAt,
+    };
+  }
+
+  setTimeScale(scale: number): void {
+    this.timeScale = Math.min(3, Math.max(0.25, scale));
+  }
+
+  // ── time ──────────────────────────────────────────────────────────────────
+
+  advance(dtMs: number): void {
+    if (!(dtMs > 0)) return;
+    this.now += dtMs;
+    const t = this.character.timing;
+
+    if (this.currentEndsAt !== null && this.now >= this.currentEndsAt) {
+      this.currentEndsAt = null;
+      this.enter('idle', `${this.state} complete`);
+    }
+
+    switch (this.state) {
+      case 'curious':
+        if (this.now - this.lastNovelAt >= t.curiosityLingerMs) this.endCuriosity('curiosity faded');
+        break;
+      case 'attentive':
+        if (this.now - this.stateSince >= t.attentionTimeoutMs) this.enter('idle', 'attention timeout');
+        break;
+      case 'idle':
+        if (this.now - this.lastActivityAt >= t.sleepAfterMs) {
+          this.enter('dormant', 'inactivity');
+          break;
+        }
+        this.maybeAmbientHabit();
+        break;
+      default:
+        break;
+    }
+
+    // Keep the ambient checkpoint grid moving even when not idle, so
+    // eligibility never "saves up" rolls.
+    while (this.nextAmbientCheckAt <= this.now) this.nextAmbientCheckAt += AMBIENT_CHECK_MS;
+  }
+
+  // ── input ─────────────────────────────────────────────────────────────────
+
+  dispatch(event: InputEvent): void {
+    if (event.type !== 'pointer.move') this.trace({ t: this.now, type: 'event', event });
+
+    if (this.state === 'stopped' && event.type !== 'privacy.resume') {
+      if (event.type !== 'pointer.move' && event.type !== 'pointer.leave') {
+        this.drop(event.type, 'privacy stop active');
+      }
+      return;
+    }
+
+    switch (event.type) {
+      case 'pointer.move':
+        return this.onPointerMove({ x: event.x, y: event.y });
+      case 'pointer.leave':
+        this.lastPointer = null;
+        this.pointerTravel = 0;
+        if (this.state === 'curious') this.endCuriosity('pointer left');
+        return;
+      case 'interaction.poke':
+        this.markActivity();
+        if (this.state === 'dormant') return this.enter('waking', 'poked awake');
+        if (this.state === 'warning' || this.state === 'waking') return this.drop(event.type, `busy: ${this.state}`);
+        return this.enter('celebrating', 'poked');
+      case 'command.wake':
+        this.markActivity();
+        if (this.state !== 'dormant') return this.drop(event.type, 'already awake');
+        return this.enter('waking', 'wake command');
+      case 'command.sleep':
+        if (this.state === 'dormant') return this.drop(event.type, 'already asleep');
+        return this.enter('dormant', 'sleep command');
+      case 'command.delight':
+        this.markActivity();
+        if (this.state === 'dormant') return this.drop(event.type, 'asleep');
+        if (this.state === 'warning' || this.state === 'waking') return this.drop(event.type, `busy: ${this.state}`);
+        return this.enter('celebrating', 'delight command');
+      case 'attention.request':
+        this.markActivity();
+        if (this.state === 'warning') return this.drop(event.type, 'warning active');
+        return this.enter('attentive', 'attention requested');
+      case 'attention.release':
+        if (this.state !== 'attentive') return this.drop(event.type, 'not attentive');
+        this.markActivity();
+        return this.enter('idle', 'attention released');
+      case 'warning.raise':
+        return this.enter('warning', 'warning raised', { message: event.message });
+      case 'warning.dismiss':
+        if (this.state !== 'warning') return this.drop(event.type, 'no warning');
+        this.markActivity();
+        return this.enter('idle', 'warning dismissed');
+      case 'reference.recognized':
+        return this.onReference(event.referenceId, event.mock);
+      case 'gag.dismiss':
+        return this.onGagDismiss();
+      case 'privacy.stop':
+        return this.enter('stopped', 'privacy stop');
+      case 'privacy.resume':
+        if (this.state !== 'stopped') return this.drop(event.type, 'not stopped');
+        this.markActivity();
+        return this.enter('waking', 'privacy resumed');
+      case 'settings.humor':
+        this.humor = event.frequency;
+        return;
+    }
+  }
+
+  // ── behaviors ─────────────────────────────────────────────────────────────
+
+  private onPointerMove(p: FocusPoint): void {
+    const prev = this.lastPointer;
+    this.lastPointer = p;
+    if (!prev) return;
+    const step = Math.hypot(p.x - prev.x, p.y - prev.y);
+    if (step < MIN_POINTER_STEP) return;
+
+    if (this.state === 'curious') {
+      this.lastNovelAt = this.now;
+      this.markActivity();
+      this.emitFocus(p);
+      return;
+    }
+    if (this.state === 'attentive') {
+      this.emitFocus(p);
+      return;
+    }
+    if (this.state !== 'idle') return;
+    if (this.now < this.curiosityRefractoryUntil) {
+      this.pointerTravel = 0;
+      return;
+    }
+    this.pointerTravel += step;
+    if (this.pointerTravel >= this.character.timing.curiosityNoveltyThreshold) {
+      this.pointerTravel = 0;
+      this.lastNovelAt = this.now;
+      this.markActivity();
+      this.enter('curious', 'pointer novelty', { focus: p });
+    }
+  }
+
+  private endCuriosity(reason: string): void {
+    this.curiosityRefractoryUntil = this.now + this.character.timing.curiosityRefractoryMs;
+    this.pointerTravel = 0;
+    this.enter('idle', reason);
+  }
+
+  private onReference(referenceId: string, mock: boolean): void {
+    const gag = this.character.gags.find((g) => g.id === referenceId);
+    if (!gag) return this.drop('reference.recognized', `unknown reference "${referenceId}"`);
+    const blocked = this.gagBlockedReason(gag);
+    if (blocked) return this.drop('reference.recognized', blocked);
+    this.lastGagAt = this.now;
+    this.lastGagId = gag.id;
+    this.gagCooldownUntil.set(gag.id, this.now + gag.cooldownMs);
+    this.enter('playing', `gag ${gag.id}`, { gag, mock });
+  }
+
+  private gagBlockedReason(gag: GagDefinition): string | null {
+    if (this.humor === 'off') return 'humor off';
+    if (!HUMOR_ALLOWED.has(this.state)) return `suppressed while ${this.state}`;
+    const globalCooldown = this.character.timing.humorCooldownMs[this.humor];
+    if (this.now - this.lastGagAt < globalCooldown) return 'humor cooldown';
+    const until = this.gagCooldownUntil.get(gag.id) ?? -Infinity;
+    if (this.now < until) return `gag "${gag.id}" cooldown`;
+    return null;
+  }
+
+  private onGagDismiss(): void {
+    if (!this.lastGagId) return this.drop('gag.dismiss', 'no gag to dismiss');
+    const gag = this.character.gags.find((g) => g.id === this.lastGagId);
+    if (gag) {
+      const mult = this.character.timing.dismissedGagCooldownMultiplier;
+      this.gagCooldownUntil.set(gag.id, this.now + gag.cooldownMs * mult);
+    }
+    if (this.state === 'playing' && this.current?.referenceId) this.enter('idle', 'gag dismissed');
+  }
+
+  private maybeAmbientHabit(): void {
+    const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
+    while (this.nextAmbientCheckAt <= this.now) {
+      this.nextAmbientCheckAt += AMBIENT_CHECK_MS;
+      for (const habit of this.character.ambientHabits) {
+        if (since < habit.minIntervalMs) continue;
+        if (this.rng.next() >= habit.chancePerSecond) continue;
+        this.lastAmbientAt = this.now;
+        this.enter('playing', `habit ${habit.id}`, { habit });
+        return;
+      }
+    }
+  }
+
+  private markActivity(): void {
+    this.lastActivityAt = this.now;
+  }
+
+  // ── transitions & emission ────────────────────────────────────────────────
+
+  private enter(
+    to: RuntimeState,
+    reason: string,
+    extra: EnterExtra = {},
+  ): void {
+    const from = this.state;
+    const prev = this.current;
+    if (prev && this.currentEndsAt !== null && this.now < this.currentEndsAt) {
+      this.emitCancel(prev.requestId, `interrupted by ${to} (${reason})`);
+    }
+
+    this.state = to;
+    this.stateSince = this.now;
+    if (from !== to || !prev) this.trace({ t: this.now, type: 'transition', from, to, reason });
+
+    const intent = this.buildIntent(to, reason, extra);
+    this.current = intent;
+    this.currentEndsAt = intent.durationMs !== undefined ? this.now + intent.durationMs : null;
+    for (const s of this.sinks) s.perform(intent);
+    this.trace({ t: this.now, type: 'perform', intent });
+  }
+
+  private buildIntent(
+    state: RuntimeState,
+    reason: string,
+    extra: EnterExtra,
+  ): ExpressionIntent {
+    const t = this.character.timing;
+    const scale = this.timeScale;
+    const base = (kind: IntentKind, intensity: number): ExpressionIntent => ({
+      requestId: `${this.character.id}-${++this.requestCounter}`,
+      kind,
+      intensity,
+      reason,
+    });
+    switch (state) {
+      case 'stopped':
+        return { ...base('rest', 0), variant: 'privacy', caption: 'PAUSED' };
+      case 'dormant':
+        return { ...base('rest', 0.1), variant: 'sleep' };
+      case 'waking':
+        return { ...base('wake', 0.8), durationMs: Math.round(t.wakeDurationMs * scale) };
+      case 'idle':
+        return base('idle', 0.3);
+      case 'curious':
+        return extra.focus ? { ...base('notice', 0.5), focus: extra.focus } : base('notice', 0.5);
+      case 'attentive':
+        return this.lastPointer ? { ...base('attend', 0.7), focus: this.lastPointer } : base('attend', 0.7);
+      case 'celebrating':
+        return { ...base('celebrate', 0.9), durationMs: Math.round(t.celebrateDurationMs * scale) };
+      case 'warning':
+        return { ...base('warn', 0.8), caption: '!', message: extra.message ?? 'Warning' };
+      case 'playing': {
+        if (extra.gag) {
+          const g = extra.gag;
+          return {
+            ...base('play', 0.7),
+            durationMs: Math.round(g.durationMs * scale),
+            caption: g.caption,
+            message: g.description,
+            variant: g.variant,
+            referenceId: g.id,
+            mock: extra.mock ?? true,
+          };
+        }
+        const h = extra.habit;
+        return {
+          ...base('play', 0.3),
+          durationMs: Math.round((h?.durationMs ?? 2000) * scale),
+          variant: h?.variant ?? 'ambient',
+        };
+      }
+    }
+  }
+
+  private emitFocus(p: FocusPoint): void {
+    for (const s of this.sinks) s.setFocus(p);
+  }
+
+  private emitCancel(requestId: string, reason: string): void {
+    for (const s of this.sinks) s.cancel(requestId);
+    this.trace({ t: this.now, type: 'cancel', requestId, reason });
+  }
+
+  private drop(event: InputEvent['type'] | 'ambient', reason: string): void {
+    this.trace({ t: this.now, type: 'drop', event, reason });
+  }
+
+  private trace(entry: TraceEntry): void {
+    for (const l of this.traceListeners) l(entry);
+  }
+}

@@ -1,0 +1,61 @@
+import type { HumorFrequency } from './events';
+
+/**
+ * Data a character supplies to the shared runtime. It is versioned,
+ * director-owned configuration — not model-writable memory. The runtime treats
+ * habit and gag ids as opaque strings and never imports character code.
+ */
+export interface CharacterDefinition {
+  id: string;
+  /** Provisional names are fine; renames require owner approval. */
+  displayName: string;
+  version: string;
+  /** Director-tunable creative controls, 0..100. Informational in M0–M2. */
+  traits: Record<string, number>;
+  timing: BehaviorTiming;
+  /** Rare self-entertaining habits performed only while idle. */
+  ambientHabits: AmbientHabit[];
+  /** Scripted gag catalog. Only ids listed here can be performed. */
+  gags: GagDefinition[];
+  defaultHumor: HumorFrequency;
+}
+
+export interface BehaviorTiming {
+  wakeDurationMs: number;
+  celebrateDurationMs: number;
+  /** How long curiosity lingers after the last novel pointer movement. */
+  curiosityLingerMs: number;
+  /** Quiet period after curiosity ends before it can start again (hysteresis). */
+  curiosityRefractoryMs: number;
+  /** Accumulated normalized pointer travel needed to count as novelty. */
+  curiosityNoveltyThreshold: number;
+  attentionTimeoutMs: number;
+  /** Inactivity before the character falls asleep on its own. */
+  sleepAfterMs: number;
+  /** Minimum gap between any two jokes, per humor frequency. */
+  humorCooldownMs: Record<Exclude<HumorFrequency, 'off'>, number>;
+  /** A dismissed gag's own cooldown is multiplied by this. */
+  dismissedGagCooldownMultiplier: number;
+}
+
+export interface AmbientHabit {
+  id: string;
+  /** Becomes intent.variant. */
+  variant: string;
+  durationMs: number;
+  /** Minimum time since the last ambient habit or user input before it may occur. */
+  minIntervalMs: number;
+  /** Chance per second once eligible. */
+  chancePerSecond: number;
+}
+
+export interface GagDefinition {
+  id: string;
+  caption: string;
+  variant: string;
+  durationMs: number;
+  /** Per-gag cooldown. */
+  cooldownMs: number;
+  /** Readable description for text alternatives. */
+  description: string;
+}

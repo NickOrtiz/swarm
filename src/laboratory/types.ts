@@ -1,0 +1,66 @@
+import type { HumorFrequency, InputEvent, RuntimeSnapshot, Scenario, TimedEvent, TraceEntry } from '../core';
+
+/**
+ * What the Laboratory needs from the running world. The composition root
+ * implements this for a concrete character; the lab never imports one.
+ */
+export type TuningValues = Record<string, number | boolean>;
+
+export interface LabControl {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  hint: string;
+}
+
+export interface LabPreset {
+  name: string;
+  approved: boolean;
+  savedAt: string;
+  tuning: TuningValues;
+  notes?: string;
+}
+
+export interface LabWorld {
+  readonly characterName: string;
+  readonly seed: number;
+  readonly paused: boolean;
+  readonly speed: number;
+  readonly scenario: { scenario: Scenario; progress: number } | null;
+  readonly recording: boolean;
+  readonly gags: ReadonlyArray<{ id: string; caption: string }>;
+  readonly scenarios: ReadonlyArray<Scenario>;
+  readonly controls: ReadonlyArray<LabControl>;
+
+  snapshot(): RuntimeSnapshot;
+  fps(): number;
+  dispatch(event: InputEvent): void;
+  setHumor(f: HumorFrequency): void;
+
+  getTuning(): TuningValues;
+  setTuning(t: TuningValues): void;
+
+  reset(seed: number): void;
+  setPaused(p: boolean): void;
+  stepFrame(): void;
+  setSpeed(s: number): void;
+
+  playScenario(s: Scenario): void;
+  stopScenario(): void;
+  startRecording(): void;
+  stopRecording(): TimedEvent[];
+
+  presets: {
+    list(): LabPreset[];
+    save(name: string, tuning: TuningValues): void;
+    remove(name: string): void;
+    exportJson(): string;
+    importJson(text: string): { imported: number; rejected: number };
+  };
+
+  onTrace(l: (e: TraceEntry) => void): () => void;
+  onText(l: (text: string, kind: string) => void): () => void;
+  onChange(l: () => void): () => void;
+}

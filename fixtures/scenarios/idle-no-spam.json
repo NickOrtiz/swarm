@@ -1,0 +1,9 @@
+{
+  "id": "idle-no-spam",
+  "title": "Long idle without attention spam",
+  "description": "Mote wakes and is left alone for four minutes. Ambient habits stay rare, then it falls asleep and stays quiet.",
+  "mock": true,
+  "seed": 11,
+  "durationMs": 240000,
+  "events": [{ "at": 0, "event": { "type": "command.wake" } }]
+}

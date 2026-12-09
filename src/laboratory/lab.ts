@@ -1,0 +1,358 @@
+import { parseScenario, parseTimedEvents, type HumorFrequency, type InputEvent, type Scenario, type TraceEntry } from '../core';
+import { downloadText, h } from '../hosts/browser/dom';
+import type { LabWorld, TuningValues } from './types';
+
+/**
+ * Developer-facing Laboratory: triggers, tuning, presets, seeded scenario
+ * replay, recording and a timeline. Character-independent: everything
+ * character-specific arrives through LabWorld.
+ */
+export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void {
+  const cleanups: Array<() => void> = [];
+  const name = world.characterName;
+
+  // ── status ───────────────────────────────────────────────────────────────
+  const stState = h('output', { class: 'mono' });
+  const stIntent = h('output', { class: 'mono' });
+  const stTime = h('output', { class: 'mono' });
+  const stScenario = h('output', { class: 'mono' });
+  const status = section(
+    'Status',
+    h(
+      'dl',
+      { class: 'kv' },
+      h('dt', {}, 'State'),
+      h('dd', {}, stState),
+      h('dt', {}, 'Intent'),
+      h('dd', {}, stIntent),
+      h('dt', {}, 'Time · fps'),
+      h('dd', {}, stTime),
+      h('dt', {}, 'Playback'),
+      h('dd', {}, stScenario),
+    ),
+  );
+
+  // ── triggers ─────────────────────────────────────────────────────────────
+  const send = (e: InputEvent) => () => world.dispatch(e);
+  const humorSel = h(
+    'select',
+    { 'aria-label': 'Humor frequency', onchange: () => world.setHumor(humorSel.value as HumorFrequency) },
+    ...(['off', 'low', 'normal'] as const).map((f) => h('option', { value: f }, f)),
+  );
+  const triggers = section(
+    'Triggers',
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      btn('Wake (W)', send({ type: 'command.wake' })),
+      btn('Sleep (S)', send({ type: 'command.sleep' })),
+      btn('Delight (D)', send({ type: 'command.delight' })),
+      btn('Poke', send({ type: 'interaction.poke' })),
+      btn('Attend', send({ type: 'attention.request' })),
+      btn('Release', send({ type: 'attention.release' })),
+      btn('Warning', send({ type: 'warning.raise', message: 'Example warning (mock): something needs your attention.' })),
+      btn('Dismiss warning', send({ type: 'warning.dismiss' })),
+    ),
+    h('p', { class: 'sub' }, 'Scripted gags ', h('span', { class: 'badge mock' }, 'MOCK')),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      ...world.gags.map((g, i) =>
+        btn(`${g.caption}${i === 0 ? ' (G)' : ''}`, send({ type: 'reference.recognized', referenceId: g.id, mock: true })),
+      ),
+      btn('Dismiss gag (X)', send({ type: 'gag.dismiss' })),
+    ),
+    h('label', { class: 'row' }, 'Humor ', humorSel),
+  );
+
+  // ── tuning ───────────────────────────────────────────────────────────────
+  const sliders = new Map<string, { input: HTMLInputElement; out: HTMLOutputElement }>();
+  const tuningRows = world.controls.map((c) => {
+    const id = `tune-${c.key}`;
+    const input = h('input', {
+      id,
+      type: 'range',
+      min: c.min,
+      max: c.max,
+      step: c.step,
+      'aria-describedby': `${id}-hint`,
+      oninput: () => {
+        world.setTuning({ ...world.getTuning(), [c.key]: Number(input.value) });
+        out.value = fmt(Number(input.value));
+      },
+    });
+    const out = h('output', { for: id, class: 'mono' });
+    sliders.set(c.key, { input, out });
+    return h(
+      'div',
+      { class: 'slider' },
+      h('label', { for: id }, c.label),
+      input,
+      out,
+      h('small', { id: `${id}-hint` }, c.hint),
+    );
+  });
+  const reduced = h('input', {
+    type: 'checkbox',
+    onchange: () => world.setTuning({ ...world.getTuning(), reducedMotion: reduced.checked }),
+  });
+  const pause = h('input', { type: 'checkbox', onchange: () => world.setPaused(pause.checked) });
+  const speed = h('input', {
+    type: 'range',
+    min: 0.25,
+    max: 2,
+    step: 0.25,
+    value: 1,
+    'aria-label': 'Simulation speed',
+    oninput: () => world.setSpeed(Number(speed.value)),
+  });
+  const tuning = section(
+    'Tuning',
+    ...tuningRows,
+    h('label', { class: 'row' }, reduced, ' Reduced motion (M)'),
+    h('label', { class: 'row' }, pause, ' Pause simulation (.)'),
+    h('div', { class: 'row' }, h('span', {}, 'Speed'), speed, btn('Step frame', () => world.stepFrame())),
+  );
+
+  // ── presets ──────────────────────────────────────────────────────────────
+  const presetSel = h('select', { 'aria-label': 'Preset' });
+  const presetName = h('input', { type: 'text', placeholder: 'New preset name', maxlength: 48, 'aria-label': 'New preset name' });
+  const presetMsg = h('p', { class: 'msg', role: 'status' });
+  const importInput = h('input', { type: 'file', accept: 'application/json', hidden: true });
+  const fillPresets = () => {
+    presetSel.replaceChildren(
+      ...world.presets.list().map((p) => h('option', { value: p.name }, `${p.approved ? '★ ' : ''}${p.name}`)),
+    );
+  };
+  const selected = () => world.presets.list().find((p) => p.name === presetSel.value);
+  importInput.addEventListener('change', async () => {
+    const file = importInput.files?.[0];
+    if (!file) return;
+    try {
+      const r = world.presets.importJson(await file.text());
+      presetMsg.textContent = `Imported ${r.imported}, rejected ${r.rejected}.`;
+      fillPresets();
+    } catch (e) {
+      presetMsg.textContent = `Import failed: ${(e as Error).message}`;
+    }
+    importInput.value = '';
+  });
+  const presets = section(
+    'Presets',
+    h('div', { class: 'row' }, presetSel),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      btn('Load', () => {
+        const p = selected();
+        if (!p) return;
+        world.setTuning(p.tuning);
+        presetMsg.textContent = `Loaded “${p.name}”.`;
+      }),
+      btn('Delete', () => {
+        const p = selected();
+        if (!p) return;
+        if (p.approved) {
+          presetMsg.textContent = 'Approved presets are read-only.';
+          return;
+        }
+        world.presets.remove(p.name);
+        fillPresets();
+        presetMsg.textContent = `Deleted “${p.name}”.`;
+      }),
+    ),
+    h(
+      'div',
+      { class: 'row' },
+      presetName,
+      btn('Save', () => {
+        try {
+          world.presets.save(presetName.value.trim(), world.getTuning());
+          fillPresets();
+          presetSel.value = presetName.value.trim();
+          presetMsg.textContent = `Saved “${presetName.value.trim()}”.`;
+          presetName.value = '';
+        } catch (e) {
+          presetMsg.textContent = (e as Error).message;
+        }
+      }),
+    ),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      btn('Export JSON', () => downloadText('swarm-presets.json', world.presets.exportJson())),
+      btn('Import JSON', () => importInput.click()),
+    ),
+    importInput,
+    presetMsg,
+  );
+
+  // ── scenarios, seed & recording ─────────────────────────────────────────
+  const scenSel = h(
+    'select',
+    { 'aria-label': 'Scenario' },
+    ...world.scenarios.map((s) => h('option', { value: s.id }, s.title)),
+  );
+  const scenDesc = h('p', { class: 'sub' });
+  const showDesc = () => {
+    const s = world.scenarios.find((x) => x.id === scenSel.value);
+    scenDesc.textContent = s ? `${s.description} (seed ${s.seed})` : '';
+  };
+  scenSel.addEventListener('change', showDesc);
+  showDesc();
+  const seedInput = h('input', { type: 'number', min: 0, step: 1, 'aria-label': 'Seed', class: 'seed' });
+  let lastRecording: Scenario | null = null;
+  const recBtn = btn('● Record', () => {
+    if (world.recording) {
+      const events = world.stopRecording();
+      const durationMs = (events.at(-1)?.at ?? 0) + 3000;
+      try {
+        lastRecording = parseScenario({
+          id: 'recording',
+          title: 'Live recording',
+          description: 'Recorded in the Laboratory.',
+          mock: true,
+          seed: world.seed,
+          durationMs,
+          events: parseTimedEvents(events),
+        });
+        recMsg.textContent = `Recorded ${events.length} events (${(durationMs / 1000).toFixed(1)} s).`;
+      } catch (e) {
+        recMsg.textContent = `Recording invalid: ${(e as Error).message}`;
+      }
+    } else {
+      // Recording starts from a fresh, seeded world so it replays exactly.
+      world.reset(world.seed);
+      world.startRecording();
+      recMsg.textContent = 'Recording… interact, then press Stop.';
+    }
+  });
+  const recMsg = h('p', { class: 'msg', role: 'status' });
+  const scenarios = section(
+    'Scenarios & replay',
+    h('div', { class: 'row' }, scenSel),
+    scenDesc,
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      btn('▶ Play', () => {
+        const s = world.scenarios.find((x) => x.id === scenSel.value);
+        if (s) world.playScenario(s);
+      }),
+      btn('■ Stop', () => world.stopScenario()),
+    ),
+    h('div', { class: 'row' }, h('span', {}, 'Seed'), seedInput, btn('Reset world', () => world.reset(Number(seedInput.value) || 0))),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      recBtn,
+      btn('▶ Replay recording', () => {
+        if (lastRecording) world.playScenario(lastRecording);
+        else recMsg.textContent = 'Nothing recorded yet.';
+      }),
+      btn('Export recording', () => {
+        if (lastRecording) downloadText('swarm-recording.json', JSON.stringify(lastRecording, null, 2));
+      }),
+    ),
+    recMsg,
+  );
+
+  // ── timeline & text double ───────────────────────────────────────────────
+  const timeline = h('ol', { class: 'log mono', 'aria-label': 'Runtime timeline' });
+  const textLog = h('ol', { class: 'log', 'aria-label': 'Test double (text embodiment) output' });
+  const logs = section(
+    'Timeline',
+    h('p', { class: 'sub' }, 'Runtime trace (pointer moves omitted).'),
+    timeline,
+    h('p', { class: 'sub' }, 'Text test double — the same intents, no particles.'),
+    textLog,
+  );
+  cleanups.push(
+    world.onTrace((e) => append(timeline, describeTrace(e), e.type)),
+    world.onText((t, kind) => append(textLog, t, kind)),
+  );
+
+  root.replaceChildren(
+    h(
+      'header',
+      { class: 'lab-head' },
+      h('h2', {}, 'Laboratory'),
+      h('span', { class: 'badge mock', title: 'All events are local and scripted; nothing is real retrieval.' }, 'MOCK · OFFLINE'),
+    ),
+    h('p', { class: 'sub' }, `${name} · no AI, no network, no microphone in this milestone.`),
+    status,
+    triggers,
+    tuning,
+    presets,
+    scenarios,
+    logs,
+  );
+
+  const refresh = () => {
+    const s = world.snapshot();
+    stState.value = s.state;
+    stIntent.value = s.current ? `${s.current.kind}${s.current.variant ? ` · ${s.current.variant}` : ''}` : '—';
+    stTime.value = `${(s.now / 1000).toFixed(1)} s · ${world.fps().toFixed(0)}`;
+    const sc = world.scenario;
+    stScenario.value = sc
+      ? `${sc.scenario.title} ${(sc.progress * 100).toFixed(0)}%`
+      : world.recording
+        ? 'recording'
+        : world.paused
+          ? 'paused'
+          : 'live';
+    humorSel.value = s.humor;
+    const t = world.getTuning();
+    for (const [key, { input, out }] of sliders) {
+      if (document.activeElement !== input) input.value = String(t[key]);
+      out.value = fmt(Number(t[key]));
+    }
+    reduced.checked = Boolean(t.reducedMotion);
+    pause.checked = world.paused;
+    if (document.activeElement !== seedInput) seedInput.value = String(world.seed);
+    recBtn.textContent = world.recording ? '■ Stop recording' : '● Record';
+    recBtn.setAttribute('aria-pressed', String(world.recording));
+  };
+  fillPresets();
+  refresh();
+  const timer = window.setInterval(refresh, 250);
+  cleanups.push(world.onChange(refresh), () => clearInterval(timer));
+  return () => cleanups.forEach((c) => c());
+}
+
+function section(title: string, ...children: Array<Node | string>): HTMLElement {
+  return h('section', { class: 'lab-section' }, h('h3', {}, title), ...children);
+}
+
+function btn(label: string, onclick: () => void): HTMLButtonElement {
+  return h('button', { type: 'button', onclick }, label);
+}
+
+function fmt(v: number): string {
+  return Number.isInteger(v) ? String(v) : v.toFixed(2);
+}
+
+function append(list: HTMLOListElement, text: string, kind: string): void {
+  const li = h('li', { 'data-kind': kind }, text);
+  list.append(li);
+  while (list.children.length > 80) list.firstElementChild?.remove();
+  list.scrollTop = list.scrollHeight;
+}
+
+export function describeTrace(e: TraceEntry): string {
+  const t = `${(e.t / 1000).toFixed(2).padStart(7)}s`;
+  switch (e.type) {
+    case 'event':
+      return `${t}  ⇢ ${e.event.type}`;
+    case 'transition':
+      return `${t}  ${e.from} → ${e.to}  (${e.reason})`;
+    case 'perform':
+      return `${t}  ▸ ${e.intent.kind}${e.intent.variant ? `:${e.intent.variant}` : ''}${e.intent.caption ? ` “${e.intent.caption}”` : ''}${e.intent.mock ? ' [mock]' : ''}  #${e.intent.requestId}`;
+    case 'cancel':
+      return `${t}  ✕ cancel #${e.requestId}  (${e.reason})`;
+    case 'drop':
+      return `${t}  · dropped ${e.event}: ${e.reason}`;
+  }
+}
+
+export type { TuningValues };

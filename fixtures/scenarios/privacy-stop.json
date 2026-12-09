@@ -1,0 +1,16 @@
+{
+  "id": "privacy-stop",
+  "title": "Privacy stop interrupts everything",
+  "description": "A delight performance is cancelled by privacy stop; pokes and gags are ignored until resume, which wakes Mote again.",
+  "mock": true,
+  "seed": 5,
+  "durationMs": 15000,
+  "events": [
+    { "at": 0, "event": { "type": "command.wake" } },
+    { "at": 3200, "event": { "type": "command.delight" } },
+    { "at": 3600, "event": { "type": "privacy.stop" } },
+    { "at": 5000, "event": { "type": "interaction.poke" } },
+    { "at": 6000, "event": { "type": "reference.recognized", "referenceId": "really", "mock": true } },
+    { "at": 9000, "event": { "type": "privacy.resume" } }
+  ]
+}
