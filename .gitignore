@@ -5,3 +5,6 @@ dist/
 .env
 .env.*
 coverage/
+
+# Private planning brief (kept locally, not published)
+swarm-project-brief-v2.md
