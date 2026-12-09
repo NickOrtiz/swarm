@@ -6,6 +6,7 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  */
 import { ValidationError } from './validate-error';
 import { parseRequestResult, REQUEST_ID } from './requests';
+import { DAYPARTS, OCCASION_ID, WEATHER, type Daypart, type WeatherCondition } from './context';
 
 export { ValidationError };
 
@@ -62,6 +63,28 @@ export function parseInputEvent(raw: unknown): InputEvent {
     case 'audio.presence':
       if (typeof raw.active !== 'boolean') throw new ValidationError('audio.presence needs active: boolean');
       return { type, active: raw.active };
+    case 'context.update': {
+      const out: Extract<InputEvent, { type: 'context.update' }> = { type };
+      if (raw.occasions !== undefined) {
+        if (!Array.isArray(raw.occasions) || raw.occasions.length > 8 || !raw.occasions.every((o) => typeof o === 'string' && OCCASION_ID.test(o))) {
+          throw new ValidationError('context.update occasions must be up to 8 slugs');
+        }
+        out.occasions = raw.occasions as string[];
+      }
+      if (raw.daypart !== undefined) {
+        if (raw.daypart !== null && !(DAYPARTS as readonly unknown[]).includes(raw.daypart)) throw new ValidationError('invalid daypart');
+        out.daypart = raw.daypart as Daypart | null;
+      }
+      if (raw.weather !== undefined) {
+        if (raw.weather !== null) {
+          if (!isObj(raw.weather) || !(WEATHER as readonly unknown[]).includes(raw.weather.condition) || typeof raw.weather.mock !== 'boolean') {
+            throw new ValidationError('context.update weather needs a known condition and mock: boolean');
+          }
+          out.weather = { condition: raw.weather.condition as WeatherCondition, mock: raw.weather.mock };
+        } else out.weather = null;
+      }
+      return out;
+    }
     case 'request.start':
       if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
       if (raw.via !== 'typed' && raw.via !== 'speech') throw new ValidationError('request.start via must be typed or speech');

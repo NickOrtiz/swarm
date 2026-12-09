@@ -1,4 +1,4 @@
-import type { AmbientHabit, CharacterDefinition } from '../../core';
+import type { AmbientHabit, CharacterDefinition, HabitWhen } from '../../core';
 
 /**
  * Mote — working name, pending owner approval. See docs/CHARACTER.md.
@@ -62,6 +62,27 @@ export const MOTE: CharacterDefinition = {
     rare('doze', 6500, 'nods off standing up, jolts awake and looks around to check nobody saw.'),
     rare('hiccups', 3500, 'gets the hiccups.'),
     { ...rare('constellation', 4200, 'drifts into a little star, admires it, and lets it go.'), symbol: 'star' },
+
+    // ── Seasons and holidays (local calendar; no network) ───────────────────
+    seasonal('snowman', 'shape-snowman', 4500, 'stacks itself into a little snowman, then shakes off the snow.', { occasions: ['winter'] }),
+    { ...seasonal('snowflake', 'shape', 4000, 'forms a snowflake.', { occasions: ['winter'] }), symbol: 'snowflake' },
+    seasonal('holiday-tree', 'shape-tree', 4500, 'arranges itself into a tiny holiday tree.', { occasions: ['holiday-season'] }),
+    { ...seasonal('new-year', 'firework', 4500, 'shoots up and bursts like a firework: NEW YEAR!', { occasions: ['new-year'] }), caption: 'NEW YEAR!' },
+    { ...seasonal('valentine', 'shape', 4000, 'forms a little heart.', { occasions: ['valentines'] }), symbol: 'heart' },
+    seasonal('pumpkin', 'shape-pumpkin', 4500, 'turns into a pumpkin.', { occasions: ['halloween'] }),
+    { ...seasonal('boo', 'ghost', 4200, 'goes ghostly and wobbly, then: BOO!', { occasions: ['halloween'] }), caption: 'BOO!' },
+    { ...seasonal('upside-down', 'upside-down', 4200, 'flips upside down and pretends that is normal. GOTCHA.', { occasions: ['april-fools'] }), caption: 'GOTCHA' },
+
+    // ── Weather (from a weather source; mock until one is approved) ─────────
+    seasonal('shake-off', 'shake-off', 2600, 'shakes off the rain like a wet dog.', { weather: ['rain', 'storm'] }),
+    { ...seasonal('raindrop', 'shape', 3800, 'forms a raindrop.', { weather: ['rain'] }), symbol: 'raindrop' },
+    { ...seasonal('catch-snow', 'shape', 4000, 'catches a snowflake and shows it off.', { weather: ['snow'] }), symbol: 'snowflake' },
+    seasonal('sunbathe', 'sunbathe', 5000, 'melts into a warm puddle and soaks up the sun.', { weather: ['clear'], dayparts: ['morning', 'day'] }),
+    { ...seasonal('stargaze', 'shape', 4200, 'looks up and makes a star.', { weather: ['clear'], dayparts: ['night'] }), symbol: 'star' },
+    { ...seasonal('cloud', 'shape', 4000, 'drifts into a little cloud.', { weather: ['clouds', 'fog'] }), symbol: 'cloud' },
+    seasonal('thunder', 'thunder-startle', 3200, 'jumps at a thunderclap and huddles small.', { weather: ['storm'] }),
+    seasonal('windblown', 'windblown', 3800, 'leans into the wind while its dots stream sideways.', { weather: ['wind'] }),
+    seasonal('fog-peer', 'fog-peer', 3600, 'squints into the fog.', { weather: ['fog'] }),
   ],
   gags: [
     {
@@ -86,4 +107,9 @@ export const MOTE: CharacterDefinition = {
 
 function rare(id: string, durationMs: number, description: string): AmbientHabit {
   return { id, variant: id, durationMs, minIntervalMs: 25_000, chancePerSecond: 1 / 1500, description, rare: true };
+}
+
+/** Context-gated habits: only eligible in matching season, holiday or weather. */
+function seasonal(id: string, variant: string, durationMs: number, description: string, when: HabitWhen): AmbientHabit {
+  return { id, variant, durationMs, minIntervalMs: 25_000, chancePerSecond: 1 / 300, description, when };
 }

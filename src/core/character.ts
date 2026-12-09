@@ -1,3 +1,4 @@
+import type { HabitWhen } from './context';
 import type { SymbolId } from './requests';
 import type { HumorFrequency } from './events';
 
@@ -61,6 +62,8 @@ export interface AmbientHabit {
   symbol?: SymbolId;
   /** Rare habits are listed separately in the Laboratory. */
   rare?: boolean;
+  /** Only eligible in matching ambient context (season, holiday, weather, time of day). */
+  when?: HabitWhen;
 }
 
 export interface GagDefinition {

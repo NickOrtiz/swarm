@@ -1,3 +1,4 @@
+import type { Daypart, WeatherCondition } from './context';
 /**
  * Normalized, host-neutral input events. Hosts (browser, later desktop/mobile)
  * translate their native input into these; the core never sees DOM events.
@@ -41,6 +42,13 @@ export type InputEvent =
    * features (bands, onsets) go straight to the embodiment, never through here.
    */
   | { type: 'audio.presence'; active: boolean }
+  /** Ambient context from the host: local occasions, time of day, optional weather. */
+  | {
+      type: 'context.update';
+      occasions?: string[];
+      daypart?: Daypart | null;
+      weather?: { condition: WeatherCondition; mock: boolean } | null;
+    }
   /** Push-to-talk capture began / ended (only while attentive; intentional by construction). */
   | { type: 'speech.start' }
   | { type: 'speech.end' }

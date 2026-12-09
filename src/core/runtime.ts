@@ -1,4 +1,5 @@
 import type { AmbientHabit, CharacterDefinition, GagDefinition } from './character';
+import { contextMatches, EMPTY_CONTEXT, type AmbientContext } from './context';
 import type { IntentSink } from './embodiment';
 import type { HumorFrequency, InputEvent } from './events';
 import type { ExpressionIntent, FocusPoint, IntentKind } from './intents';
@@ -47,6 +48,8 @@ export interface RuntimeSnapshot {
   musicMode: boolean;
   /** Perception reports sustained sound. */
   soundActive: boolean;
+  /** Ambient context last reported by the host. */
+  context: AmbientContext;
   /** Id of the owner request currently pending, if any. */
   pendingRequest: string | null;
   timeScale: number;
@@ -101,6 +104,7 @@ export class CharacterRuntime {
   private humor: HumorFrequency;
   private musicMode = false;
   private soundActive = false;
+  private context: AmbientContext = EMPTY_CONTEXT;
   private pending: { id: string; via: 'typed' | 'speech' } | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
@@ -142,6 +146,7 @@ export class CharacterRuntime {
       humor: this.humor,
       musicMode: this.musicMode,
       soundActive: this.soundActive,
+      context: this.context,
       pendingRequest: this.pending?.id ?? null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
@@ -307,6 +312,14 @@ export class CharacterRuntime {
           return this.enter('music', 'music mode on');
         }
         return;
+      case 'context.update':
+        // Context only shapes which habits are eligible; it never interrupts anything.
+        this.context = {
+          occasions: event.occasions ?? this.context.occasions,
+          daypart: event.daypart !== undefined ? event.daypart : this.context.daypart,
+          weather: event.weather !== undefined ? event.weather : this.context.weather,
+        };
+        return;
       case 'audio.presence':
         this.soundActive = event.active;
         if (!this.musicMode) return this.drop(event.type, 'music mode off');
@@ -395,7 +408,7 @@ export class CharacterRuntime {
     while (this.nextAmbientCheckAt <= this.now) {
       this.nextAmbientCheckAt += AMBIENT_CHECK_MS;
       const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
-      const eligible = this.character.ambientHabits.filter((h) => since >= h.minIntervalMs);
+      const eligible = this.character.ambientHabits.filter((h) => since >= h.minIntervalMs && contextMatches(h.when, this.context));
       if (!eligible.length) continue;
       // One roll per checkpoint; the chosen habit is weighted by its chance.
       const total = eligible.reduce((sum, h) => sum + h.chancePerSecond, 0);

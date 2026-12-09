@@ -16,6 +16,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
   const stIntent = h('output', { class: 'mono' });
   const stTime = h('output', { class: 'mono' });
   const stScenario = h('output', { class: 'mono' });
+  const stContext = h('output', { class: 'mono' });
   const status = section(
     'Status',
     h(
@@ -29,6 +30,8 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
       h('dd', {}, stTime),
       h('dt', {}, 'Playback'),
       h('dd', {}, stScenario),
+      h('dt', {}, 'Context'),
+      h('dd', {}, stContext),
     ),
   );
 
@@ -271,6 +274,38 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
 
   // ── proposals: mock performance previews ───────────────────────────────
   const nextResultBtn = btn('Next result →', () => world.previewNextResult());
+  // ── seasons & weather ───────────────────────────────────────────────────
+  const occasionSel = h(
+    'select',
+    { 'aria-label': 'Occasion preview' },
+    h('option', { value: '' }, `Today (calendar): ${world.occasionsToday.join(', ')}`),
+    ...world.allOccasions.map((o) => h('option', { value: o }, `Preview: ${o}`)),
+  );
+  occasionSel.addEventListener('change', () => world.setOccasionOverride(occasionSel.value ? [occasionSel.value] : null));
+  const weatherSel = h(
+    'select',
+    { 'aria-label': 'Mock weather' },
+    h('option', { value: '' }, 'No weather source'),
+    ...world.allWeather.map((w) => h('option', { value: w }, `${w} (mock)`)),
+  );
+  weatherSel.addEventListener('change', () => world.setMockWeather(weatherSel.value || null));
+  const seasons = section(
+    'Seasons & weather',
+    h(
+      'p',
+      { class: 'sub' },
+      'Holidays come from the local calendar only. Weather is mock: no weather source is connected (needs your OK, a location and a provider).',
+    ),
+    h('label', { class: 'row' }, 'Occasion ', occasionSel),
+    h('label', { class: 'row' }, 'Weather ', weatherSel, h('span', { class: 'badge mock' }, 'MOCK')),
+    h('p', { class: 'sub' }, 'Seasonal and weather habits (eligible only in matching context; buttons play them anyway)'),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      ...world.habits.filter((hb) => hb.when).map((hb) => btn(hb.id, () => world.dispatch({ type: 'habit.trigger', habitId: hb.id }))),
+    ),
+  );
+
   const proposals = section(
     'Proposals (mock previews)',
     h('p', { class: 'sub' }, 'Auditions of proposed performances. Not real retrieval — nothing is searched.'),
@@ -338,6 +373,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     status,
     triggers,
     tuning,
+    seasons,
     proposals,
     audio,
     presets,
@@ -363,6 +399,10 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
           ? 'paused'
           : 'live';
     humorSel.value = s.humor;
+    const a = world.ambient;
+    stContext.value = [a.occasions.join(' · ') || '—', a.daypart ?? '', a.weather ? `${a.weather.condition}${a.weather.mock ? ' (mock)' : ''}` : '']
+      .filter(Boolean)
+      .join(' · ');
     nextResultBtn.disabled = !(world.previewResults && world.previewResults.total > 1);
     const t = world.getTuning();
     for (const [key, { input, out }] of sliders) {

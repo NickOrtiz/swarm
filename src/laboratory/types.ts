@@ -74,6 +74,12 @@ export interface LabWorld {
   startSynthetic(): void;
   previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
   previewNextResult(): boolean;
+  setMockWeather(condition: string | null): void;
+  setOccasionOverride(occasions: string[] | null): void;
+  readonly ambient: { occasions: string[]; daypart: string | null; weather: { condition: string; mock: boolean } | null };
+  readonly occasionsToday: string[];
+  readonly allOccasions: readonly string[];
+  readonly allWeather: readonly string[];
   readonly previewResults: { shown: number; total: number } | null;
   readonly previewing: boolean;
   stopAudio(): void;

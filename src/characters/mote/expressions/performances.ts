@@ -827,6 +827,108 @@ function rarePose(ctx: PerformanceContext, v: string): Pose | null {
       return { ...NEUTRAL, sign: envelope(p, 0.08, 0.3, 0.78, 0.95), signText: key, brightness: 1, liveliness: 0.6 };
     }
   }
+  switch (v) {
+    case 'firework': {
+      // Squat, shoot up, burst wide and bright, then the sign floats in.
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.1, sx: 1.2, sy: 0.75, oy: 0.12 },
+          { p: 0.25, sx: 0.35, sy: 1.6, oy: -1.1, brightness: 1 },
+          { p: 0.3, sx: 2.6, sy: 2.6, oy: -0.9, jitter: 2.5, brightness: 1 },
+          { p: 0.4, sx: 2.2, sy: 2.2, oy: -0.6, jitter: 1 },
+          { p: 0.48, sx: 1, sy: 1, oy: 0 },
+          { p: 1, sx: 1, sy: 1 },
+        ],
+        NEUTRAL,
+      );
+      return { ...pose, sign: envelope(p, 0.48, 0.6, 0.88, 0.98), signText: ctx.intent.caption ?? 'YAY!' };
+    }
+    case 'ghost': {
+      // Floats up, goes dim and wavy, then pops into a BOO!
+      const float = envelope(p, 0.05, 0.25, 0.5, 0.56);
+      const pose: Pose = {
+        ...NEUTRAL,
+        oy: -0.35 * float,
+        sx: 1 - 0.1 * float,
+        sy: 1 + 0.15 * float,
+        tilt: 0.2 * Math.sin(ctx.elapsed * 3) * float,
+        swirl: 1.2 * float,
+        brightness: 0.85 - 0.45 * float + 0.3 * seg(p, 0.55, 0.6),
+      };
+      return { ...pose, sign: envelope(p, 0.56, 0.62, 0.86, 0.96), signText: ctx.intent.caption ?? 'BOO!' };
+    }
+    case 'upside-down': {
+      const flip = envelope(p, 0.05, 0.25, 0.75, 0.95);
+      return {
+        ...NEUTRAL,
+        tilt: Math.PI * flip,
+        oy: -0.25 * envelope(p, 0.05, 0.15, 0.2, 0.25),
+        sign: envelope(p, 0.35, 0.45, 0.65, 0.72),
+        signText: ctx.intent.caption ?? 'GOTCHA',
+      };
+    }
+    case 'shake-off':
+      return keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          ...Array.from({ length: 12 }, (_, i) => ({
+            p: 0.08 + i * 0.065,
+            tilt: (i % 2 ? 0.35 : -0.35) * (1 - i / 13),
+            ox: (i % 2 ? 0.08 : -0.08) * (1 - i / 13),
+            sx: 1.08,
+            sy: 0.94,
+            jitter: 1.5 * (1 - i / 13),
+          })),
+          { p: 1, sx: 1, sy: 1 },
+        ],
+        NEUTRAL,
+      );
+    case 'sunbathe':
+      return keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.2, sx: 1.55, sy: 0.45, oy: 0.55, brightness: 1 },
+          { p: 0.75, sx: 1.6, sy: 0.42, oy: 0.57, tilt: 0.04, brightness: 1 },
+          { p: 0.88, sx: 0.92, sy: 1.15, oy: -0.15 },
+          { p: 1, sx: 1, sy: 1 },
+        ],
+        NEUTRAL,
+      );
+    case 'thunder-startle':
+      return keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.05, sx: 1.3, sy: 1.3, oy: -0.4, jitter: 2.5, brightness: 1 },
+          { p: 0.15, sx: 0.65, sy: 0.65, oy: 0.25, jitter: 1.2, brightness: 0.7 },
+          { p: 0.7, sx: 0.65, sy: 0.65, oy: 0.25, jitter: 0.6, brightness: 0.7 },
+          { p: 1, sx: 1, sy: 1 },
+        ],
+        NEUTRAL,
+      );
+    case 'windblown': {
+      const gust = envelope(p, 0.05, 0.25, 0.75, 0.95) * (0.8 + 0.2 * Math.sin(ctx.elapsed * 7));
+      return { ...NEUTRAL, tilt: -0.45 * gust, ox: 0.35 * gust, sx: 1 + 0.35 * gust, sy: 1 - 0.15 * gust, swirl: -1.5 * gust, jitter: 0.6 * gust };
+    }
+    case 'fog-peer': {
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.15, sx: 1.15, sy: 0.75, brightness: 0.6 },
+          { p: 0.4, sx: 1.15, sy: 0.75, tilt: -0.25, ox: -0.2, brightness: 0.6 },
+          { p: 0.7, sx: 1.15, sy: 0.75, tilt: 0.25, ox: 0.2, brightness: 0.6 },
+          { p: 1, sx: 1, sy: 1 },
+        ],
+        NEUTRAL,
+      );
+      return pose;
+    }
+  }
   if (v.startsWith('shape-')) {
     // Seasonal Mote-only shapes (snowman, tree, pumpkin): form, a happy bounce, dissolve.
     const bounce = envelope(p, 0.55, 0.6, 0.62, 0.68);

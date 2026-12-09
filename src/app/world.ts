@@ -7,6 +7,9 @@ import {
   type TimedEvent,
   type TraceEntry,
   type ExpressionIntent,
+  type AmbientContext,
+  type WeatherCondition,
+  WEATHER,
 } from '../core';
 import { TextEmbodiment } from '../communication/text-embodiment';
 import {
@@ -22,6 +25,7 @@ import type { LabAudioStatus, LabWorld, TuningValues } from '../laboratory/types
 import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../perception/audio';
 import { SyntheticMusicSource } from '../perception/synthetic-audio';
 import type { OpenSpeech, SpeechCapture } from '../perception/speech';
+import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { ALLOWED_ACTIONS, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
 import { ScriptedResponder } from '../cognition/scripted-responder';
 import { parseRequestResult } from '../core';
@@ -51,7 +55,7 @@ import { SCENARIOS } from '../../fixtures/scenarios';
 export class World implements LabWorld {
   readonly characterName = MOTE.displayName;
   readonly gags = MOTE.gags.map((g) => ({ id: g.id, caption: g.caption }));
-  readonly habits = MOTE.ambientHabits.map((h) => ({ id: h.id, rare: h.rare ?? false }));
+  readonly habits = MOTE.ambientHabits.map((h) => ({ id: h.id, rare: h.rare ?? false, when: h.when ?? null }));
   readonly scenarios = SCENARIOS;
   readonly controls = MOTE_TUNING_CONTROLS;
   readonly presets: PresetStore;
@@ -88,6 +92,11 @@ export class World implements LabWorld {
   private speech: SpeechCapture | null = null;
   private pttHeld = false;
   readonly conversation: ConversationEntry[] = [];
+  private readonly clock: () => Date;
+  private contextSent = '';
+  private contextCheckInMs = 0;
+  private weather: { condition: WeatherCondition; mock: boolean } | null = null;
+  private occasionOverride: string[] | null = null;
   private entryCounter = 0;
   private readonly conversationL = new Set<() => void>();
   /** A mock performance audition that bypasses the runtime (Laboratory only). */
@@ -109,7 +118,10 @@ export class World implements LabWorld {
     /** Host adapter for on-device push-to-talk; absent where unsupported. */
     openSpeech?: OpenSpeech;
     responder?: Responder;
+    /** Local clock for seasons and time of day (injectable for tests). */
+    clock?: () => Date;
   }) {
+    this.clock = options.clock ?? (() => new Date());
     this.seed = options.seed;
     this.tuning = options.tuning;
     this.presets = new PresetStore(options.storage);
@@ -149,6 +161,8 @@ export class World implements LabWorld {
       }),
     ];
     this.runtime.start();
+    this.contextSent = '';
+    this.contextCheckInMs = 0;
     this.changed();
   }
 
@@ -182,14 +196,58 @@ export class World implements LabWorld {
       this.runtime.advance(dt);
     }
     this.flushReplies();
+    this.contextCheckInMs -= realDtMs;
+    if (this.contextCheckInMs <= 0) {
+      this.contextCheckInMs = 5000;
+      this.syncContext();
+    }
     this.body.step(dt);
   }
+
+  // ── ambient context (local calendar; weather is mock until a source is approved) ──
+
+  /** Send season/holiday/time-of-day/weather to the runtime when it changes. Not during playback. */
+  private syncContext(): void {
+    if (this.player || this.runtime.snapshot().state === 'stopped') return;
+    const now = this.clock();
+    const ctx = { occasions: this.occasionOverride ?? occasionsOn(now), daypart: daypartOf(now), weather: this.weather };
+    const key = JSON.stringify(ctx);
+    if (key === this.contextSent) return;
+    this.contextSent = key;
+    this.dispatch({ type: 'context.update', ...ctx });
+  }
+
+  /** Lab: pretend weather (labeled mock). `null` clears it. */
+  setMockWeather(condition: WeatherCondition | null): void {
+    this.weather = condition ? { condition, mock: true } : null;
+    this.syncContext();
+    this.changed();
+  }
+
+  /** Lab: preview another occasion (e.g. halloween) instead of today's. `null` = use the calendar. */
+  setOccasionOverride(occasions: string[] | null): void {
+    this.occasionOverride = occasions;
+    this.syncContext();
+    this.changed();
+  }
+
+  get ambient(): AmbientContext {
+    return this.runtime.snapshot().context;
+  }
+
+  /** What the local calendar says today, regardless of overrides. */
+  get occasionsToday(): string[] {
+    return occasionsOn(this.clock());
+  }
+
+  readonly allOccasions: readonly string[] = OCCASIONS;
+  readonly allWeather: readonly WeatherCondition[] = WEATHER;
 
   // ── input ────────────────────────────────────────────────────────────────
 
   /** Live input from the user (pointer, keyboard, buttons). */
   dispatch(event: InputEvent): void {
-    if (this.preview && event.type !== 'pointer.move' && event.type !== 'pointer.leave') this.endPreview();
+    if (this.preview && event.type !== 'pointer.move' && event.type !== 'pointer.leave' && event.type !== 'context.update') this.endPreview();
     // Privacy stop always works, including during scenario playback.
     if (event.type === 'privacy.stop' && this.player) this.stopScenario();
     // Other live input is ignored during playback so replays stay reproducible.
@@ -198,6 +256,11 @@ export class World implements LabWorld {
       this.recordingEvents.push({ at: Math.round(this.runtime.snapshot().now - this.recordStart), event });
     }
     this.runtime.dispatch(event);
+    if (event.type === 'privacy.resume') {
+      // Context updates are ignored while stopped; bring the runtime up to date.
+      this.contextSent = '';
+      this.syncContext();
+    }
     this.changed();
   }
 

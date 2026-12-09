@@ -143,12 +143,15 @@ const MOTE_SHAPES = {
       [[0, 0.65], [0, 0.9]],
     ]),
   pumpkin: () =>
-    sample([
+    sample(
+      [
       arc(0, 0.15, 0.62, 0, Math.PI * 2, 26),
-      arc(-0.32, 0.15, 0.55, Math.PI * 1.62, Math.PI * 2.38, 10).map(([x, y]) => [x * 0.55 - 0.15, y] as [number, number]),
-      arc(0.32, 0.15, 0.55, Math.PI * 0.62, Math.PI * 1.38, 10).map(([x, y]) => [x * 0.55 + 0.15, y] as [number, number]),
+      // Two ribs from stem to base, bulging apart (left and right segments).
+      arc(0.49, 0.15, 0.79, (Math.PI * 128) / 180, (Math.PI * 232) / 180, 10),
+      arc(-0.49, 0.15, 0.79, (-Math.PI * 52) / 180, (Math.PI * 52) / 180, 10),
       [[0, -0.47], [0.08, -0.72]],
-    ]),
+      ].map((stroke) => stroke.map(([x, y]) => [x * 1.25, y] as [number, number])),
+    ),
 } as const;
 export type MoteShape = keyof typeof MOTE_SHAPES;
 export const MOTE_SHAPE_IDS = Object.keys(MOTE_SHAPES) as MoteShape[];

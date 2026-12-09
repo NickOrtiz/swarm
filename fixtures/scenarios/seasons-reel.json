@@ -1,0 +1,169 @@
+{
+ "id": "seasons-reel",
+ "title": "Seasons & weather",
+ "description": "Holiday and weather habits in turn, with scripted context changes. Weather is mock.",
+ "mock": true,
+ "seed": 17,
+ "durationMs": 69900,
+ "events": [
+  {
+   "at": 0,
+   "event": {
+    "type": "command.wake"
+   }
+  },
+  {
+   "at": 100,
+   "event": {
+    "type": "context.update",
+    "occasions": [
+     "winter",
+     "holiday-season"
+    ],
+    "daypart": "evening",
+    "weather": {
+     "condition": "snow",
+     "mock": true
+    }
+   }
+  },
+  {
+   "at": 3500,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "snowman"
+   }
+  },
+  {
+   "at": 9300,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "holiday-tree"
+   }
+  },
+  {
+   "at": 15100,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "catch-snow"
+   }
+  },
+  {
+   "at": 20400,
+   "event": {
+    "type": "context.update",
+    "occasions": [
+     "halloween"
+    ],
+    "weather": {
+     "condition": "storm",
+     "mock": true
+    }
+   }
+  },
+  {
+   "at": 20600,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "pumpkin"
+   }
+  },
+  {
+   "at": 26400,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "boo"
+   }
+  },
+  {
+   "at": 31900,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "thunder"
+   }
+  },
+  {
+   "at": 36400,
+   "event": {
+    "type": "context.update",
+    "occasions": [
+     "valentines"
+    ],
+    "weather": {
+     "condition": "clear",
+     "mock": true
+    },
+    "daypart": "day"
+   }
+  },
+  {
+   "at": 36600,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "valentine"
+   }
+  },
+  {
+   "at": 41900,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "sunbathe"
+   }
+  },
+  {
+   "at": 48200,
+   "event": {
+    "type": "context.update",
+    "occasions": [
+     "new-year"
+    ],
+    "weather": {
+     "condition": "wind",
+     "mock": true
+    },
+    "daypart": "night"
+   }
+  },
+  {
+   "at": 48400,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "new-year"
+   }
+  },
+  {
+   "at": 54200,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "windblown"
+   }
+  },
+  {
+   "at": 59300,
+   "event": {
+    "type": "context.update",
+    "occasions": [
+     "april-fools"
+    ],
+    "weather": {
+     "condition": "rain",
+     "mock": true
+    }
+   }
+  },
+  {
+   "at": 59500,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "upside-down"
+   }
+  },
+  {
+   "at": 65000,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "shake-off"
+   }
+  }
+ ]
+}

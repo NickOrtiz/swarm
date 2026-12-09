@@ -7,7 +7,8 @@ import idleNoSpam from './idle-no-spam.json';
 import personalityReel from './personality-reel.json';
 import privacyStop from './privacy-stop.json';
 import rareReel from './rare-reel.json';
+import seasonsReel from './seasons-reel.json';
 import signsAndSymbols from './signs-and-symbols.json';
 
 /** Scripted (mock) scenario fixtures, validated at load. */
-export const SCENARIOS: Scenario[] = [firstContact, personalityReel, rareReel, signsAndSymbols, conversation, musicSession, humorSuppression, privacyStop, idleNoSpam].map((s) => parseScenario(s));
+export const SCENARIOS: Scenario[] = [firstContact, personalityReel, rareReel, seasonsReel, signsAndSymbols, conversation, musicSession, humorSuppression, privacyStop, idleNoSpam].map((s) => parseScenario(s));
