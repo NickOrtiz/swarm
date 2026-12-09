@@ -23,7 +23,8 @@ export type RuntimeState =
   | 'attentive'
   | 'celebrating'
   | 'playing'
-  | 'warning';
+  | 'warning'
+  | 'music'; // responding to sustained music in manual music mode
 
 export type TraceEntry =
   | { t: number; type: 'event'; event: InputEvent }
@@ -38,6 +39,10 @@ export interface RuntimeSnapshot {
   stateSince: number;
   current: ExpressionIntent | null;
   humor: HumorFrequency;
+  /** Manual music mode is on (the owner enabled an audio input for music). */
+  musicMode: boolean;
+  /** Perception reports sustained sound. */
+  soundActive: boolean;
   timeScale: number;
   lastActivityAt: number;
 }
@@ -87,6 +92,8 @@ export class CharacterRuntime {
   private curiosityRefractoryUntil = 0;
 
   private humor: HumorFrequency;
+  private musicMode = false;
+  private soundActive = false;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
   private readonly gagCooldownUntil = new Map<string, number>();
@@ -125,6 +132,8 @@ export class CharacterRuntime {
       stateSince: this.stateSince,
       current: this.current,
       humor: this.humor,
+      musicMode: this.musicMode,
+      soundActive: this.soundActive,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
     };
@@ -143,15 +152,18 @@ export class CharacterRuntime {
 
     if (this.currentEndsAt !== null && this.now >= this.currentEndsAt) {
       this.currentEndsAt = null;
-      this.enter('idle', `${this.state} complete`);
+      this.settle(`${this.state} complete`);
     }
+
+    // Music the owner is playing counts as presence: no dozing off mid-song.
+    if (this.musicMode && this.soundActive) this.markActivity();
 
     switch (this.state) {
       case 'curious':
         if (this.now - this.lastNovelAt >= t.curiosityLingerMs) this.endCuriosity('curiosity faded');
         break;
       case 'attentive':
-        if (this.now - this.stateSince >= t.attentionTimeoutMs) this.enter('idle', 'attention timeout');
+        if (this.now - this.stateSince >= t.attentionTimeoutMs) this.settle('attention timeout');
         break;
       case 'idle':
         if (this.now - this.lastActivityAt >= t.sleepAfterMs) {
@@ -213,13 +225,13 @@ export class CharacterRuntime {
       case 'attention.release':
         if (this.state !== 'attentive') return this.drop(event.type, 'not attentive');
         this.markActivity();
-        return this.enter('idle', 'attention released');
+        return this.settle('attention released');
       case 'warning.raise':
         return this.enter('warning', 'warning raised', { message: event.message });
       case 'warning.dismiss':
         if (this.state !== 'warning') return this.drop(event.type, 'no warning');
         this.markActivity();
-        return this.enter('idle', 'warning dismissed');
+        return this.settle('warning dismissed');
       case 'reference.recognized':
         return this.onReference(event.referenceId, event.mock);
       case 'gag.dismiss':
@@ -239,6 +251,26 @@ export class CharacterRuntime {
         return this.enter('waking', 'privacy resumed');
       case 'settings.humor':
         this.humor = event.frequency;
+        return;
+      case 'audio.mode':
+        this.musicMode = event.mode === 'music';
+        if (!this.musicMode) {
+          this.soundActive = false;
+          if (this.state === 'music') return this.enter('idle', 'music mode off');
+        } else if (this.soundActive && (this.state === 'idle' || this.state === 'curious')) {
+          return this.enter('music', 'music mode on');
+        }
+        return;
+      case 'audio.presence':
+        this.soundActive = event.active;
+        if (!this.musicMode) return this.drop(event.type, 'music mode off');
+        if (event.active) {
+          this.markActivity();
+          // Music outranks ambient activity only; it waits for tasks/interaction to finish.
+          if (this.state === 'idle' || this.state === 'curious') return this.enter('music', 'sustained sound');
+          return;
+        }
+        if (this.state === 'music') return this.enter('idle', 'silence');
         return;
     }
   }
@@ -279,7 +311,7 @@ export class CharacterRuntime {
   private endCuriosity(reason: string): void {
     this.curiosityRefractoryUntil = this.now + this.character.timing.curiosityRefractoryMs;
     this.pointerTravel = 0;
-    this.enter('idle', reason);
+    this.settle(reason);
   }
 
   private onReference(referenceId: string, mock: boolean): void {
@@ -310,7 +342,7 @@ export class CharacterRuntime {
       const mult = this.character.timing.dismissedGagCooldownMultiplier;
       this.gagCooldownUntil.set(gag.id, this.now + gag.cooldownMs * mult);
     }
-    if (this.state === 'playing' && this.current?.referenceId) this.enter('idle', 'gag dismissed');
+    if (this.state === 'playing' && this.current?.referenceId) this.settle('gag dismissed');
   }
 
   private maybeAmbientHabit(): void {
@@ -331,6 +363,11 @@ export class CharacterRuntime {
     }
   }
 
+  /** Return to the resting state: music if it is still playing, else idle. */
+  private settle(reason: string): void {
+    this.enter(this.musicMode && this.soundActive ? 'music' : 'idle', reason);
+  }
+
   private markActivity(): void {
     this.lastActivityAt = this.now;
   }
@@ -348,6 +385,11 @@ export class CharacterRuntime {
       this.emitCancel(prev.requestId, `interrupted by ${to} (${reason})`);
     }
 
+    if (to === 'stopped' || to === 'dormant') {
+      // Hosts stop capture on privacy stop and sleep; music mode must be re-enabled by the owner.
+      this.musicMode = false;
+      this.soundActive = false;
+    }
     this.state = to;
     this.stateSince = this.now;
     if (from !== to || !prev) this.trace({ t: this.now, type: 'transition', from, to, reason });
@@ -381,6 +423,8 @@ export class CharacterRuntime {
         return { ...base('wake', 0.8), durationMs: Math.round(t.wakeDurationMs * scale) };
       case 'idle':
         return base('idle', 0.3);
+      case 'music':
+        return base('music', 0.6);
       case 'curious':
         return extra.focus ? { ...base('notice', 0.5), focus: extra.focus } : base('notice', 0.5);
       case 'attentive':

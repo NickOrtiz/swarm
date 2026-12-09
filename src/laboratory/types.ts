@@ -23,6 +23,15 @@ export interface LabPreset {
   notes?: string;
 }
 
+export interface LabAudioStatus {
+  source: 'microphone' | 'synthetic' | null;
+  label: string;
+  mock: boolean;
+  features: { level: number; bass: number; mid: number; high: number; onset: number; active: boolean } | null;
+  error: string | null;
+  microphoneAvailable: boolean;
+}
+
 export interface LabWorld {
   readonly characterName: string;
   readonly seed: number;
@@ -60,6 +69,10 @@ export interface LabWorld {
     exportJson(): string;
     importJson(text: string): { imported: number; rejected: number };
   };
+
+  readonly audioStatus: LabAudioStatus;
+  startSynthetic(): void;
+  stopAudio(): void;
 
   onTrace(l: (e: TraceEntry) => void): () => void;
   onText(l: (text: string, kind: string) => void): () => void;

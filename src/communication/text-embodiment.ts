@@ -65,6 +65,8 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
       return `${name} wakes up and stretches.`;
     case 'idle':
       return `${name} is resting quietly, breathing.`;
+    case 'music':
+      return `${name} feels the music and starts to dance.`;
     case 'notice':
       return `${name} notices something${side(intent.focus)} and leans in, curious.`;
     case 'attend':

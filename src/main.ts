@@ -4,6 +4,7 @@ import { DEFAULT_TUNING, renderMote, sanitizeTuning } from './characters/mote';
 import { mountHabitat } from './habitat/habitat';
 import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
+import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 
@@ -21,7 +22,7 @@ const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').mat
 const saved = sanitizeTuning(parseJson(storage.getItem(TUNING_KEY)), DEFAULT_TUNING);
 const tuning = prefersReduced ? { ...saved, reducedMotion: true } : saved;
 
-const world = new World({ seed, tuning, storage });
+const world = new World({ seed, tuning, storage, openMicrophone: (deviceId) => MicrophoneSource.open(deviceId) });
 
 const app = document.getElementById('app')!;
 const habitatEl = document.getElementById('habitat')!;
@@ -46,6 +47,23 @@ const habitat = mountHabitat(habitatEl, {
   setReducedMotion: (v) => world.setTuning({ ...world.getTuning(), reducedMotion: v }),
   isLabOpen: () => labOpen,
   toggleLab: () => setLab(!labOpen),
+  audio: {
+    status: () => {
+      const a = world.audioStatus;
+      return {
+        source: a.source,
+        label: a.label,
+        mock: a.mock,
+        level: a.features?.level ?? 0,
+        active: a.features?.active ?? false,
+        error: a.error,
+        available: a.microphoneAvailable && Boolean(navigator.mediaDevices?.getUserMedia),
+      };
+    },
+    startMicrophone: (id) => world.startMicrophone(id),
+    stop: () => world.stopAudio(),
+    listInputs: listAudioInputs,
+  },
 });
 mountLaboratory(labEl, world);
 setLab(labOpen);
@@ -74,6 +92,7 @@ bindShortcuts({
     label: 'reduced motion',
     down: () => world.setTuning({ ...world.getTuning(), reducedMotion: !world.getTuning().reducedMotion }),
   },
+  // Esc privacy stop also ends audio capture (via the runtime transition).
   '.': { label: 'pause', down: () => world.setPaused(!world.paused) },
   l: { label: 'laboratory', down: () => setLab(!labOpen) },
 });

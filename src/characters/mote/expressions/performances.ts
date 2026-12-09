@@ -1,4 +1,5 @@
 import type { ExpressionIntent } from '../../../core';
+import type { AudioFeatures } from '../../../perception/audio';
 
 /**
  * Mote's performances: pure functions from (intent, time, context) to a Pose.
@@ -74,6 +75,10 @@ export interface PerformanceContext {
   seed: number;
   /** 0..1 director control: how fidgety and bouncy Mote is at rest. */
   activity: number;
+  /** Latest continuous audio features, if an audio source is running. */
+  audio: AudioFeatures | null;
+  /** Count of detected beats (onsets) so far; parity drives dance sways. */
+  beats: number;
 }
 
 // ── easing & keyframes ─────────────────────────────────────────────────────
@@ -327,6 +332,8 @@ export function performPose(ctx: PerformanceContext): Pose {
       );
     case 'notice':
       return noticePose(ctx);
+    case 'music':
+      return musicPose(ctx);
     case 'attend': {
       // Perk up: tall, tight, alert, a tiny excited quiver.
       const lean = ctx.focus ? towards(ctx.focus, 0.2) : { x: 0, y: -0.12 };
@@ -402,6 +409,35 @@ function celebrateBounces(p: number): Pose {
     NEUTRAL,
   );
   return { ...pose, smile: envelope(p, 0.6, 0.7, 0.9, 0.98) };
+}
+
+/**
+ * Musical awakening, then dancing: a subtle pulse first, building into full
+ * movement as the music persists. Bass → expansion, mids → deformation,
+ * highs → fine shimmer, onsets → hops and alternating sways, sustain → flow.
+ */
+function musicPose(ctx: PerformanceContext): Pose {
+  const a = ctx.audio;
+  const t = ctx.elapsed;
+  const dance = seg(t, 0.5, 5);
+  if (!a) return { ...NEUTRAL, sx: 1 + 0.03 * Math.sin(t * 6), sy: 1 - 0.03 * Math.sin(t * 6) };
+  const pulse = 1 + 0.1 * a.bass + 0.14 * a.bass * dance;
+  const wobble = 0.16 * a.mid * dance * Math.sin(t * 2.4);
+  const side = ctx.beats % 2 === 0 ? 1 : -1;
+  const hop = a.onset * (0.15 + 0.4 * dance);
+  return {
+    ...NEUTRAL,
+    sx: pulse * (1 + wobble) + 0.1 * a.onset * dance,
+    sy: pulse * (1 - wobble) - 0.12 * a.onset * dance + 0.06 * hop,
+    oy: -0.55 * hop,
+    ox: side * 0.12 * dance * a.level,
+    tilt: side * (0.08 + 0.18 * dance) * (0.3 + 0.7 * a.level),
+    jitter: 0.3 * a.high * dance,
+    swirl: 1.2 * a.level * (1 - a.onset) * dance,
+    liveliness: 1 + 1.2 * a.high,
+    breathe: 0.3,
+    brightness: 0.82 + 0.18 * Math.max(a.level, a.onset),
+  };
 }
 
 function towards(v: { x: number; y: number }, max: number) {

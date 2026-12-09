@@ -51,6 +51,12 @@ export function parseInputEvent(raw: unknown): InputEvent {
         throw new ValidationError('habit.trigger needs a habitId slug');
       }
       return { type, habitId: raw.habitId };
+    case 'audio.mode':
+      if (raw.mode !== 'off' && raw.mode !== 'music') throw new ValidationError('audio.mode must be off or music');
+      return { type, mode: raw.mode };
+    case 'audio.presence':
+      if (typeof raw.active !== 'boolean') throw new ValidationError('audio.presence needs active: boolean');
+      return { type, active: raw.active };
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };

@@ -1,6 +1,6 @@
 # Implementation status — M0–M2
 
-**Date:** 2026-12-08 · **Scope:** M0 (foundation), M1 (physical entity), M2 (character laboratory). Nothing beyond M2 is built.
+**Date:** 2026-12-08 · **Scope:** M0 (foundation), M1 (physical entity), M2 (character laboratory), a personality pass, and the approved pre-M3 audio spike (manual music mode).
 
 ## Run it
 
@@ -17,7 +17,7 @@ URL parameters:
 | Param | Effect |
 |---|---|
 | `?seed=42` | Seed for the live world (default 1) |
-| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
+| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `music-session`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
 | `?scenario=first-contact&at=15400` | Fast-forward to 15.4 s and pause: a reproducible reference frame |
 | `?lab` | Force the Laboratory open |
 
@@ -60,6 +60,7 @@ src/core/            shared contracts + runtime (no DOM, no character code; enfo
   runtime.ts         deterministic state machine, arbitration, cooldowns, cancellation, trace
   scenario.ts        Scenario type, ScenarioPlayer, runHeadless
   validate.ts        runtime validation for fixtures and recordings
+src/perception/      host-neutral audio features, presence, synthetic (mock) band
 src/communication/   TextEmbodiment: the test double and the accessible text alternative
 src/characters/mote/ definition, tuning, presets
   embodiment/        particle body (headless physics), 5×7 dot font, Canvas renderer
@@ -91,7 +92,7 @@ The dependency rule is tested (`tests/boundaries.test.ts`): `core` imports only 
 
 ## What is mocked
 
-Everything is local and scripted. The gags (`REALLY?`, `OOPS`) come from fixture events marked `mock: true`, and the intent carries that flag through to the UI ("[mock fixture]"). The warning button sends a mock message. There is no AI, retrieval, research, media, network, microphone or storage beyond localStorage.
+Everything is local. Music mode uses your real microphone only when you turn it on; the synthetic band and scenario audio are labeled mock. The gags (`REALLY?`, `OOPS`) come from fixture events marked `mock: true`, and the intent carries that flag through to the UI ("[mock fixture]"). The warning button sends a mock message. There is no AI, retrieval, research, media, network or storage beyond localStorage. Audio is analyzed in memory and never recorded.
 
 ## Verified
 
@@ -140,11 +141,36 @@ Everything is local and scripted. The gags (`REALLY?`, `OOPS`) come from fixture
 
 A director review session: run Demo 1, tune cohesion, elasticity and energy, and save an approved "Mote v1" preset. Then capture reference frames with `?scenario=…&at=…`.
 
-### Proposed bounded audio experiment (before M3; needs approval)
+### Audio experiment (pre-M3 spike) — implemented 2026-12-08
 
-- **Scope:** opt-in microphone or line input via `getUserMedia`, analyzed locally with an `AnalyserNode`.
-- **Signal:** a smoothed RMS, three bands (bass/mid/high) and a simple onset flag, published as a normalized `AudioFeatures` stream. This is a separate perception channel, not InputEvents and not per-frame AI.
-- **Mode:** manual only ("music" toggle). No classifier, no speech, no recording or storage of raw audio.
-- **Controls:** a visible mic indicator, and the privacy stop immediately stops the tracks.
-- **Mote's response:** bass → expansion, mids → deformation, highs → shimmer, onsets → impulses.
-- **Exit test:** play guitar and Mote moves with it. Privacy stop ends capture within one frame, and no AI request or network call happens.
+**Use it:** press **🎸 Music mode (mic)** in the Habitat bar.
+- The browser asks for permission once. Pick your audio interface in the input menu if you have more than one.
+- Play guitar: Mote pulses, then builds into dancing.
+- Hold **Space** to get its attention. Let go and it returns to the music.
+- After ~2.5 s of silence it settles back to idle.
+- **Esc** ends capture instantly.
+
+The Laboratory's **♪ Synthetic band (mock)** does the same without a mic. `?scenario=music-session` replays the brief's signature audio scenario.
+
+**How it works:**
+
+| Layer | Responsibility |
+|---|---|
+| `hosts/browser/microphone.ts` | `getUserMedia` (echo cancellation, noise suppression and AGC off for music) → `AnalyserNode` only, never connected to the speakers, never recorded. `stop()` ends every track. |
+| `perception/audio.ts` (shared, DOM-free) | Turns RMS and bass/mid/high band power into adaptive 0..1 features (fast attack, slow release), onsets from weighted spectral flux, and a presence signal with hysteresis. Presence uses a noise floor calibrated over the first 0.4 s; it turns on after 0.7 s of sound above the floor and off after 2.5 s of silence. |
+| `core/runtime.ts` | New `music` state. Manual music mode plus the coarse `audio.presence` event; only presence changes reach the runtime, never per-frame data. Priority: privacy/sleep > intentional > tasks/gags > **music** > ambient. Gags and habits are suppressed while dancing. Attention interrupts and hands back to the music. No sleeping mid-song. Privacy stop and sleep clear music mode. |
+| `characters/mote` | `music` performance from continuous features: bass → expansion, mids → deformation, highs → shimmer, onsets → hop plus alternating side sway, sustain → flow. The "musical awakening" ramps over ~5 s. |
+| `app/world.ts` | Source lifecycle. Privacy stop or sleep stops capture **inside the same dispatch**. A privacy stop pressed during the permission prompt wins. An unplugged device stops cleanly. During scenario replay with music mode, the visuals come from the labeled mock band. |
+
+**Verified:**
+- Unit tests: presence timing, onset rate vs tempo, a quiet room never triggers, the signature scenario transitions, gag suppression, no sleep mid-song, synchronous stop on privacy and sleep, the permission-prompt race, declined permission, device end.
+- `pnpm smoke` uses Chrome's fake microphone: the button opens a real `MediaStream`, the live indicator appears, and the tracks reach `readyState === "ended"` on Esc and on sleep. The mic is refused while privacy-stopped. The synthetic band leads to dancing, gag suppression, and a Space interrupt and return.
+
+**Not verified / limitations:**
+- Not yet tried with a real guitar, audio interface or room. Thresholds (10 dB presence, 8 dB onset) are first guesses to tune with you.
+- Only Chrome was tested; Safari and Firefox weren't.
+- No music/speech classifier: any sustained sound in music mode counts as music. That's acceptable because music mode is manual and nothing triggers AI.
+- No tempo estimation yet. Beats are raw onsets, so busy strumming makes many small hops.
+- The mic is off after every reload and after sleep, by design. Each session starts with an explicit click.
+
+**Next smallest step:** a 10-minute tuning session with your guitar, adjusting thresholds, dance amplitude and the shimmer from highs. Then decide whether to add tempo-locked sways or a music/speech classifier spike for M3.

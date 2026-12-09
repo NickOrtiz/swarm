@@ -10,6 +10,7 @@ export type IntentKind =
   | 'wake' // coming online from rest
   | 'idle' // present, nothing happening
   | 'notice' // curious about something at `focus`
+  | 'music' // moving with music that is playing
   | 'attend' // gathering attention for the owner
   | 'celebrate' // delight / success
   | 'play' // a short gag or ambient habit

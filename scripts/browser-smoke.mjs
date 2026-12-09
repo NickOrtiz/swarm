@@ -9,7 +9,7 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const PORT = 9333;
 const URL_ = process.env.SMOKE_URL ?? 'http://127.0.0.1:5173/?seed=1';
 const prof = mkdtempSync(join(process.argv[2] ?? tmpdir(), 'cdp-'));
-const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${prof}`, '--window-size=1400,850', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${prof}`, '--window-size=1400,850', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let targets;
@@ -33,6 +33,17 @@ ws.addEventListener('message', (m) => {
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
 const state = () => ev('swarm.snapshot().state');
+/** Poll an expression until truthy (or timeout); returns its last value. */
+const until = async (expr, ms = 5000) => {
+  const end = Date.now() + ms;
+  let v;
+  while (Date.now() < end) {
+    v = await ev(expr);
+    if (v) return v;
+    await sleep(100);
+  }
+  return v;
+};
 const key = async (k, code, type = 'both') => {
   const base = { key: k, code, windowsVirtualKeyCode: code === 'Space' ? 32 : code === 'Escape' ? 27 : k.toUpperCase().charCodeAt(0) };
   if (type !== 'up') await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: k.length === 1 ? k : undefined });
@@ -44,10 +55,9 @@ const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  
 
 await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
 await send('Page.navigate', { url: URL_ });
-await sleep(1200);
-check('boot wakes automatically', ['waking', 'idle'].includes(await state()), await state());
-await sleep(3000);
-check('settles to idle after stretch', (await state()) === 'idle', await state());
+await until('typeof swarm !== "undefined"', 15000);
+check('boot wakes automatically', Boolean(await until('["waking", "idle"].includes(swarm.snapshot().state)', 3000)), await state());
+check('settles to idle after stretch', Boolean(await until('swarm.snapshot().state === "idle"', 5000)), await state());
 
 // Cursor curiosity: sweep across the stage
 for (let i = 0; i < 15; i++) { await mouse('mouseMoved', 300 + i * 20, 300 + i * 5); await sleep(40); }
@@ -142,6 +152,38 @@ await clickBtn('■ Stop');
 // Timeline & test double populated
 check('timeline populated', (await ev('document.querySelector("ol[aria-label=\'Runtime timeline\']").children.length')) > 5);
 check('text double populated', (await ev('document.querySelector("ol[aria-label^=\'Test double\']").children.length')) > 5);
+
+// ── Audio (Chrome fake microphone) ───────────────────────────────────────
+// Capture every stream the page opens, to verify tracks really end.
+await ev(`(() => { const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  window.__streams = []; navigator.mediaDevices.getUserMedia = async (c) => { const s = await orig(c); window.__streams.push(s); return s; }; return true; })()`);
+const micButton = () => ev(`(() => { const b = document.querySelector('button.mic'); if (!b || b.hidden) return 'missing'; b.click(); return 'ok'; })()`);
+check('mic button present', (await micButton()) === 'ok');
+await until('swarm.audioStatus.source === "microphone" || swarm.audioStatus.error', 8000);
+check('mic opens → microphone source + music mode', (await ev('swarm.audioStatus.source')) === 'microphone' && (await ev('swarm.snapshot().musicMode')) === true, await ev('swarm.audioStatus.error ?? swarm.audioStatus.label'));
+check('live mic indicator shown', /MIC LIVE/.test(await ev('document.querySelector(".mic-chip").textContent')), await ev('document.querySelector(".mic-chip").textContent'));
+check('track is live while capturing', (await ev('window.__streams.at(-1).getAudioTracks().every(t => t.readyState === "live")')) === true);
+await key('Escape', 'Escape'); await sleep(50);
+check('Esc → mic tracks ended immediately', (await ev('window.__streams.length > 0 && window.__streams.every(s => s.getTracks().every(t => t.readyState === "ended"))')) === true);
+check('Esc → no audio source, music mode off', (await ev('swarm.audioStatus.source === null && swarm.snapshot().musicMode === false')) === true);
+check('mic refused while privacy-stopped', (await micButton(), await sleep(300), await ev('swarm.audioStatus.source === null')) === true, await ev('swarm.audioStatus.error'));
+await key('p', 'KeyP'); await until('swarm.snapshot().state === "idle"', 5000);
+await micButton(); await until('swarm.audioStatus.source === "microphone" || swarm.audioStatus.error', 8000);
+check('mic reopens after resume', (await ev('swarm.audioStatus.source')) === 'microphone');
+await key('s', 'KeyS'); await sleep(50);
+check('sleep → mic tracks ended', (await ev('window.__streams.length > 1 && window.__streams.every(s => s.getTracks().every(t => t.readyState === "ended"))')) === true);
+await key('w', 'KeyW'); await sleep(2900);
+// Synthetic band from the Lab
+await clickBtn('♪ Synthetic band (mock)'); await sleep(2500);
+check('synthetic band → music state', (await state()) === 'music', await state());
+check('features flowing', (await ev('swarm.audioStatus.features && swarm.audioStatus.features.bass > 0')) === true);
+check('gag suppressed while dancing', ((await key('g', 'KeyG')), await sleep(50), await state()) === 'music');
+await key(' ', 'Space', 'down'); await sleep(100);
+check('Space interrupts music → attentive', (await state()) === 'attentive');
+await key(' ', 'Space', 'up'); await sleep(100);
+check('release → back to music', (await state()) === 'music', await state());
+await clickBtn('■ Stop synthetic band'); await sleep(100);
+check('stop synthetic → idle', (await state()) === 'idle', await state());
 
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {

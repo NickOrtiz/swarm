@@ -31,7 +31,14 @@ export type InputEvent =
   | { type: 'habit.trigger'; habitId: string }
   | { type: 'privacy.stop' }
   | { type: 'privacy.resume' }
-  | { type: 'settings.humor'; frequency: HumorFrequency };
+  | { type: 'settings.humor'; frequency: HumorFrequency }
+  /** The owner switched an audio input on for music, or off. */
+  | { type: 'audio.mode'; mode: 'off' | 'music' }
+  /**
+   * Perception's coarse, hysteresis-filtered "sustained sound" signal. Continuous
+   * features (bands, onsets) go straight to the embodiment, never through here.
+   */
+  | { type: 'audio.presence'; active: boolean };
 
 export type InputEventType = InputEvent['type'];
 export type HumorFrequency = 'off' | 'low' | 'normal';

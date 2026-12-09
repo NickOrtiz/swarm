@@ -17,7 +17,9 @@ import {
   type KeyValueStore,
   type MoteTuning,
 } from '../characters/mote';
-import type { LabWorld, TuningValues } from '../laboratory/types';
+import type { LabAudioStatus, LabWorld, TuningValues } from '../laboratory/types';
+import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../perception/audio';
+import { SyntheticMusicSource } from '../perception/synthetic-audio';
 import { SCENARIOS } from '../../fixtures/scenarios';
 
 /**
@@ -52,16 +54,32 @@ export class World implements LabWorld {
   private readonly changeL = new Set<() => void>();
   private detach: Array<() => void> = [];
 
-  constructor(options: { seed: number; tuning: MoteTuning; storage: KeyValueStore }) {
+  private audio: { source: AudioSource; extractor: AudioFeatureExtractor } | null = null;
+  /** Visual-only mock features while replaying a scenario that turns music mode on. */
+  private scenarioAudio: { source: AudioSource; extractor: AudioFeatureExtractor } | null = null;
+  private features: AudioFeatures | null = null;
+  private audioError: string | null = null;
+  private readonly openMicrophone: ((deviceId?: string) => Promise<AudioSource>) | null;
+
+  constructor(options: {
+    seed: number;
+    tuning: MoteTuning;
+    storage: KeyValueStore;
+    /** Host adapter for an opt-in microphone; absent where unsupported. */
+    openMicrophone?: (deviceId?: string) => Promise<AudioSource>;
+  }) {
     this.seed = options.seed;
     this.tuning = options.tuning;
     this.presets = new PresetStore(options.storage);
+    this.openMicrophone = options.openMicrophone ?? null;
     this.build(options.seed);
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
 
   private build(seed: number): void {
+    this.stopAudio('world reset');
+    this.scenarioAudio = null;
     this.detach.forEach((d) => d());
     this.body?.dispose();
     this.text?.dispose();
@@ -74,7 +92,13 @@ export class World implements LabWorld {
     this.detach = [
       this.runtime.attach(this.body),
       this.runtime.attach(this.text),
-      this.runtime.onTrace((e) => this.traceL.forEach((f) => f(e))),
+      this.runtime.onTrace((e) => {
+        // Privacy stop and sleep end capture immediately, inside the same dispatch.
+        if (e.type === 'transition' && (e.to === 'stopped' || e.to === 'dormant')) {
+          this.stopAudio(e.to === 'stopped' ? 'privacy stop' : 'sleep');
+        }
+        this.traceL.forEach((f) => f(e));
+      }),
     ];
     this.runtime.start();
     this.changed();
@@ -97,6 +121,7 @@ export class World implements LabWorld {
     if (this.paused && !this.stepOnce) return;
     const dt = this.stepOnce ? 16 : realDtMs * this.speed;
     this.stepOnce = false;
+    this.processAudio(realDtMs);
     if (this.player) {
       this.player.advance(dt);
       if (this.player.done) {
@@ -122,6 +147,102 @@ export class World implements LabWorld {
     }
     this.runtime.dispatch(event);
     this.changed();
+  }
+
+  // ── audio (opt-in, local analysis only) ─────────────────────────────────
+
+  get audioStatus(): LabAudioStatus {
+    const s = this.audio?.source;
+    return {
+      source: s ? s.kind : this.scenarioAudio ? 'synthetic' : null,
+      label: s?.label ?? (this.scenarioAudio ? 'Synthetic band (mock, scenario)' : ''),
+      mock: s ? s.mock : Boolean(this.scenarioAudio),
+      features: this.features,
+      error: this.audioError,
+      microphoneAvailable: this.openMicrophone !== null,
+    };
+  }
+
+  /** Owner-initiated only: opens the microphone and turns on music mode. */
+  async startMicrophone(deviceId?: string): Promise<void> {
+    this.audioError = null;
+    if (!this.openMicrophone) {
+      this.audioError = 'Microphone input is not available here.';
+      return this.changed();
+    }
+    if (this.runtime.snapshot().state === 'stopped') {
+      this.audioError = 'Resume from privacy stop first.';
+      return this.changed();
+    }
+    if (this.player) {
+      this.audioError = 'Stop the scenario first.';
+      return this.changed();
+    }
+    try {
+      const source = await this.openMicrophone(deviceId);
+      // The owner may have pressed privacy stop while the permission prompt was open.
+      if (this.runtime.snapshot().state === 'stopped' || this.player) {
+        source.stop();
+        return this.changed();
+      }
+      this.useAudio(source);
+    } catch (e) {
+      const err = e as Error;
+      this.audioError = err.name === 'NotAllowedError' ? 'Microphone permission was declined.' : err.message;
+      this.changed();
+    }
+  }
+
+  /** Mock audio for tuning and demos without a microphone. */
+  startSynthetic(): void {
+    this.audioError = null;
+    if (this.player || this.runtime.snapshot().state === 'stopped') return;
+    this.useAudio(new SyntheticMusicSource());
+  }
+
+  private useAudio(source: AudioSource): void {
+    this.stopAudio('switching source');
+    this.audio = { source, extractor: new AudioFeatureExtractor() };
+    if (this.runtime.snapshot().state === 'dormant') this.dispatch({ type: 'command.wake' });
+    this.dispatch({ type: 'audio.mode', mode: 'music' });
+  }
+
+  stopAudio(_reason = 'stopped'): void {
+    const had = this.audio;
+    if (!had) return;
+    this.audio = null;
+    had.source.stop();
+    this.features = null;
+    this.body?.setAudioFeatures(null);
+    const state = this.runtime?.snapshot().state;
+    // On privacy stop / sleep the runtime already cleared music mode.
+    if (state && state !== 'stopped' && state !== 'dormant' && this.runtime.snapshot().musicMode) {
+      this.runtime.dispatch({ type: 'audio.mode', mode: 'off' });
+    }
+    this.changed();
+  }
+
+  private processAudio(dtMs: number): void {
+    if (this.audio?.source.ended) {
+      this.audioError = 'The audio input ended.';
+      this.stopAudio('ended');
+    }
+    // Scenario replay with music mode: drive visuals from labeled mock audio, no presence events.
+    if (!this.audio && this.player && this.runtime.snapshot().musicMode) {
+      this.scenarioAudio ??= { source: new SyntheticMusicSource({ leadInS: 0 }), extractor: new AudioFeatureExtractor() };
+    } else if (this.scenarioAudio && (!this.player || !this.runtime.snapshot().musicMode)) {
+      this.scenarioAudio = null;
+      this.features = null;
+      this.body.setAudioFeatures(null);
+    }
+    const active = this.audio ?? this.scenarioAudio;
+    if (!active) return;
+    const frame = active.source.read(dtMs);
+    if (!frame) return;
+    const { features, presence } = active.extractor.push(frame, dtMs);
+    this.features = features;
+    this.body.setAudioFeatures(features);
+    if (presence !== undefined && active === this.audio) this.dispatch({ type: 'audio.presence', active: presence });
   }
 
   setHumor(frequency: HumorFrequency): void {
@@ -208,6 +329,12 @@ export class World implements LabWorld {
 
   snapshot() {
     return this.runtime.snapshot();
+  }
+
+  dispose(): void {
+    this.stopAudio('dispose');
+    this.detach.forEach((d) => d());
+    this.body.dispose();
   }
 
   fps(): number {

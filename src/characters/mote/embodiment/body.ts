@@ -1,5 +1,6 @@
 import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Rng } from '../../../core';
 import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
+import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
 import { textDots, type Point } from './font';
 
@@ -62,7 +63,7 @@ interface Performance {
   variation: number;
 }
 
-export class MoteBody implements Embodiment {
+export class MoteBody implements Embodiment, AudioReactive {
   particles: Particle[] = [];
   /** Center of mass (spring-driven, carries inertia). */
   readonly center = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -83,6 +84,8 @@ export class MoteBody implements Embodiment {
   private signCache: { text: string; assign: Map<number, Point>; pitch: number } | null = null;
   private smileAssign: Map<number, Point> = new Map();
   private puffIds: number[] = [];
+  private audio: AudioFeatures | null = null;
+  private beats = 0;
   private disposed = false;
 
   constructor(seed: number, tuning: MoteTuning = DEFAULT_TUNING) {
@@ -105,6 +108,11 @@ export class MoteBody implements Embodiment {
     if (this.perf.intent.requestId === requestId) {
       this.perf = this.newPerformance({ requestId: `${requestId}:cancelled`, kind: 'idle', intensity: 0.3 });
     }
+  }
+
+  setAudioFeatures(features: AudioFeatures | null): void {
+    if (features?.beat) this.beats++;
+    this.audio = features;
   }
 
   setFocus(focus: FocusPoint | null): void {
@@ -293,6 +301,8 @@ export class MoteBody implements Embodiment {
       variation: this.perf.variation,
       seed: this.seed,
       activity: this.tuning.reducedMotion ? this.tuning.activity * 0.4 : this.tuning.activity,
+      audio: this.audio,
+      beats: this.beats,
     });
     return blendPose(this.perf.from, pose, smooth(elapsed / CROSSFADE_S));
   }

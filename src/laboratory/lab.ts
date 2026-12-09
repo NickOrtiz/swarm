@@ -263,6 +263,33 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     recMsg,
   );
 
+  // ── audio ────────────────────────────────────────────────────────────────
+  const meters = (['level', 'bass', 'mid', 'high', 'onset'] as const).map((k) => {
+    const bar = h('meter', { min: 0, max: 1, value: 0, 'aria-label': k });
+    return { k, bar, row: h('div', { class: 'meter-row' }, h('span', {}, k), bar) };
+  });
+  const audioInfo = h('p', { class: 'sub mono' });
+  const synthBtn = btn('♪ Synthetic band (mock)', () => (world.audioStatus.source ? world.stopAudio() : world.startSynthetic()));
+  const audio = section(
+    'Audio',
+    h('p', { class: 'sub' }, 'Manual music mode. Analysis is local; nothing is recorded. The mic is opened from the Habitat bar.'),
+    h('div', { class: 'grid-buttons' }, synthBtn, btn('Stop audio', () => world.stopAudio())),
+    audioInfo,
+    ...meters.map((m) => m.row),
+  );
+  const refreshAudio = () => {
+    const a = world.audioStatus;
+    const f = a.features;
+    for (const m of meters) m.bar.value = f ? f[m.k] : 0;
+    const s = world.snapshot();
+    audioInfo.textContent = a.source
+      ? `${a.label}${a.mock ? ' [mock]' : ''} · presence ${f?.active ? 'ON' : 'off'} · music mode ${s.musicMode ? 'on' : 'off'}`
+      : 'No audio source.';
+    synthBtn.textContent = a.source === 'synthetic' ? '■ Stop synthetic band' : '♪ Synthetic band (mock)';
+  };
+  const audioTimer = window.setInterval(refreshAudio, 100);
+  cleanups.push(() => clearInterval(audioTimer));
+
   // ── timeline & text double ───────────────────────────────────────────────
   const timeline = h('ol', { class: 'log mono', 'aria-label': 'Runtime timeline' });
   const textLog = h('ol', { class: 'log', 'aria-label': 'Test double (text embodiment) output' });
@@ -285,10 +312,11 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
       h('h2', {}, 'Laboratory'),
       h('span', { class: 'badge mock', title: 'All events are local and scripted; nothing is real retrieval.' }, 'MOCK · OFFLINE'),
     ),
-    h('p', { class: 'sub' }, `${name} · no AI, no network, no microphone in this milestone.`),
+    h('p', { class: 'sub' }, `${name} · no AI, no network; the microphone opens only when you turn on music mode.`),
     status,
     triggers,
     tuning,
+    audio,
     presets,
     scenarios,
     logs,

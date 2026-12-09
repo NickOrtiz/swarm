@@ -1,0 +1,18 @@
+{
+  "id": "music-session",
+  "title": "Music session (signature audio scenario)",
+  "description": "Idle → music mode → sustained music → dancing → intentional attention interrupts → back to the music → silence fades to idle. Presence events are scripted; the dancing is driven by the synthetic band (mock).",
+  "mock": true,
+  "seed": 4,
+  "durationMs": 30000,
+  "events": [
+    { "at": 0, "event": { "type": "command.wake" } },
+    { "at": 3500, "event": { "type": "audio.mode", "mode": "music" } },
+    { "at": 4200, "event": { "type": "audio.presence", "active": true } },
+    { "at": 9000, "event": { "type": "reference.recognized", "referenceId": "really", "mock": true } },
+    { "at": 13000, "event": { "type": "attention.request" } },
+    { "at": 15500, "event": { "type": "attention.release" } },
+    { "at": 22000, "event": { "type": "audio.presence", "active": false } },
+    { "at": 27000, "event": { "type": "audio.mode", "mode": "off" } }
+  ]
+}
