@@ -103,6 +103,16 @@ describe('Mote particle body', () => {
     expect(body.particles.length).toBe(DEFAULT_TUNING.density);
   });
 
+  it('shrinks a sign to fit a narrow surface', () => {
+    const body = new MoteBody(3);
+    body.setViewport(360, 640); // phone-width portrait: view is 360 / (360*0.11) ≈ 9.1 units wide
+    body.perform({ requestId: 's', kind: 'play', intensity: 1, durationMs: 3000, caption: 'TRY THIS AGAIN', referenceId: 'really' });
+    for (let i = 0; i < 100; i++) body.step(16); // ~1.6 s: sign fully formed
+    const xs = body.particles.map((p) => p.x);
+    const halfWidthUnits = 360 / (360 * 0.11) / 2;
+    expect(Math.max(...xs.map(Math.abs))).toBeLessThan(halfWidthUnits);
+  });
+
   it('reduced motion lowers peak speed during a celebration', () => {
     const peak = (reducedMotion: boolean) => {
       const body = new MoteBody(4, { ...DEFAULT_TUNING, reducedMotion });

@@ -9,6 +9,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5173
 pnpm check        # typecheck + tests
 pnpm build        # production bundle in dist/
+pnpm smoke        # with pnpm dev running: drives the app in headless Chrome (30 checks)
 ```
 
 URL parameters:
@@ -92,15 +93,26 @@ Everything is local and scripted. The gags (`REALLY?`, `OOPS`) come from fixture
   - preset round-trip, sanitization and corruption handling
   - rejection of malformed or non-mock fixtures
 - `pnpm build` succeeds (~50 kB JS).
+- `pnpm smoke` (headless Chrome over the DevTools protocol, 30 checks, all pass, no console errors):
+  - boot wake, cursor curiosity and pointer-leave
+  - keyboard shortcuts, including Space hold/release and Esc from inside a text field
+  - click-to-poke
+  - privacy indicator and input lockout
+  - Lab buttons, warning suppressing gags
+  - slider, reduced-motion toggle and persistence
+  - preset save/load and the approved-preset guard
+  - record → replay, live-input lockout during replay, Esc stopping a replay
+  - fixture playback, and the timeline and text-double logs
+- Frame cost (headless, CPU canvas): ~0.05 ms physics + ~0.25 ms render per frame at 220 particles; ~0.07 + ~0.46 ms at 400.
 - Headless Chrome screenshots confirm rendering of the Habitat, the Laboratory, the stretch, the curious lean with scouts, the delight jump and the readable REALLY? sign.
 
 ## Not verified / known limitations
 
 - **Charm and timing need human review.** Tests prove transitions, not appeal. Particle feel was checked only in still frames.
-- Live interaction (pointer, keyboard, Lab controls, recording and replay, preset import) was built and typechecked but not exercised in an interactive browser session in this pass.
-- Frame rate on the target laptop hasn't been profiled. Rendering is one `arc` per particle with no batching.
+- Interaction has been exercised by automation (`pnpm smoke`), not yet by a person. Preset *import from file* is unit-tested but not driven in the browser.
+- Frame cost was measured headless, not profiled on the target laptop with GPU compositing. It's well under budget, so batching is not needed yet.
 - Replay is deterministic for the runtime trace. Particle positions are deterministic for the same frame sequence, but live replays at different frame rates differ slightly in physics.
-- The sign is sized for desktop widths. A long caption on a narrow window can overflow the stage.
+- Signs shrink to fit 90% of the stage width. Captions beyond ~20 characters become hard to read, which is a reason to keep signs to the short vocabulary.
 - The `oops` gag is a scripted fixture, not the real error ritual (that needs a real task/error source, M4+).
 - Listening, music, discovery and the other later rituals aren't implemented. Unsupported intent kinds fall back to an idle pose plus readable text.
 - The names (Swarm, Mote, Habitat, Laboratory) remain provisional.

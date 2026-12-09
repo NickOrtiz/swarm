@@ -77,7 +77,7 @@ export class MoteBody implements Embodiment {
   private focusWorld: { x: number; y: number } | null = null;
   private view = { w: 16, h: 10 };
   private accumulator = 0;
-  private signCache: { text: string; assign: Map<number, Point> } | null = null;
+  private signCache: { text: string; assign: Map<number, Point>; pitch: number } | null = null;
   private smileAssign: Map<number, Point> = new Map();
   private disposed = false;
 
@@ -117,6 +117,7 @@ export class MoteBody implements Embodiment {
   setViewport(widthPx: number, heightPx: number): void {
     const u = unitPx(widthPx, heightPx);
     this.view = { w: widthPx / u, h: heightPx / u };
+    this.signCache = null;
   }
 
   setTuning(next: MoteTuning): void {
@@ -210,13 +211,13 @@ export class MoteBody implements Embodiment {
       let ty2 = c.y + lx * sin + ly * cos;
 
       if (sign) {
-        const dot = sign.get(p.id);
+        const dot = sign.assign.get(p.id);
         // Staggered cascade so the sign forms from left to right, not all at once.
         const stagger = clamp01((pose.sign - (dot ? ((dot.x / 30) + 0.5) * 0.25 : 0)) / 0.75);
         const amount = smooth(stagger);
         if (dot) {
-          tx2 = lerp(tx2, dot.x * SIGN_PITCH, amount);
-          ty2 = lerp(ty2, SIGN_Y + dot.y * SIGN_PITCH, amount);
+          tx2 = lerp(tx2, dot.x * sign.pitch, amount);
+          ty2 = lerp(ty2, SIGN_Y + dot.y * sign.pitch, amount);
         } else {
           // Particles not in the sign gather into a small body beneath it.
           tx2 = lerp(tx2, c.x + p.hx * 0.42, amount);
@@ -326,8 +327,8 @@ export class MoteBody implements Embodiment {
   }
 
   /** Map particle ids → sign dot positions, reusing the mapping while the text is unchanged. */
-  private signAssignment(text: string): Map<number, Point> {
-    if (this.signCache?.text === text) return this.signCache.assign;
+  private signAssignment(text: string): { assign: Map<number, Point>; pitch: number } {
+    if (this.signCache?.text === text) return this.signCache;
     let dots = textDots(text);
     const budget = Math.floor(this.particles.length * 0.8);
     if (dots.length > budget) dots = dots.filter((_, i) => i % Math.ceil(dots.length / budget) === 0);
@@ -341,8 +342,11 @@ export class MoteBody implements Embodiment {
       const p = byX[Math.min(idx, byX.length - 1)]!;
       if (!assign.has(p.id)) assign.set(p.id, dot);
     });
-    this.signCache = { text, assign };
-    return assign;
+    // Shrink the dot pitch so the sign fits within 90% of the surface width.
+    const span = dots.length ? Math.max(...dots.map((d) => d.x)) - Math.min(...dots.map((d) => d.x)) + 1 : 1;
+    const pitch = Math.min(SIGN_PITCH, (this.view.w * 0.9) / span);
+    this.signCache = { text, assign, pitch };
+    return this.signCache;
   }
 
   private pickScouts(focus?: FocusPoint): number[] {
