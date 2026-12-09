@@ -2,19 +2,97 @@ import { unitPx, type MoteBody } from './body';
 
 /**
  * Canvas 2D renderer for Mote. Reads body state; never mutates it.
- * Restrained palette: near-white particles, a few cyan accents, no bloom.
+ *
+ * Look (director direction, 2026-12-08): a dark vignette stage; dots in a
+ * white → blue-white range with a few neon pink/green ones; a soft glow; and
+ * faint graph-style links between neighbouring dots. Glow, links and colour
+ * variety are tunable in the Laboratory. Cyan stays reserved for meaning
+ * (the retrieval result dot), and meaning never depends on colour alone.
  */
+type RGB = [number, number, number];
+
 export interface MotePalette {
+  /** Vignette edge colour (also the page background). */
   background: string;
-  particle: [number, number, number];
-  accent: [number, number, number];
+  /** Vignette centre colour. */
+  backgroundCenter: string;
+  particle: RGB;
+  /** Blue-white end of the main range. */
+  cool: RGB;
+  neonPink: RGB;
+  neonGreen: RGB;
+  /** Semantic accent (retrieval result). */
+  accent: RGB;
 }
 
 export const DEFAULT_PALETTE: MotePalette = {
-  background: '#11161d',
-  particle: [232, 238, 244],
+  background: '#05070b',
+  backgroundCenter: '#131a26',
+  particle: [244, 247, 252],
+  cool: [150, 196, 255],
+  neonPink: [255, 84, 196],
+  neonGreen: [96, 255, 168],
   accent: [94, 214, 230],
 };
+
+const COOL_STEPS = 6;
+
+/** Stable per-dot colour index: 0..COOL_STEPS-1 along white→blue-white, then pink, then green. */
+function toneIndex(id: number, variety: number): number {
+  const a = hash(id, 0x9e3779b1);
+  const neon = 0.1 * variety; // ≤ 10% of dots at full variety
+  if (a < neon / 2) return COOL_STEPS;
+  if (a < neon) return COOL_STEPS + 1;
+  const t = Math.min(1, hash(id, 0x85ebca6b) ** 1.4 * variety * 1.8);
+  return Math.round(t * (COOL_STEPS - 1));
+}
+
+function hash(n: number, salt: number): number {
+  let h = Math.imul(n ^ salt, 0x27d4eb2d);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x165667b1);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function toneColors(pal: MotePalette): RGB[] {
+  const out: RGB[] = [];
+  for (let i = 0; i < COOL_STEPS; i++) {
+    const t = i / (COOL_STEPS - 1);
+    out.push(pal.particle.map((c, k) => Math.round(c + (pal.cool[k]! - c) * t)) as RGB);
+  }
+  out.push(pal.neonPink, pal.neonGreen);
+  return out;
+}
+
+/** Glow sprites: one soft radial image per colour, drawn scaled (cheap compared with gradients per dot). */
+const spriteCache = new Map<string, CanvasImageSource>();
+function glowSprite(rgb: RGB): CanvasImageSource | null {
+  const key = rgb.join(',');
+  const hit = spriteCache.get(key);
+  if (hit) return hit;
+  const size = 64;
+  const canvas: HTMLCanvasElement | OffscreenCanvas | null =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(size, size)
+      : typeof document !== 'undefined'
+        ? Object.assign(document.createElement('canvas'), { width: size, height: size })
+        : null;
+  const g = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+  if (!canvas || !g) return null;
+  const grd = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grd.addColorStop(0, `rgba(${key}, 1)`);
+  grd.addColorStop(0.18, `rgba(${key}, 0.5)`);
+  grd.addColorStop(0.5, `rgba(${key}, 0.12)`);
+  grd.addColorStop(1, `rgba(${key}, 0)`);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, size, size);
+  spriteCache.set(key, canvas);
+  return canvas;
+}
+
+const LINK_BUCKETS = 5;
+const MAX_LINKS = 3;
 
 export function renderMote(
   ctx: CanvasRenderingContext2D,
@@ -26,7 +104,18 @@ export function renderMote(
 ): void {
   if (options.transparent) ctx.clearRect(0, 0, widthPx, heightPx);
   else {
-    ctx.fillStyle = palette.background;
+    // Vignette: lighter centre, near-black edges.
+    const vg = ctx.createRadialGradient(
+      widthPx / 2,
+      heightPx * 0.45,
+      Math.min(widthPx, heightPx) * 0.05,
+      widthPx / 2,
+      heightPx * 0.45,
+      Math.hypot(widthPx, heightPx) * 0.62,
+    );
+    vg.addColorStop(0, palette.backgroundCenter);
+    vg.addColorStop(1, palette.background);
+    ctx.fillStyle = vg;
     ctx.fillRect(0, 0, widthPx, heightPx);
   }
 
@@ -38,10 +127,22 @@ export function renderMote(
   const sy = (y: number) => heightPx / 2 + (y - cam.y) * zoom * u;
   const base = Math.max(0.9, u * 0.021) * Math.sqrt(zoom);
   const b = body.brightness;
+  const look = body.look;
+  const tones = toneColors(palette);
+  const c = body.center;
+
+  // Aura: a faint cool light behind the body that follows it.
+  if (look.glow > 0.01) {
+    const ar0 = u * zoom * 1.6;
+    const aura = ctx.createRadialGradient(sx(c.x), sy(c.y), 0, sx(c.x), sy(c.y), ar0);
+    aura.addColorStop(0, `rgba(${palette.cool.join(', ')}, ${(0.07 * look.glow * b).toFixed(3)})`);
+    aura.addColorStop(1, `rgba(${palette.cool.join(', ')}, 0)`);
+    ctx.fillStyle = aura;
+    ctx.fillRect(sx(c.x) - ar0, sy(c.y) - ar0, ar0 * 2, ar0 * 2);
+  }
 
   // Ground shadow: a faint soft ellipse under the body that shrinks and fades
   // as Mote leaves the ground, so hops and jumps read as height.
-  const c = body.center;
   const lift = Math.max(0, -c.y);
   const shadowAlpha = (0.09 * b) / (1 + 1.5 * lift) / zoom ** 2;
   const rx = u * zoom * (0.95 - Math.min(0.35, lift * 0.25));
@@ -50,8 +151,8 @@ export function renderMote(
     ctx.translate(sx(c.x), sy(1.3));
     ctx.scale(1, 0.16);
     const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    grd.addColorStop(0, `rgba(${palette.particle.join(', ')}, ${shadowAlpha.toFixed(3)})`);
-    grd.addColorStop(1, `rgba(${palette.particle.join(', ')}, 0)`);
+    grd.addColorStop(0, `rgba(${palette.cool.join(', ')}, ${shadowAlpha.toFixed(3)})`);
+    grd.addColorStop(1, `rgba(${palette.cool.join(', ')}, 0)`);
     ctx.fillStyle = grd;
     ctx.beginPath();
     ctx.arc(0, 0, rx, 0, Math.PI * 2);
@@ -59,19 +160,95 @@ export function renderMote(
     ctx.restore();
   }
 
-  const [pr, pg, pb] = palette.particle;
+  const parts = body.particles;
+  const n = parts.length;
+
+  // Links: faint lines between near neighbours (graph-style), at most a few per dot.
+  // They quiet down while the dots form a sign so lettering stays readable.
+  const linkStrength = look.links * (1 - 0.75 * body.figureAmount) * b;
+  if (linkStrength > 0.01 && n > 1) {
+    const D = 1.7 * Math.sqrt(Math.PI / n);
+    const grid = new Map<number, number[]>();
+    const cell = (x: number, y: number) => (Math.floor(x / D) + 1024) * 4096 + (Math.floor(y / D) + 1024);
+    for (let i = 0; i < n; i++) {
+      const p = parts[i]!;
+      if (p.vis < 0.3) continue;
+      const k = cell(p.x, p.y);
+      const list = grid.get(k);
+      if (list) list.push(i);
+      else grid.set(k, [i]);
+    }
+    const degree = new Uint8Array(n);
+    const buckets: number[][] = Array.from({ length: LINK_BUCKETS }, () => []);
+    for (let i = 0; i < n; i++) {
+      const p = parts[i]!;
+      if (p.vis < 0.3 || degree[i]! >= MAX_LINKS) continue;
+      const cx = Math.floor(p.x / D);
+      const cy = Math.floor(p.y / D);
+      for (let gx = cx - 1; gx <= cx + 1 && degree[i]! < MAX_LINKS; gx++) {
+        for (let gy = cy - 1; gy <= cy + 1 && degree[i]! < MAX_LINKS; gy++) {
+          const list = grid.get((gx + 1024) * 4096 + (gy + 1024));
+          if (!list) continue;
+          for (const j of list) {
+            if (j <= i || degree[j]! >= MAX_LINKS) continue;
+            const q = parts[j]!;
+            const d = Math.hypot(p.x - q.x, p.y - q.y);
+            if (d >= D) continue;
+            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis, q.vis);
+            const bucket = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
+            buckets[bucket]!.push(sx(p.x), sy(p.y), sx(q.x), sy(q.y));
+            degree[i]!++;
+            degree[j]!++;
+            if (degree[i]! >= MAX_LINKS) break;
+          }
+        }
+      }
+    }
+    ctx.lineWidth = Math.max(1, base * 0.6);
+    for (let k = 0; k < LINK_BUCKETS; k++) {
+      const segs = buckets[k]!;
+      if (!segs.length) continue;
+      const alpha = (0.3 + (0.7 * (k + 0.5)) / LINK_BUCKETS) * 0.75 * linkStrength;
+      ctx.strokeStyle = `rgba(${palette.cool.join(', ')}, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      for (let s = 0; s < segs.length; s += 4) {
+        ctx.moveTo(segs[s]!, segs[s + 1]!);
+        ctx.lineTo(segs[s + 2]!, segs[s + 3]!);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // Dots: additive glow sprite, then a crisp core.
   const [ar, ag, ab] = palette.accent;
   const hl = body.highlightAmount;
-  for (const p of body.particles) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of parts) {
     if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
     const alpha = Math.min(1, b * p.glow * p.vis * p.lum);
     if (alpha < 0.01) continue;
-    const [r, g, bl] = p.accent ? [ar, ag, ab] : [pr, pg, pb];
-    ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${alpha.toFixed(3)})`;
+    const ti = toneIndex(p.id, look.colors);
+    const rgb = tones[ti]!;
+    const neon = ti >= COOL_STEPS;
+    const x = sx(p.x);
+    const y = sy(p.y);
+    const r = base * p.size;
+    if (look.glow > 0.01) {
+      const sprite = glowSprite(rgb);
+      if (sprite) {
+        const gr = r * (3.5 + 4 * look.glow) * (neon ? 1.3 : 1);
+        ctx.globalAlpha = Math.min(1, alpha * (neon ? 0.6 : 0.36) * look.glow);
+        ctx.drawImage(sprite, x - gr, y - gr, gr * 2, gr * 2);
+        ctx.globalAlpha = 1;
+      }
+    }
+    ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha.toFixed(3)})`;
     ctx.beginPath();
-    ctx.arc(sx(p.x), sy(p.y), base * p.size, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 
   // Other available results: quieter accent dots with a slow, offset glimmer.
   if (hl > 0.02) {
@@ -124,7 +301,7 @@ export function renderMote(
         ctx.fill();
       }
     }
-    const [r, g, bl] = hl > 0.02 || hp.accent ? [ar, ag, ab] : [pr, pg, pb];
+    const [r, g, bl] = hl > 0.02 ? [ar, ag, ab] : tones[toneIndex(hp.id, look.colors)]!;
     ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${Math.min(1, b * hp.glow * hp.vis * Math.max(hp.lum, hl)).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(x, y, rad, 0, Math.PI * 2);

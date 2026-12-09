@@ -20,6 +20,12 @@ export type MoteTuning = {
   activity: number;
   /** 0.25..3 — multiplies performance durations (applied by the runtime). */
   timing: number;
+  /** 0..1 — look: soft glow around each dot. */
+  glow: number;
+  /** 0..1 — look: faint lines linking neighbouring dots (graph-style). */
+  links: number;
+  /** 0..1 — look: colour variety (white → blue-white, a few neon pink/green). */
+  colors: number;
   /** Reduced motion: smaller amplitudes, no jitter, critically damped. */
   reducedMotion: boolean;
 };
@@ -43,6 +49,9 @@ export const MOTE_TUNING_CONTROLS: TuningControl[] = [
   { key: 'spread', label: 'Spread', min: 0, max: 1, step: 0.01, hint: 'how far apart the dots sit' },
   { key: 'activity', label: 'Idle activity', min: 0, max: 1, step: 0.01, hint: 'bounce and fidgets while idle' },
   { key: 'timing', label: 'Timing', min: 0.5, max: 2, step: 0.05, hint: 'performance duration multiplier' },
+  { key: 'glow', label: 'Glow', min: 0, max: 1, step: 0.01, hint: 'soft light around each dot' },
+  { key: 'links', label: 'Links', min: 0, max: 1, step: 0.01, hint: 'lines between neighbouring dots' },
+  { key: 'colors', label: 'Colour variety', min: 0, max: 1, step: 0.01, hint: 'blue-white range and a few neon dots' },
 ];
 
 export const DEFAULT_TUNING: MoteTuning = {
@@ -54,6 +63,9 @@ export const DEFAULT_TUNING: MoteTuning = {
   spread: 0.6,
   activity: 0.7,
   timing: 1,
+  glow: 0.5,
+  links: 0.5,
+  colors: 0.5,
   reducedMotion: false,
 };
 

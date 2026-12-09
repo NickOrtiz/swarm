@@ -98,6 +98,14 @@ export class MoteBody implements Embodiment, AudioReactive {
   get reducedMotion(): boolean {
     return this.tuning.reducedMotion;
   }
+
+  /** Render-only look settings (no effect on physics). */
+  get look(): { glow: number; links: number; colors: number } {
+    return { glow: this.tuning.glow, links: this.tuning.links, colors: this.tuning.colors };
+  }
+
+  /** 0..1 — how much the dots are currently forming a sign or symbol (renderers quiet links). */
+  figureAmount = 0;
   private rng: Rng;
   private readonly seed: number;
   private perf: Performance;
@@ -242,6 +250,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     const jitter = reduced ? 0 : pose.jitter * (0.5 + tune.energy);
     const swirl = pose.swirl * (reduced ? 0.2 : 1);
     const sign = pose.sign > 0 ? this.signAssignment(pose.signText) : null;
+    this.figureAmount += ((sign ? pose.sign : 0) - this.figureAmount) * Math.min(1, dt * 8);
     const smileAmt = pose.smile * (reduced ? 0.6 : 1);
     const scouts = this.perf.scouts;
     const n = this.particles.length;

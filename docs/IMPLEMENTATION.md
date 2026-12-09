@@ -246,3 +246,25 @@ Direction approved by the owner on 2026-12-08. It is implemented only as a **lab
 5. **Nothing found.** The ring collapses into a small shrug, with no highlight and no zoom. It never fakes a find, in line with the "real IDs only" rule.
 
 Still open: whether the zoomed dot should "open" into a readable note card, rather than the panel simply showing the note.
+
+
+## Look pass (director request, 2026-12-08)
+
+- **Stage:** a dark vignette (`#131a26` centre fading to `#05070b` edges) with a faint cool aura that follows the body.
+- **Dot colours:** each dot has a stable colour along a white → blue-white range. A few neon pink or green dots are mixed in (up to 10% at full variety, about 5% by default). Cyan stays reserved for meaning (the retrieval result), and no meaning depends on colour alone.
+- **Glow:** additive, using one pre-rendered soft sprite per colour. Neon dots glow a little more.
+- **Links:** graph-style lines join near neighbours, at most 3 per dot, and get fainter with distance. They fade by 75% while Mote forms a sign or symbol, so lettering stays readable.
+- **Lab sliders:** **Glow** (0.5), **Links** (0.5) and **Colour variety** (0.5). These affect rendering only, never physics (tested). Saved tunings that predate them get the defaults.
+- **Cost:** headless CPU rendering rose to about 1.6 ms a frame at 220 dots and 3.9 ms at 400. That's within budget, but it's the first visual feature worth profiling on the real laptop with GPU compositing. Lowering Glow or Links reduces the cost.
+- **Not verified:** how it looks in motion and on a real display. Only still frames were checked. `CHARACTER.md` asks to avoid excessive bloom and constant sparkle, so the defaults are deliberately moderate.
+
+### Idea: 3D formations and a talking face (proposal; needs director approval)
+
+- **3D:** give every dot a depth coordinate and draw it with a perspective projection, sizing dots by depth (nearer = larger and brighter) with a slow turntable rotation. Figures then come from 3D point clouds (a face, a head, objects) instead of flat masks. The idle body would become a breathing sphere rather than a disc. This is an embodiment change and doesn't touch the shared core.
+- **Face:** `CHARACTER.md` already allows Mote to *briefly* form an expressive face and then dissolve. A 3D face formation fits that as an occasional expression.
+- **Talking lips:** this conflicts with Mote being **nonverbal**, so it's an identity decision. Options:
+  - (a) a separate, speaking character on the same platform, which the brief allows
+  - (b) Mote *mouthing* silently for a gag, with no voice
+  - (c) not doing it
+
+  Real lip sync needs speech output and viseme timing, which belong to a later milestone.
