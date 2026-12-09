@@ -32,6 +32,8 @@ export interface Note {
   sources: NoteSource[];
   conflictsWith: string[];
   supersededBy: string | null;
+  /** GitHub repos ("owner/repo") this note follows for topical checks (M8). */
+  watch: string[];
   /** Synthetic fixture (not the owner's real notes). */
   fixture: boolean;
   /** Markdown body without frontmatter. */
@@ -188,6 +190,7 @@ export function parseNote(path: string, text: string, opts: { lenient?: boolean 
       const t = s ? wikiTarget(s) : null;
       return t && DOC_ID.test(t) ? t : null;
     })(),
+    watch: list(meta.watch).filter((r) => /^[A-Za-z0-9_.-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(r)).slice(0, 10),
     fixture: str(meta.fixture) === 'true',
     body,
     summary: summaryOf(body),

@@ -9,6 +9,7 @@ created: 2026-10-01
 updated: 2026-12-01
 tags: [project, guitar, video, music]
 aliases: [riff videos, guitar shorts]
+watch: [obsproject/obs-studio]
 ---
 
 # Short riff videos

@@ -21,6 +21,11 @@ export interface KnowledgePanelStatus {
   researchAvailable: boolean;
   autoSave: boolean;
   message: string;
+  topical: boolean;
+  topicalAvailable: boolean;
+  proactive: boolean;
+  publicMode: boolean;
+  watched: string[];
 }
 
 export interface HabitatBindings {
@@ -42,6 +47,9 @@ export interface HabitatBindings {
     useFixture(): Promise<void>;
     setResearch(on: boolean): void;
     setAutoSave(on: boolean): void;
+    setTopical(on: boolean): void;
+    setProactive(on: boolean): void;
+    setPublicMode(on: boolean): void;
   };
   weather: {
     state(): WeatherState;
@@ -71,7 +79,9 @@ export interface HabitatBindings {
       links?: ReadonlyArray<{ text: string; href: string; license?: string }>;
       proposal?: { noteId: string; path: string; title: string; status: string; store: string };
       ideas?: ReadonlyArray<{ id: string; title: string; pitch: string; effort: string; firstStep: string; status: string }>;
+      topical?: { itemId: string; status: string; unsolicited: boolean };
     }>;
+    dismissTopic(itemId: string): void;
     ideaAction(id: string, status: 'accepted' | 'deferred' | 'dismissed'): void;
     briefFor(id: string): { fileName: string; markdown: string } | null;
     saveBrief(id: string): void;
@@ -144,6 +154,18 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   promptInput.placeholder = kLabel ? 'Say hi, ask a question about your notes, or try “help”' : promptInput.placeholder;
   const knowledgeChip = h('button', { type: 'button', class: 'chip-btn', 'aria-expanded': 'false', 'aria-controls': 'notes-panel' });
   const researchBox = h('input', { type: 'checkbox' });
+  const topicalBox = h('input', { type: 'checkbox' });
+  const proactiveBox = h('input', { type: 'checkbox' });
+  const publicBox = h('input', { type: 'checkbox' });
+  topicalBox.addEventListener('change', () => b.knowledge.setTopical(topicalBox.checked));
+  proactiveBox.addEventListener('change', () => b.knowledge.setProactive(proactiveBox.checked));
+  publicBox.addEventListener('change', () => {
+    b.knowledge.setPublicMode(publicBox.checked);
+    renderConvo();
+  });
+  const watchedLine = h('p', { class: 'sub' });
+  let publicOn = false;
+  const publicMode = () => publicOn;
   const autoSaveBox = h('input', { type: 'checkbox' });
   const notesMsg = h('p', { class: 'sub', role: 'status' });
   const pickBtn = h('button', { type: 'button', onclick: () => void b.knowledge.pickFolder() }, 'Choose vault folder…');
@@ -158,6 +180,10 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     h('div', { class: 'controls' }, pickBtn, reconnectBtn, fixtureBtn),
     h('label', { class: 'row' }, researchBox, ' Allow research when my notes don’t cover a question (Wikipedia; sends only the question’s keywords)'),
     h('label', { class: 'row' }, autoSaveBox, ' Save research drafts to the Inbox automatically (provisional, sourced)'),
+    h('label', { class: 'row' }, topicalBox, ' Check what’s new when I ask (GitHub releases for repos my notes watch)'),
+    h('label', { class: 'row' }, proactiveBox, ' Occasional suggestions when idle (at most 2 a day; never during music, listening or warnings)'),
+    watchedLine,
+    h('label', { class: 'row' }, publicBox, ' Public mode (recording): hide note titles, note text and vault names; original expressions only'),
     notesMsg,
   );
   knowledgeChip.addEventListener('click', () => {
@@ -166,7 +192,15 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   });
   const renderKnowledge = () => {
     const k = b.knowledge.status();
-    knowledgeChip.textContent = `notes: ${k.label}${k.research ? ' · research on' : ''}`;
+    publicOn = k.publicMode;
+    knowledgeChip.textContent = k.publicMode ? 'notes: hidden (public mode)' : `notes: ${k.label}${k.research ? ' · research on' : ''}`;
+    topicalBox.checked = k.topical;
+    topicalBox.disabled = !k.topicalAvailable;
+    proactiveBox.checked = k.proactive;
+    proactiveBox.disabled = !k.topical;
+    publicBox.checked = k.publicMode;
+    watchedLine.textContent = k.publicMode ? '' : k.watched.length ? `Watching (from your notes): ${k.watched.join(', ')}` : 'No note has a `watch: [owner/repo]` list yet.';
+    net.topical = k.topical;
     knowledgeChip.className = `chip-btn ${k.fixture ? 'mock' : 'live'}`;
     pickBtn.hidden = !k.folderSupported;
     reconnectBtn.hidden = !k.remembered || k.connected === k.remembered;
@@ -241,7 +275,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
           h('span', { class: 'who' }, e.role === 'owner' ? (e.via === 'speech' ? 'You 🗣' : 'You') : b.characterName),
           e.caption ? h('span', { class: 'sign-chip' }, e.caption) : e.symbol ? h('span', { class: 'sign-chip' }, e.symbol) : null,
           h('span', { class: 'text' }, e.text),
-          e.citations?.length
+          e.citations?.length && publicMode()
+            ? h('div', { class: 'citations' }, h('span', { class: 'who' }, 'Sources: hidden (public mode)'))
+            : e.citations?.length
             ? h(
                 'div',
                 { class: 'citations' },
@@ -271,8 +307,16 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
                 { class: 'citations' },
                 h('span', { class: 'who' }, 'External:'),
                 ...e.links
-                  .filter((l) => /^https:\/\/[a-z]+\.wikipedia\.org\//.test(l.href))
+                  .filter((l) => /^https:\/\/([a-z]+\.wikipedia\.org|github\.com)\//.test(l.href))
                   .map((l) => h('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer' }, `${l.text}${l.license ? ` (${l.license})` : ''}`)),
+              )
+            : null,
+          e.topical
+            ? h(
+                'div',
+                { class: 'proposal' },
+                h('span', { class: 'sub' }, e.topical.status === 'dismissed' ? 'Okay — I won’t bring this up again (and I’ll leave that project alone for two weeks).' : e.topical.unsolicited ? 'Unprompted suggestion (max 2 a day; turn off in the notes panel).' : 'Dated, from the official release page; cached for 3 days.'),
+                e.topical.status === 'shown' ? h('button', { type: 'button', onclick: () => b.conversation.dismissTopic(e.topical!.itemId) }, 'Not interested') : null,
               )
             : null,
           e.ideas?.length
@@ -412,12 +456,12 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     }
   };
   const netChip = h('span', { class: 'chip', title: 'No network or AI is used.' }, 'offline');
-  const net = { weather: false, research: false };
+  const net = { weather: false, research: false, topical: false };
   const updateNet = () => {
-    const parts = [net.weather ? 'weather' : '', net.research ? 'research' : ''].filter(Boolean);
+    const parts = [net.weather ? 'weather' : '', net.research ? 'research' : '', net.topical ? "what's new" : ''].filter(Boolean);
     netChip.textContent = parts.length ? `online: ${parts.join(' + ')}` : 'offline';
     netChip.title = parts.length
-      ? `Only these go online: ${[net.weather ? 'weather (Open-Meteo)' : '', net.research ? 'research when your notes lack an answer (Wikipedia)' : ''].filter(Boolean).join('; ')}. No AI.`
+      ? `Only these go online: ${[net.weather ? 'weather (Open-Meteo)' : '', net.research ? 'research when your notes lack an answer (Wikipedia)' : '', net.topical ? 'release checks for watched repos (GitHub)' : ''].filter(Boolean).join('; ')}. No AI.`
       : 'No network or AI is used.';
   };
 

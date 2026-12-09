@@ -56,6 +56,11 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
     });
   }
 
+  // Current context (M8): on-demand check of what's new for watched projects.
+  if (has(/\b(what'?s new|anything new|new releases?|any (news|updates|releases)|check (for )?(updates|releases|news))\b|^news\b/)) {
+    return { ...say({ tone: 'uncertain', symbol: 'question', message: "I can't check what's new: no current-context source is connected." }), knowledge: { kind: 'topical' } };
+  }
+
   // Creative partner (M7): ideas from the owner's projects and notes.
   if (has(/^(my|show( me)?( my)?|list( my)?|saved|deferred) ideas\b|\bideas (list|so far)\b/)) {
     return { ...say({ tone: 'answer', symbol: 'lightbulb', message: 'No ideas saved yet.' }), knowledge: { kind: 'ideas' } };

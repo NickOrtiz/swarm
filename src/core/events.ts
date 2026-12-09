@@ -1,7 +1,7 @@
 import type { Daypart, MusicMood, WeatherCondition } from './context';
 
 /** How a request began: typed, spoken (push-to-talk), or a character ritual (e.g. the daily word). */
-export type RequestVia = 'typed' | 'speech' | 'ritual';
+export type RequestVia = 'typed' | 'speech' | 'ritual' | 'suggestion';
 /**
  * Normalized, host-neutral input events. Hosts (browser, later desktop/mobile)
  * translate their native input into these; the core never sees DOM events.
@@ -78,7 +78,7 @@ export type InputEvent =
   /** Outcome of a write, reported only after the store confirmed it (or failed). */
   | { type: 'knowledge.write.completed'; noteId: string; status: WriteStatus };
 
-export const RESEARCH_REASONS = ['missing', 'insufficient', 'stale'] as const;
+export const RESEARCH_REASONS = ['missing', 'insufficient', 'stale', 'topical'] as const;
 export type ResearchReason = (typeof RESEARCH_REASONS)[number];
 export const RESEARCH_STATUSES = ['found', 'nothing', 'failed'] as const;
 export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];

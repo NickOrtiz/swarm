@@ -271,6 +271,20 @@ if (process.env.SMOKE_NETWORK === '1') {
   await ev('swarm.setResearchEnabled(false)');
 }
 
+// ── Cultural awareness (M8) ──
+check('what’s new + suggestions off by default', (await ev('swarm.topicalEnabled === false && swarm.proactive === false && swarm.publicMode === false')) === true);
+await ev('swarm.setPublicMode(true)');
+check('public mode hides vault name', Boolean(await until(`document.querySelector('[aria-controls="notes-panel"]').textContent.includes('hidden (public mode)')`, 2000)));
+await ev('swarm.setPublicMode(false)');
+if (process.env.SMOKE_NETWORK === '1') {
+  await until('swarm.snapshot().state === "idle"', 12000);
+  await ev('swarm.setTopicalEnabled(true)');
+  await send_("what's new?");
+  check('what’s new → real check, dated reply (or honest nothing)', Boolean(await until(`(() => { const l = [...document.querySelectorAll('.convo li')].at(-1); return l && (/official GitHub release/.test(l.textContent) && l.querySelector('a[href^="https://github.com/"]') || /Nothing new in the last 30 days/.test(l.textContent)); })()`, 20000)));
+  results.push('INFO  what’s new: ' + (await ev(`[...document.querySelectorAll('.convo li')].at(-1).querySelector('.text').textContent.slice(0, 160)`)));
+  await ev('swarm.setTopicalEnabled(false)');
+}
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');

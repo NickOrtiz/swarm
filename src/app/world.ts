@@ -50,6 +50,7 @@ import {
   type VaultFile,
 } from '../knowledge';
 import type { InboxStore } from './inbox';
+import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
 import { MAX_RETRIEVED, parseRequestResult, type RequestResult } from '../core';
 
@@ -77,6 +78,8 @@ export interface ConversationEntry {
   more?: number;
   /** External sources shown with the reply (validated https links). */
   links?: Array<{ text: string; href: string; license?: string }>;
+  /** A topical item shown in this reply (M8). */
+  topical?: { itemId: string; status: 'shown' | 'dismissed'; unsolicited: boolean };
   /** Ideas offered in this reply (M7), with their current status. */
   ideas?: IdeaView[];
   /** A provisional Inbox note drafted from research. */
@@ -95,6 +98,15 @@ const AUTOSAVE_KEY = 'swarm.inbox.autosave.v1';
 const RESEARCH_TIMEOUT_MS = 12_000;
 
 const IDEAS_KEY = 'swarm.ideas.v1';
+const TOPICAL_KEY = 'swarm.culture.enabled.v1';
+const PROACTIVE_KEY = 'swarm.culture.proactive.v1';
+const PUBLIC_KEY = 'swarm.public.v1';
+/** Unsolicited topical suggestions per local day (CULTURE.md starting cap). */
+export const SUGGESTION_CAP = 2;
+const SUGGEST_IDLE_MS = 60_000;
+const SUGGEST_RECHECK_MS = 6 * 3600_000;
+const MAX_WATCHED = 5;
+type TopicalJobResult = { items: TopicalItem[]; checked: string[]; errors: string[]; fromCache: boolean; noData: boolean };
 export type IdeaStatus = 'new' | 'accepted' | 'deferred' | 'dismissed';
 export interface IdeaView {
   id: string;
@@ -171,6 +183,14 @@ export class World implements LabWorld {
   researchEnabled: boolean;
   /** Save research drafts to the Inbox without asking (off by default). */
   autoSave: boolean;
+  private readonly fetchTopical: ((repo: string, now: Date) => Promise<TopicalItem[]>) | null;
+  private readonly culture: CultureCache;
+  /** On-demand "what's new" checks (off until enabled). */
+  topicalEnabled: boolean;
+  /** Occasional unsolicited suggestions (off until enabled; capped). */
+  proactive: boolean;
+  /** Public recording: only original/licensed expressions; private details hidden by the host. */
+  publicMode: boolean;
   private drafts = new Map<string, { draft: Draft; status: ProposalStatus }>();
   private readonly answerer: AnswerProvider;
   /** The knowledge request in flight: search spin, then reading the focused result. */
@@ -222,7 +242,14 @@ export class World implements LabWorld {
     openSpeech?: OpenSpeech;
     responder?: Responder;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
-    knowledge?: { vault: LoadedVault; provider?: AnswerProvider; inbox?: InboxStore; research?: ResearchApi };
+    knowledge?: {
+      vault: LoadedVault;
+      provider?: AnswerProvider;
+      inbox?: InboxStore;
+      research?: ResearchApi;
+      /** Current-context source (M8): releases for one watched repo. */
+      topical?: (repo: string, now: Date) => Promise<TopicalItem[]>;
+    };
     /** Local clock for seasons and time of day (injectable for tests). */
     clock?: () => Date;
   }) {
@@ -232,6 +259,11 @@ export class World implements LabWorld {
     this.research = options.knowledge?.research ?? null;
     this.researchEnabled = options.storage.getItem(RESEARCH_KEY) === 'on';
     this.autoSave = options.storage.getItem(AUTOSAVE_KEY) === 'on';
+    this.fetchTopical = options.knowledge?.topical ?? null;
+    this.culture = new CultureCache(options.storage);
+    this.topicalEnabled = options.storage.getItem(TOPICAL_KEY) === 'on';
+    this.proactive = options.storage.getItem(PROACTIVE_KEY) === 'on';
+    this.publicMode = options.storage.getItem(PUBLIC_KEY) === 'on';
     if (this.vault && this.inbox) this.vault = this.withInbox(this.vault);
     this.answerer = options.knowledge?.provider ?? extractiveProvider;
     this.seed = options.seed;
@@ -312,6 +344,8 @@ export class World implements LabWorld {
     this.flushReplies();
     this.advanceKnowledge();
     this.advanceCreative();
+    this.advanceTopical();
+    this.maybeSuggest();
     this.maybeDailyWord(dt);
     this.contextCheckInMs -= realDtMs;
     if (this.contextCheckInMs <= 0) {
@@ -724,9 +758,199 @@ export class World implements LabWorld {
       this.creative = { id, ideas, domains: domainsUsed, at: now + SEARCH_SPIN_MS, phase: 'search' };
       return;
     }
+    if (k.kind === 'topical') {
+      this.startTopical(id, false);
+      return;
+    }
     const assessment = assess(vault.index, k.query, this.clock());
     this.dispatch({ type: 'knowledge.search.started', requestId: id });
     this.job = { id, query: k.query, phase: 'search', at: now + SEARCH_SPIN_MS, assessment, focus: 0 };
+  }
+
+  // ── current context (M8): dated, sourced, expiring; on demand first ──────
+
+  private topical: {
+    id: string;
+    at: number;
+    phase: 'research' | 'read';
+    unsolicited: boolean;
+    result?: { item: TopicalItem | null; checked: string[]; errors: string[]; fromCache: boolean; noData: boolean };
+  } | null = null;
+  private suggestCheckAt = -Infinity;
+  private suggestBusy = false;
+
+  setTopicalEnabled(on: boolean): void {
+    this.topicalEnabled = on;
+    this.storage.setItem(TOPICAL_KEY, on ? 'on' : 'off');
+    this.changed();
+  }
+  setProactive(on: boolean): void {
+    this.proactive = on;
+    this.storage.setItem(PROACTIVE_KEY, on ? 'on' : 'off');
+    this.changed();
+  }
+  setPublicMode(on: boolean): void {
+    this.publicMode = on;
+    this.storage.setItem(PUBLIC_KEY, on ? 'on' : 'off');
+    this.changed();
+  }
+  get topicalAvailable(): boolean {
+    return this.fetchTopical !== null;
+  }
+  /** Repos the current notes watch (from `watch:` frontmatter). */
+  get watched(): string[] {
+    return this.vault ? [...watchlist(this.vault.index.notes.values()).keys()] : [];
+  }
+
+  /** Gather items for watched repos: fresh cache first, then one request per stale repo. */
+  private async gatherTopical(): Promise<TopicalJobResult> {
+    const now = this.clock();
+    const repos = this.watched.slice(0, MAX_WATCHED);
+    const items: TopicalItem[] = [];
+    const errors: string[] = [];
+    let fromCache = true;
+    for (const repo of repos) {
+      const cached = this.culture.get(repo, now);
+      if (cached?.fresh) {
+        items.push(...cached.items);
+        continue;
+      }
+      try {
+        const got = await this.fetchTopical!(repo, now);
+        this.culture.put(repo, got, now);
+        items.push(...got);
+        fromCache = false;
+      } catch (e) {
+        errors.push(`${repo}: ${(e as Error).message}`);
+        if (cached) items.push(...cached.items); // stale, labeled below
+      }
+    }
+    return { items, checked: repos, errors, fromCache, noData: items.length === 0 && errors.length === repos.length };
+  }
+
+  private startTopical(id: string, unsolicited: boolean, prefetched?: TopicalJobResult): void {
+    const now = this.runtime.snapshot().now;
+    if (!this.topicalEnabled || !this.fetchTopical) {
+      this.finishWith(id, { tone: 'uncertain', symbol: 'question', source: 'knowledge', message: "Checking what's new is off. Turn on “Check what's new” in the notes panel (GitHub releases for repos your notes watch)." });
+      return;
+    }
+    if (!this.watched.length) {
+      this.finishWith(id, { tone: 'uncertain', symbol: 'question', source: 'knowledge', message: 'None of your notes watch anything yet. Add `watch: [owner/repo]` to a project note and ask again.' });
+      return;
+    }
+    this.dispatch({ type: 'research.started', requestId: id, reason: 'topical' });
+    const job: NonNullable<typeof this.topical> = { id, at: now + SEARCH_SPIN_MS, phase: 'research', unsolicited };
+    this.topical = job;
+    const pick = (r: TopicalJobResult) => {
+      const nowD = this.clock();
+      const fresh = rankNew(r.items, nowD, this.culture).filter((i) => !unsolicited || (!this.culture.isShown(i.id) && !this.culture.coolingDown(i.repo, nowD)));
+      job.result = { item: fresh[0] ?? null, checked: r.checked, errors: r.errors, fromCache: r.fromCache, noData: r.noData };
+    };
+    if (prefetched) pick(prefetched);
+    else
+      this.gatherTopical().then(pick, (e: unknown) => {
+        job.result = { item: null, checked: this.watched, errors: [e instanceof Error ? e.message : 'failed'], fromCache: false, noData: true };
+      });
+  }
+
+  private advanceTopical(): void {
+    const job = this.topical;
+    if (!job) return;
+    const s = this.runtime.snapshot();
+    if (s.pendingRequest !== job.id) {
+      this.topical = null;
+      return;
+    }
+    if (s.now < job.at || !job.result) return;
+    const r = job.result;
+    if (job.phase === 'research') {
+      const note = r.item ? (watchlist(this.vault!.index.notes.values()).get(r.item.repo) ?? [])[0] : undefined;
+      if (r.item) {
+        this.dispatch({ type: 'research.source.found', requestId: job.id, sourceId: r.item.id });
+        if (note) this.dispatch({ type: 'research.source.found', requestId: job.id, sourceId: note.id });
+      }
+      this.dispatch({ type: 'research.completed', requestId: job.id, status: r.item ? 'found' : r.noData ? 'failed' : 'nothing' });
+      // discover focuses the last found id; re-focus the release itself.
+      if (r.item) this.dispatch({ type: 'knowledge.focus', requestId: job.id, documentId: r.item.id, alternates: 0 });
+      job.phase = 'read';
+      job.at = s.now + (r.item ? READ_MS : NOTHING_FOUND_MS);
+      return;
+    }
+    this.topical = null;
+    const now = this.clock();
+    const stale = r.errors.length ? ` (Couldn't refresh ${r.errors.join('; ')}; anything shown for those may be out of date.)` : '';
+    if (!r.item) {
+      const names = r.checked.map((x) => x.split('/')[1]).join(', ');
+      const message = r.noData
+        ? `Couldn't check what's new: ${r.errors.join('; ')}. I won't guess.`
+        : `Nothing new in the last 30 days for ${names} (${r.fromCache ? 'from a recent check' : 'checked just now'}).${stale}`;
+      this.finishWith(job.id, { tone: 'uncertain', symbol: 'question', source: 'knowledge', message });
+      return;
+    }
+    const item = r.item;
+    const note = (watchlist(this.vault!.index.notes.values()).get(item.repo) ?? [])[0]!;
+    this.culture.markShown(item, now, job.unsolicited);
+    const domains = detectDomains(`${note.title} ${note.tags.join(' ')}`);
+    const idea = generateIdeas(domains, gatherContext(this.vault!.index, domains, note.title))[0];
+    if (idea) this.rememberIdea(idea, 'new');
+    const days = Math.max(0, Math.round((now.getTime() - Date.parse(item.publishedAt)) / 86_400_000));
+    const when = days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+    const expr = chooseExpression('new-release', { publicMode: this.publicMode, allowMedia: false });
+    const message =
+      `${job.unsolicited ? 'Something new you might care about: ' : 'New: '}${item.title}, released ${item.publishedAt.slice(0, 10)} (${when}; official GitHub release, ${r.fromCache ? 'checked recently' : 'checked just now'}).` +
+      `${item.summary ? ` Notes: ${item.summary}` : ''} It's relevant to “${note.title}”, which watches ${item.repo}.` +
+      `${idea ? ` Experiment: ${idea.title} — ${idea.firstStep}` : ''}${stale}`;
+    this.finishWith(
+      job.id,
+      { tone: 'answer', source: 'knowledge', message: message.slice(0, 2000), ...(expr.kind === 'formation' && expr.caption ? { caption: expr.caption } : { symbol: 'star' }), citations: [item.id, note.id] },
+      0,
+      { links: [{ text: `${item.repo} — ${item.title.replace(/^\S+\s/, '')}`, href: item.sourceUrl }], topical: { itemId: item.id, status: 'shown', unsolicited: job.unsolicited }, ...(idea ? { ideas: [this.ideaView(idea)] } : {}) },
+    );
+    this.topicalItems.set(item.id, item);
+  }
+
+  private topicalItems = new Map<string, TopicalItem>();
+
+  /** "Not interested": never show this item again; the repo cools down for two weeks. */
+  dismissTopic(itemId: string): void {
+    const item = this.topicalItems.get(itemId);
+    if (!item) return;
+    this.culture.dismiss(item, this.clock());
+    for (const e of this.conversation) if (e.topical?.itemId === itemId) e.topical = { ...e.topical, status: 'dismissed' };
+    this.conversationL.forEach((f) => f());
+  }
+
+  /**
+   * Opt-in suggestions: at most SUGGESTION_CAP a day, only after a calm idle
+   * stretch, never during music, listening, warnings, privacy stop or sleep.
+   * The check is quiet (no animation); Mote only speaks up if there's
+   * something new, relevant, unshown and not cooling down.
+   */
+  private maybeSuggest(): void {
+    if (!this.proactive || !this.topicalEnabled || !this.fetchTopical || !this.vault || this.suggestBusy) return;
+    const s = this.runtime.snapshot();
+    // Calm = idle and no owner activity for a while (Mote's own fidgets don't count).
+    if (s.state !== 'idle' || s.now - s.lastActivityAt < SUGGEST_IDLE_MS || this.player || this.preview || this.job || this.creative || this.topical) return;
+    if (s.now - this.suggestCheckAt < SUGGEST_RECHECK_MS) return;
+    const now = this.clock();
+    if (this.culture.unsolicitedToday(now) >= SUGGESTION_CAP || !this.watched.length) return;
+    this.suggestCheckAt = s.now;
+    this.suggestBusy = true;
+    void this.gatherTopical()
+      .then((r) => {
+        const nowD = this.clock();
+        const fresh = rankNew(r.items, nowD, this.culture).filter((i) => !this.culture.isShown(i.id) && !this.culture.coolingDown(i.repo, nowD));
+        const snap = this.runtime.snapshot();
+        if (!fresh.length || snap.state !== 'idle') return; // nothing worth an interruption
+        const id = `suggest-${++this.ritualCounter}`;
+        this.dispatch({ type: 'request.start', requestId: id, via: 'suggestion' });
+        if (this.runtime.snapshot().pendingRequest !== id) return;
+        this.startTopical(id, true, { ...r, items: fresh });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.suggestBusy = false;
+      });
   }
 
   // ── creative partner (M7): template ideas from the owner's notes ─────────
@@ -1027,7 +1251,7 @@ export class World implements LabWorld {
   }
 
   /** Validate and present a knowledge result; log it with readable citations. */
-  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal' | 'ideas'> = {}): void {
+  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal' | 'ideas' | 'topical'> = {}): void {
     let result: RequestResult;
     try {
       result = parseRequestResult(raw);

@@ -19,7 +19,13 @@ pnpm dev     # http://127.0.0.1:5173 — Mote wakes after a moment; L toggles th
 pnpm check   # typecheck + tests
 ```
 
-Implemented so far: M0–M5. M5 is knowledge-first answers over a labelled synthetic fixture vault, with no AI and no network. Live weather is opt-in. Try asking "Why is my canvas blurry on retina screens?".
+Implemented so far: M0–M8, all local and with no AI model:
+- **M5:** knowledge-first answers over a labelled fixture vault, or your own vault, read-only.
+- **M6:** opt-in Wikipedia research with provisional Inbox notes.
+- **M7:** template-based creative ideas, with briefs and shot lists.
+- **M8:** opt-in "what's new" from GitHub releases your notes watch.
+
+Live weather is opt-in. Try "Why is my canvas blurry on retina screens?", "Give me an experiment involving guitar, AI and video" or "what's new?". Every network feature is off until you turn it on in the Habitat.
 
 Demo: `http://127.0.0.1:5173/?scenario=first-contact`. Current status, decisions, limitations and next step: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 

@@ -17,6 +17,7 @@ import { loadFixtureVault } from './app/fixture-vault';
 import { LocalInbox } from './app/inbox';
 import { loadVault } from './knowledge';
 import { wikipedia } from './hosts/browser/wikipedia';
+import { fetchReleases } from './hosts/browser/github';
 import {
   FolderInbox,
   MAX_FILES,
@@ -53,7 +54,7 @@ const world = new World({
   openMicrophone: (deviceId) => MicrophoneSource.open(deviceId),
   openSpeech: onDeviceSpeech(),
   // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
-  knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia },
+  knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });
 // ── Knowledge source: fixture vault by default; the owner's folder on request (M6) ──
 const knowledgeL = new Set<() => void>();
@@ -93,6 +94,11 @@ const knowledgeBindings = {
       researchAvailable: world.researchAvailable,
       autoSave: world.autoSave,
       message: kState.message,
+      topical: world.topicalEnabled,
+      topicalAvailable: world.topicalAvailable,
+      proactive: world.proactive,
+      publicMode: world.publicMode,
+      watched: world.watched,
     };
   },
   onChange: (l: () => void) => {
@@ -124,6 +130,9 @@ const knowledgeBindings = {
   },
   setResearch: (on: boolean) => world.setResearchEnabled(on),
   setAutoSave: (on: boolean) => world.setAutoSave(on),
+  setTopical: (on: boolean) => world.setTopicalEnabled(on),
+  setProactive: (on: boolean) => world.setProactive(on),
+  setPublicMode: (on: boolean) => world.setPublicMode(on),
 };
 
 // Local weather: off until the owner opts in (browser location, or a typed city).
@@ -195,6 +204,7 @@ const habitat = mountHabitat(habitatEl, {
     ideaAction: (id, status) => world.setIdeaStatus(id, status),
     briefFor: (id) => world.artifactFor(id),
     saveBrief: (id) => void world.saveArtifact(id),
+    dismissTopic: (id) => world.dismissTopic(id),
     knowledgeLabel: () => (world.vault ? `${world.vault.fixture ? 'fixture vault' : world.vault.label} (${world.vault.index.size})` : null),
     clear: () => world.clearConversation(),
   },
