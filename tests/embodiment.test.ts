@@ -154,7 +154,7 @@ describe('offline operation', () => {
       runHeadless(runtime, s, { stepMs: 50, onStep: (dt) => body.step(dt) });
     }
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
+  }, 30_000); // soak test: minutes of simulated time across every scenario
 });
 
 describe('Mote personality (idle liveliness)', () => {

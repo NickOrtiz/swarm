@@ -19,6 +19,10 @@ export interface Particle {
   /** Home offset within the resting silhouette. */
   readonly hx: number;
   readonly hy: number;
+  /** Home depth: the resting silhouette is a ball, so the body can turn. */
+  readonly hz: number;
+  /** Current depth after the turn, -1 (far) .. 1 (near); renderers size/brighten by it. */
+  depth: number;
   x: number;
   y: number;
   vx: number;
@@ -33,10 +37,20 @@ export interface Particle {
   vis: number;
   /** Brightness multiplier (loading-ring glow, dimming around a highlight). */
   lum: number;
+  /** Seconds this dot trails behind the body's path (negative = runs ahead, a leader). */
+  lag: number;
+  /** 0..1 — fades wandering dots as they get farther from the body. */
+  fade: number;
 }
 
 export const FIXED_DT = 1 / 120;
 const MAX_FRAME_S = 0.1;
+/** Path history for the chase/tail: 1.5 s of centre positions at the fixed step. */
+const TRAIL_N = 180;
+/** Longest delay (s) for the rearmost dots at Trail = 1. */
+const MAX_LAG_S = 0.42;
+/** How far ahead (s) leaders run at Trail = 1. */
+const LEAD_S = 0.09;
 const CROSSFADE_S = 0.3;
 const SIGN_PITCH = 0.13;
 const SIGN_Y = -0.35;
@@ -106,6 +120,114 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   /** 0..1 — how much the dots are currently forming a sign or symbol (renderers quiet links). */
   figureAmount = 0;
+
+  // Chase/tail: path history of the centre, a smoothed travel direction and the current leaders.
+  private readonly trailX = new Float64Array(TRAIL_N);
+  private readonly trailY = new Float64Array(TRAIL_N);
+  private trailHead = -1;
+  private moveDir = { x: 1, y: 0 };
+  private moving = 0;
+  /** Dots that currently lead a movement (they run ahead; the rest chase). */
+  leaders: number[] = [];
+  /** Turn of the ball around its vertical axis (radians). */
+  private spinAngle = 0;
+
+  // Idle strays: a few single dots wander off and come back (embodiment texture, not runtime events).
+  private ambient: Array<{ id: number; start: number; dur: number; dx: number; dy: number; dist: number; curl: number }> = [];
+  private ambientGate = 0;
+  private ambientTick = -1;
+
+  /** Ids of dots currently wandering (for tests and renderers). */
+  get wanderers(): number[] {
+    return this.ambient.map((a) => a.id);
+  }
+
+  private updateAmbientStrays(dt: number, pose: Pose, reduced: boolean): void {
+    const idle = this.perf.intent.kind === 'idle' && this.figureAmount < 0.05 && this.moving < 0.2 && pose.ring < 0.01;
+    this.ambientGate += ((idle ? 1 : 0) - this.ambientGate) * Math.min(1, dt * (idle ? 1.5 : 4));
+    this.ambient = this.ambient.filter((a) => this.time - a.start < a.dur);
+    const amount = this.tuning.strays * (reduced ? 0.4 : 1);
+    if (!idle || amount <= 0 || this.particles.length < 20) return;
+    // Roll on a 0.25 s grid (hash-based: deterministic, frame-rate independent).
+    const tick = Math.floor(this.time * 4);
+    if (tick === this.ambientTick) return;
+    this.ambientTick = tick;
+    const maxAt = Math.round(1 + 4 * amount);
+    if (this.ambient.length >= maxAt) return;
+    const meanGap = 0.5 + 4 * (1 - amount); // seconds between departures
+    if (hash01(tick, this.seed ^ 0x2c1b) > 0.25 / meanGap) return;
+    const busy = new Set([...this.ambient.map((a) => a.id), ...this.leaders, this.perf.strayId, this.highlightId]);
+    const edge = this.particles.filter((p) => Math.hypot(p.hx, p.hy) > 0.6 && !busy.has(p.id) && p.vis > 0.9);
+    if (!edge.length) return;
+    const p = edge[Math.floor(hash01(tick, this.seed ^ 0x77) * edge.length)]!;
+    const r = Math.hypot(p.hx, p.hy) || 1;
+    const a = Math.atan2(p.hy, p.hx) + (hash01(tick, 5) - 0.5) * 0.8;
+    this.ambient.push({
+      id: p.id,
+      start: this.time,
+      dur: 3 + 4 * hash01(tick, 11),
+      dx: Math.cos(a),
+      dy: Math.sin(a),
+      dist: (0.5 + 1.6 * hash01(tick, 13)) * (reduced ? 0.4 : 1) / Math.max(r, 0.6),
+      curl: (hash01(tick, 17) - 0.5) * 1.2,
+    });
+  }
+
+  private recordTrail(x: number, y: number): void {
+    if (this.trailHead < 0) {
+      this.trailX.fill(x);
+      this.trailY.fill(y);
+      this.trailHead = 0;
+    }
+    this.trailHead = (this.trailHead + 1) % TRAIL_N;
+    this.trailX[this.trailHead] = x;
+    this.trailY[this.trailHead] = y;
+  }
+
+  /** Where the centre was `lagS` seconds ago (interpolated), written to `this.anchor`. */
+  private readonly anchor = { x: 0, y: 0 };
+  private trailAt(lagS: number): void {
+    const steps = Math.min(TRAIL_N - 2, Math.max(0, lagS / FIXED_DT));
+    const i0 = Math.floor(steps);
+    const f = steps - i0;
+    const a = (this.trailHead - i0 + TRAIL_N) % TRAIL_N;
+    const b = (a - 1 + TRAIL_N) % TRAIL_N;
+    this.anchor.x = this.trailX[a]! + (this.trailX[b]! - this.trailX[a]!) * f;
+    this.anchor.y = this.trailY[a]! + (this.trailY[b]! - this.trailY[a]!) * f;
+  }
+
+  /** Update direction and leaders; returns 0..1 how strongly the body is travelling. */
+  private updateChase(dt: number, reduced: boolean): number {
+    const c = this.center;
+    this.recordTrail(c.x, c.y);
+    const speed = Math.hypot(c.vx, c.vy);
+    if (speed > 0.05) {
+      const k = Math.min(1, dt * 10);
+      const dx = this.moveDir.x + (c.vx / speed - this.moveDir.x) * k;
+      const dy = this.moveDir.y + (c.vy / speed - this.moveDir.y) * k;
+      const m = Math.hypot(dx, dy) || 1;
+      this.moveDir = { x: dx / m, y: dy / m };
+    }
+    const target = Math.min(1, Math.max(0, (speed - 0.25) / 1.5));
+    this.moving += (target - this.moving) * Math.min(1, dt * (target > this.moving ? 12 : 3));
+    // Pick one or two leaders at the front when a movement starts; release them when it settles.
+    if (this.moving > 0.3 && this.leaders.length === 0 && this.particles.length > 4) {
+      const d = this.moveDir;
+      const front = [...this.particles]
+        .filter((p) => p.vis > 0.5)
+        .sort((a, b) => b.hx * d.x + b.hy * d.y - (a.hx * d.x + a.hy * d.y) || a.id - b.id)
+        .slice(0, 8);
+      const pick = Math.floor(hash01(Math.round(this.time * 120), this.seed) * front.length);
+      this.leaders = [front[pick]!.id];
+      if (!reduced && hash01(Math.round(this.time * 120) + 7, this.seed) < 0.6) {
+        const second = front[(pick + 1 + (Math.round(this.time * 120) % 3)) % front.length]!;
+        if (second.id !== this.leaders[0]) this.leaders.push(second.id);
+      }
+    } else if (this.moving < 0.05) {
+      this.leaders = [];
+    }
+    return this.moving;
+  }
   private rng: Rng;
   private readonly seed: number;
   private perf: Performance;
@@ -219,6 +341,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     c.vy += (wc * wc * (ty - c.y) - 2 * zc * wc * c.vy) * dt;
     c.x += c.vx * dt;
     c.y += c.vy * dt;
+    const travel = this.updateChase(dt, reduced);
+    this.updateAmbientStrays(dt, pose, reduced);
+    this.spinAngle += tune.spin * 0.9 * (reduced ? 0.25 : 1) * dt;
+    const spinCos = Math.cos(this.spinAngle);
+    const spinSin = Math.sin(this.spinAngle);
+    const trail = tune.trail * (reduced ? 0.3 : 1);
 
     const wt = 7;
     const zt = reduced ? 1 : 0.55;
@@ -267,7 +395,10 @@ export class MoteBody implements Embodiment, AudioReactive {
       // Resting silhouette, breathing and internal drift.
       const wob = 0.09 * energy;
       const k = this.spreadFactor[p.id] ?? 1;
-      let lx = p.hx * k * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
+      // Turn the ball: rotate the home point about the vertical axis, keep its depth for rendering.
+      const rx = p.hx * spinCos + p.hz * spinSin;
+      p.depth = -p.hx * spinSin + p.hz * spinCos;
+      let lx = rx * k * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
       let ly = p.hy * k * pose.sy * breath + wob * Math.cos(this.time * p.freq * 0.8 + p.phase * 1.3);
 
       if (smileAmt > 0) {
@@ -278,9 +409,47 @@ export class MoteBody implements Embodiment, AudioReactive {
         }
       }
 
-      // Rotate into the lean, then place on the center of mass.
-      let tx2 = c.x + lx * cos - ly * sin;
-      let ty2 = c.y + lx * sin + ly * cos;
+      // Chase: dots at the back of the movement follow the body's path a little
+      // later (a tail/cape); one or two leaders run slightly ahead.
+      let lagTarget = 0;
+      const chasing = trail > 0 && travel > 0.01;
+      const leader = chasing ? this.leaders.indexOf(p.id) : -1;
+      if (chasing) {
+        if (leader >= 0) lagTarget = -LEAD_S * trail * (leader === 0 ? 1 : 0.6);
+        else {
+          const r = Math.hypot(p.hx, p.hy) || 1;
+          const front = (p.hx * this.moveDir.x + p.hy * this.moveDir.y) / Math.max(r, 0.6);
+          const back = Math.min(1, Math.max(0, (1 - front) / 2));
+          lagTarget = MAX_LAG_S * trail * (0.12 + 0.88 * back ** 1.3) * (0.85 + 0.3 * (p.phase / TAU)) * travel;
+        }
+      }
+      const anchor = this.anchor;
+      if (lagTarget === 0 && Math.abs(p.lag) < 1e-4) {
+        p.lag = 0;
+        anchor.x = c.x;
+        anchor.y = c.y;
+      } else {
+        p.lag += (lagTarget - p.lag) * Math.min(1, dt * (lagTarget > p.lag ? 6 : 2.5));
+        if (p.lag >= 0) this.trailAt(p.lag);
+        else {
+          anchor.x = c.x - c.vx * p.lag;
+          anchor.y = c.y - c.vy * p.lag;
+        }
+      }
+
+      // Rotate into the lean, then place on the (possibly delayed) center of mass.
+      let tx2 = anchor.x + lx * cos - ly * sin;
+      let ty2 = anchor.y + lx * sin + ly * cos;
+      // Leaders steer to the current front edge of the movement, whichever way it turns.
+      if (leader >= 0) {
+        const k = leader === 0 ? 1.0 : 0.85;
+        const side = leader === 0 ? 0.08 : -0.12;
+        const fx = anchor.x + this.moveDir.x * k - this.moveDir.y * side;
+        const fy = anchor.y + this.moveDir.y * k + this.moveDir.x * side;
+        const amt = Math.min(1, travel * 1.4) * Math.min(1, trail * 1.5);
+        tx2 = lerp(tx2, fx, amt);
+        ty2 = lerp(ty2, fy, amt);
+      }
 
       let visTarget = 1;
       if (sign) {
@@ -350,6 +519,25 @@ export class MoteBody implements Embodiment, AudioReactive {
         ty2 += d.y * wander + d.x * curl;
       }
 
+      // Idle strays: out, hover with a lazy curl, come home.
+      let wandering = pose.stray > 0 && p.id === this.perf.strayId;
+      if (this.ambientGate > 0.01) {
+        for (const a of this.ambient) {
+          if (a.id !== p.id) continue;
+          const u = (this.time - a.start) / a.dur;
+          const out = smooth(clamp01(u / 0.35)) * (1 - smooth(clamp01((u - 0.7) / 0.3)));
+          const d = a.dist * out * this.ambientGate;
+          const curl = a.curl * Math.sin(u * Math.PI * 2) * out;
+          tx2 += a.dx * d - a.dy * curl;
+          ty2 += a.dy * d + a.dx * curl;
+          wandering = true;
+        }
+      }
+      // Wandering dots fade as they get farther from the body.
+      const away = Math.hypot(p.x - c.x, p.y - c.y);
+      const fadeTarget = wandering ? 1 - smooth(clamp01((away - 0.9) / 1.2)) * 0.92 : 1;
+      p.fade += (fadeTarget - p.fade) * Math.min(1, dt * 12);
+
       if (swirl !== 0) {
         const rx = p.x - c.x;
         const ry = p.y - c.y;
@@ -357,7 +545,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.vy += rx * swirl * dt * 6;
       }
 
-      const w = w0 * p.stiffness;
+      // Leaders are snappier, so they visibly go first and the rest chase.
+      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1);
       p.vx += (w * w * (tx2 - p.x) - 2 * z0 * w * p.vx) * dt;
       p.vy += (w * w * (ty2 - p.y) - 2 * z0 * w * p.vy) * dt;
       if (jitter > 0) {
@@ -431,10 +620,15 @@ export class MoteBody implements Embodiment, AudioReactive {
       }
       const prev = this.particles[id];
       const size = rng.range(0.7, 1.2) * (1.15 - 0.25 * Math.hypot(hx, hy));
+      // Depth fills the ball behind/in front of the disc point (hashed: doesn't disturb the rng stream).
+      const half = Math.sqrt(Math.max(0, 1 - (hx / 0.95) ** 2 - (hy / 1.06) ** 2)) * 0.95;
+      const hz = (2 * hash01(id, this.seed ^ 0x5bd1) - 1) * half;
       parts.push({
         id,
         hx,
         hy,
+        hz,
+        depth: prev?.depth ?? hz,
         x: prev?.x ?? hx * 0.6,
         y: prev?.y ?? hy * 0.5 + 0.4,
         vx: prev?.vx ?? 0,
@@ -447,6 +641,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         accent: rng.next() < 0.08,
         vis: prev?.vis ?? 1,
         lum: prev?.lum ?? 1,
+        lag: prev?.lag ?? 0,
+        fade: prev?.fade ?? 1,
       });
     }
     this.particles = parts;

@@ -18,6 +18,12 @@ export type MoteTuning = {
   spread: number;
   /** 0..1 — how fidgety and bouncy Mote is while idle (hops, spins, wiggles). */
   activity: number;
+  /** 0..1 — when Mote moves, a leader dot or two goes first and the rest chase it like a tail. */
+  trail: number;
+  /** 0..1 — the body turns slowly around its vertical axis, like a spinning ball. */
+  spin: number;
+  /** 0..1 — while idle, single dots wander off, fade with distance and come back. */
+  strays: number;
   /** 0.25..3 — multiplies performance durations (applied by the runtime). */
   timing: number;
   /** 0..1 — look: soft glow around each dot. */
@@ -48,6 +54,9 @@ export const MOTE_TUNING_CONTROLS: TuningControl[] = [
   { key: 'energy', label: 'Energy', min: 0, max: 1, step: 0.01, hint: 'internal motion and breathing' },
   { key: 'spread', label: 'Spread', min: 0, max: 1, step: 0.01, hint: 'how far apart the dots sit' },
   { key: 'activity', label: 'Idle activity', min: 0, max: 1, step: 0.01, hint: 'bounce and fidgets while idle' },
+  { key: 'strays', label: 'Idle strays', min: 0, max: 1, step: 0.01, hint: 'dots that wander off while idle' },
+  { key: 'spin', label: 'Spin', min: 0, max: 1, step: 0.01, hint: 'turns like a slowly spinning sphere' },
+  { key: 'trail', label: 'Trail', min: 0, max: 1, step: 0.01, hint: 'leaders go first, the rest chase like a tail' },
   { key: 'timing', label: 'Timing', min: 0.5, max: 2, step: 0.05, hint: 'performance duration multiplier' },
   { key: 'glow', label: 'Glow', min: 0, max: 1, step: 0.01, hint: 'soft light around each dot' },
   { key: 'links', label: 'Links', min: 0, max: 1, step: 0.01, hint: 'lines between neighbouring dots' },
@@ -62,6 +71,9 @@ export const DEFAULT_TUNING: MoteTuning = {
   energy: 0.65,
   spread: 0.6,
   activity: 0.7,
+  trail: 0.6,
+  spin: 0.4,
+  strays: 0.6,
   timing: 1,
   glow: 0.5,
   links: 0.5,

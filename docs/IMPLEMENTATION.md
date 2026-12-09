@@ -268,3 +268,28 @@ Still open: whether the zoomed dot should "open" into a readable note card, rath
   - (c) not doing it
 
   Real lip sync needs speech output and viseme timing, which belong to a later milestone.
+
+
+## Motion pass (director requests, 2026-12-08)
+
+- **Chase / tail (Trail slider, 0.6).** When the body travels (zoomies, hops, leans), one or two **leader** dots go first. They steer to the current front edge and are snappier. The other dots follow the body's *path* with a delay that grows toward the back, so the cloud streams behind like a tail or cape instead of moving as one block. A 1.5 s path history makes the tail follow curves. At rest every dot settles back into one body and the leaders are released. Tested: the stretch along the direction of travel is more than 1.25× the no-trail case, and leaders are ahead about 85% of the time (they fall behind briefly during the end-of-lap skid).
+- **Sphere spin (Spin slider, 0.4).** The resting silhouette is now a ball. Each dot has a depth (hashed, so the random stream isn't disturbed), and the ball turns slowly around its vertical axis. Near dots draw up to about 22% larger and brighter, and far ones smaller and dimmer. With reduced motion it turns at a quarter of the speed.
+- **Idle strays (Idle strays slider, 0.6).** While idle, single edge dots wander out (0.5–2 body radii) with a lazy curl, hover and come home, with up to about 4 at once. They **fade as they get farther from the body**, down to about 8% visibility. Their links fade with them. Strays don't happen during figures, rings or travel, and any new performance calls them home. The rolls are deterministic and frame-rate independent (hashed on a 0.25 s grid).
+- **Background.** The vignette is pre-rendered once per canvas size with ±1-level triangular dithering and a smoothstep falloff, which removes the visible colour bands of the dark gradient.
+- **Cost:** headless CPU rendering is about 4 ms a frame at 220 dots and 6 ms at 400, and physics is about 0.25 ms. That's within the 16 ms budget, but profiling on the real laptop is now worth doing.
+- **Not verified:** how any of this feels in motion. Only tests and still frames were checked.
+
+### Idea: Mote "speaks" with audio clips (proposal; needs director decisions)
+
+Mote stays nonverbal in its own voice but can occasionally *play* a short clip, such as a line from a film, radio or a sound bite, to say something. This keeps its identity (no voice of its own) and fits `CULTURE.md` option 3: "optional approved still/GIF/clip in a secondary media surface, used sparingly".
+
+- **Library first:** a local, **curated clip library** that you approve. Each clip has a `MediaAsset` record: source, creator, usage rights, duration (no more than about 4 s), a caption or alt text, and safety status. Mote plays only clips from this allowlist, by id. It never plays an arbitrary URL, and nothing is fetched at play time.
+- **Sources (to verify):**
+  - your own recordings
+  - CC0 or CC-BY sound libraries
+  - public-domain archives such as old films and radio
+
+  Copyrighted film or TV lines may be fine for private use but must be suppressed in public or recording mode and replaced with an original particle gesture.
+- **Performance:** a `quote` intent with a clip id. Mote does a "radio-tuning" particle wiggle while the clip plays, and the caption always appears as readable text.
+- **Controls:** clips are off by default, with a volume and mute control. They never play during warnings, listening or focus, and they're on a cooldown like gags.
+- **Timing:** an online media search adapter stays gated to M8, after its provider's terms and costs are checked. A small local library could come earlier as an M4.5 spike.

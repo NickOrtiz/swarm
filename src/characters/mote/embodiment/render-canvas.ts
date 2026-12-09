@@ -91,6 +91,62 @@ function glowSprite(rgb: RGB): CanvasImageSource | null {
   return canvas;
 }
 
+/**
+ * Dithered vignette, rendered once per canvas size. Each pixel gets a little
+ * triangular noise before rounding, which breaks the 8-bit steps of a dark,
+ * slow gradient into an invisible grain instead of visible rings.
+ */
+let vignetteCache: { key: string; image: CanvasImageSource } | null = null;
+function vignette(ctx: CanvasRenderingContext2D, pal: MotePalette): CanvasImageSource | null {
+  const w = ctx.canvas.width;
+  const h = ctx.canvas.height;
+  const key = `${w}x${h}:${pal.background}:${pal.backgroundCenter}`;
+  if (vignetteCache?.key === key) return vignetteCache.image;
+  if (!w || !h || typeof ctx.createImageData !== 'function') return null;
+  const canvas: HTMLCanvasElement | OffscreenCanvas | null =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(w, h)
+      : typeof document !== 'undefined'
+        ? Object.assign(document.createElement('canvas'), { width: w, height: h })
+        : null;
+  const g = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+  if (!canvas || !g) return null;
+  const edge = hexRgb(pal.background);
+  const mid = hexRgb(pal.backgroundCenter);
+  const img = g.createImageData(w, h);
+  const data = img.data;
+  const cx = w / 2;
+  const cy = h * 0.45;
+  const reach = Math.hypot(w, h) * 0.62;
+  let seed = 0x1234567;
+  const rand = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.min(1, Math.hypot(x - cx, y - cy) / reach);
+      const t = d * d * (3 - 2 * d); // smoothstep falloff: soft centre, soft edge
+      const i = (y * w + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        const v = mid[k]! + (edge[k]! - mid[k]!) * t + (rand() + rand() - 1); // ±1 LSB triangular dither
+        data[i + k] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+      }
+      data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  vignetteCache = { key, image: canvas };
+  return canvas;
+}
+
+function hexRgb(hex: string): RGB {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
 const LINK_BUCKETS = 5;
 const MAX_LINKS = 3;
 
@@ -104,19 +160,17 @@ export function renderMote(
 ): void {
   if (options.transparent) ctx.clearRect(0, 0, widthPx, heightPx);
   else {
-    // Vignette: lighter centre, near-black edges.
-    const vg = ctx.createRadialGradient(
-      widthPx / 2,
-      heightPx * 0.45,
-      Math.min(widthPx, heightPx) * 0.05,
-      widthPx / 2,
-      heightPx * 0.45,
-      Math.hypot(widthPx, heightPx) * 0.62,
-    );
-    vg.addColorStop(0, palette.backgroundCenter);
-    vg.addColorStop(1, palette.background);
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, widthPx, heightPx);
+    // Vignette: lighter centre, near-black edges. Pre-rendered with dithering so the
+    // dark gradient has no visible bands; falls back to a plain gradient if unavailable.
+    const bg = vignette(ctx, palette);
+    if (bg) ctx.drawImage(bg, 0, 0, widthPx, heightPx);
+    else {
+      const vg = ctx.createRadialGradient(widthPx / 2, heightPx * 0.45, 0, widthPx / 2, heightPx * 0.45, Math.hypot(widthPx, heightPx) * 0.62);
+      vg.addColorStop(0, palette.backgroundCenter);
+      vg.addColorStop(1, palette.background);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, widthPx, heightPx);
+    }
   }
 
   const u = unitPx(widthPx, heightPx);
@@ -194,7 +248,7 @@ export function renderMote(
             const q = parts[j]!;
             const d = Math.hypot(p.x - q.x, p.y - q.y);
             if (d >= D) continue;
-            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis, q.vis);
+            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis * p.fade, q.vis * q.fade);
             const bucket = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
             buckets[bucket]!.push(sx(p.x), sy(p.y), sx(q.x), sy(q.y));
             degree[i]!++;
@@ -226,14 +280,17 @@ export function renderMote(
   ctx.globalCompositeOperation = 'lighter';
   for (const p of parts) {
     if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
-    const alpha = Math.min(1, b * p.glow * p.vis * p.lum);
+    let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
     if (alpha < 0.01) continue;
     const ti = toneIndex(p.id, look.colors);
     const rgb = tones[ti]!;
     const neon = ti >= COOL_STEPS;
     const x = sx(p.x);
     const y = sy(p.y);
-    const r = base * p.size;
+    // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
+    const near = Math.max(-1, Math.min(1, p.depth));
+    const r = base * p.size * (1 + 0.22 * near);
+    alpha *= 0.72 + (0.28 * (near + 1)) / 2;
     if (look.glow > 0.01) {
       const sprite = glowSprite(rgb);
       if (sprite) {
