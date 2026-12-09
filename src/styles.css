@@ -1,20 +1,30 @@
 :root {
-  --bg: #05070b;
-  --panel: #161c24;
-  --line: #263040;
-  --text: #dce4ec;
-  --muted: #8796a8;
-  --accent: #5ed6e6;
-  --warn: #f2b86b;
-  --stop: #ef7d7d;
-  --radius: 8px;
+  /* Mote visual identity */
+  --midnight: #080d19;
+  --atmosphere: #111823;
+  --soft: #e1eefc;
+  --halo: #9bc9ff;
+  --mint: #73eac5;
+  --orchid: #e9a3dd;
+  --bg: var(--midnight);
+  --panel: rgba(17, 24, 35, 0.78);
+  --line: rgba(155, 201, 255, 0.14);
+  --line-strong: rgba(155, 201, 255, 0.3);
+  --text: var(--soft);
+  --muted: #8d9db6;
+  --accent: var(--mint);
+  --warn: #f2c27b;
+  --stop: #f08a9a;
+  --radius: 12px;
+  --sans: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   color-scheme: dark;
-  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font: 14px/1.5 var(--sans);
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
-.mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 12px; }
+.mono, pre, code, .trace { font-family: var(--mono); font-size: 12px; }
 
 #app { display: grid; grid-template-columns: 1fr; height: 100vh; }
 #app.lab-open { grid-template-columns: 1fr minmax(320px, 380px); }
@@ -26,18 +36,19 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 
 .habitat-bar { border-top: 1px solid var(--line); padding: 10px 16px 12px; display: grid; gap: 8px; }
 .readout { display: flex; gap: 12px; align-items: baseline; min-height: 1.6em; }
-.sign { font: 600 13px ui-monospace, Menlo, monospace; letter-spacing: 0.12em; color: var(--accent); }
+.sign { font: 500 13px var(--mono); letter-spacing: 0.12em; color: var(--accent); }
 .readable { margin: 0; color: var(--text); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .hints { margin: 0; color: var(--muted); font-size: 12px; }
 .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--muted); font-size: 12px; }
 
 button, select, input[type='text'], input[type='number'] {
-  font: inherit; color: var(--text); background: #1d2530; border: 1px solid var(--line);
-  border-radius: 6px; padding: 5px 10px;
+  font: inherit; color: var(--text); background: rgba(17, 24, 35, 0.85); border: 1px solid var(--line);
+  border-radius: 10px; padding: 5px 11px;
 }
 button { cursor: pointer; }
-button:hover { border-color: #3a4a60; }
+button:hover { border-color: var(--line-strong); background: rgba(27, 37, 54, 0.9); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--halo); outline-offset: 1px; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 button.privacy { border-color: #5a3434; }
@@ -114,3 +125,18 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .cite[open] { flex-basis: 100%; }
 .note-text { border-left: 2px solid var(--line); padding: 4px 8px; margin: 4px 0; max-height: 220px; overflow: auto; white-space: pre-wrap; }
 .next-result { margin-top: 4px; font-size: 12px; }
+
+/* ── Brand: wordmark and symbol ─────────────────────────────────────────── */
+.wordmark { font: 500 22px/1 var(--sans); letter-spacing: -0.02em; color: var(--soft); display: inline-block; }
+.wordmark.lg { font-size: 44px; }
+.wordmark .o { position: relative; display: inline-block; }
+.wordmark .dot { position: absolute; width: 0.16em; height: 0.16em; border-radius: 50%; top: -0.16em; }
+.wordmark .d1 { left: 0.06em; background: var(--halo); box-shadow: 0 0 0.25em var(--halo); }
+.wordmark .d2 { left: 0.34em; top: -0.3em; background: var(--orchid); box-shadow: 0 0 0.25em var(--orchid); }
+.brand-corner { position: absolute; top: 14px; left: 18px; display: flex; align-items: center; gap: 10px; pointer-events: none; opacity: 0.92; }
+.brand-corner .tag { font: 400 11px var(--mono); color: var(--muted); letter-spacing: 0.08em; }
+.symbol-mark { color: var(--halo); }
+.habitat-bar { background: linear-gradient(to bottom, rgba(8, 13, 25, 0.6), var(--midnight)); }
+.chip { background: rgba(17, 24, 35, 0.6); }
+.badge { font-family: var(--mono); }
+#lab { background: var(--atmosphere); border-left: 1px solid var(--line); }

@@ -26,13 +26,15 @@ export interface MotePalette {
 }
 
 export const DEFAULT_PALETTE: MotePalette = {
-  background: '#05070b',
-  backgroundCenter: '#131a26',
-  particle: [244, 247, 252],
-  cool: [150, 196, 255],
-  neonPink: [255, 84, 196],
-  neonGreen: [96, 255, 168],
-  accent: [94, 214, 230],
+  // Brand palette (Mote visual identity): Midnight Field, Deep Atmosphere,
+  // Soft Light, Halo Blue, Accent Orchid, Signal Mint.
+  background: '#080d19',
+  backgroundCenter: '#111823',
+  particle: [232, 242, 253],
+  cool: [155, 201, 255],
+  neonPink: [233, 163, 221],
+  neonGreen: [115, 234, 197],
+  accent: [115, 234, 197],
 };
 
 const COOL_STEPS = 6;

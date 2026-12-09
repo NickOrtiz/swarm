@@ -2,6 +2,7 @@ import type { RuntimeSnapshot } from '../core';
 import type { WeatherState } from '../app/weather';
 import type { Place } from '../perception/weather';
 import { h } from '../hosts/browser/dom';
+import { symbolMark, wordmark } from './brand';
 
 /**
  * The everyday view: the stage, a readable text alternative for whatever the
@@ -91,7 +92,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     convoToggle.textContent = open ? 'Hide' : 'Show';
     convoToggle.setAttribute('aria-expanded', String(open));
   });
-  const stage = h('div', { class: 'stage', tabindex: 0, 'aria-describedby': 'readable' }, canvas, convo);
+  const brand = h('div', { class: 'brand-corner' }, symbolMark(20), wordmark('sm'), h('span', { class: 'tag' }, 'SWARM / CHARACTER 001'));
+  const stage = h('div', { class: 'stage', tabindex: 0, 'aria-describedby': 'readable' }, canvas, brand, convo);
 
   const promptInput = h('input', {
     type: 'text',

@@ -36,11 +36,11 @@ describe('Mote look (render only)', () => {
     expect(off.rec.lines).toBe(0);
   });
 
-  it('colour variety: mostly white/blue-white, a few neon dots, none at 0', () => {
+  it('colour variety: mostly white/blue-white, a few orchid / mint dots (brand), none at 0', () => {
     const neon = (colors: number) => {
       const { ctx, rec } = stubCtx();
       renderMote(ctx, settled({ colors }), 1000, 700);
-      return rec.fills.filter((f) => f.startsWith('rgba(255, 84, 196') || f.startsWith('rgba(96, 255, 168')).length;
+      return rec.fills.filter((f) => f.startsWith('rgba(233, 163, 221') || f.startsWith('rgba(115, 234, 197')).length;
     };
     expect(neon(0)).toBe(0);
     const n = neon(1);
