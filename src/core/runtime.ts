@@ -224,6 +224,13 @@ export class CharacterRuntime {
         return this.onReference(event.referenceId, event.mock);
       case 'gag.dismiss':
         return this.onGagDismiss();
+      case 'habit.trigger': {
+        const habit = this.character.ambientHabits.find((h) => h.id === event.habitId);
+        if (!habit) return this.drop(event.type, `unknown habit "${event.habitId}"`);
+        if (!HUMOR_ALLOWED.has(this.state)) return this.drop(event.type, `suppressed while ${this.state}`);
+        this.lastAmbientAt = this.now;
+        return this.enter('playing', `habit ${habit.id} (requested)`, { habit });
+      }
       case 'privacy.stop':
         return this.enter('stopped', 'privacy stop');
       case 'privacy.resume':
@@ -307,16 +314,20 @@ export class CharacterRuntime {
   }
 
   private maybeAmbientHabit(): void {
-    const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
     while (this.nextAmbientCheckAt <= this.now) {
       this.nextAmbientCheckAt += AMBIENT_CHECK_MS;
-      for (const habit of this.character.ambientHabits) {
-        if (since < habit.minIntervalMs) continue;
-        if (this.rng.next() >= habit.chancePerSecond) continue;
-        this.lastAmbientAt = this.now;
-        this.enter('playing', `habit ${habit.id}`, { habit });
-        return;
-      }
+      const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
+      const eligible = this.character.ambientHabits.filter((h) => since >= h.minIntervalMs);
+      if (!eligible.length) continue;
+      // One roll per checkpoint; the chosen habit is weighted by its chance.
+      const total = eligible.reduce((sum, h) => sum + h.chancePerSecond, 0);
+      let roll = this.rng.next();
+      if (roll >= Math.min(1, total)) continue;
+      roll *= total / Math.min(1, total);
+      const habit = eligible.find((h) => (roll -= h.chancePerSecond) < 0) ?? eligible[eligible.length - 1]!;
+      this.lastAmbientAt = this.now;
+      this.enter('playing', `habit ${habit.id}`, { habit });
+      return;
     }
   }
 

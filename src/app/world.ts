@@ -28,6 +28,7 @@ import { SCENARIOS } from '../../fixtures/scenarios';
 export class World implements LabWorld {
   readonly characterName = MOTE.displayName;
   readonly gags = MOTE.gags.map((g) => ({ id: g.id, caption: g.caption }));
+  readonly habits = MOTE.ambientHabits.map((h) => ({ id: h.id }));
   readonly scenarios = SCENARIOS;
   readonly controls = MOTE_TUNING_CONTROLS;
   readonly presets: PresetStore;

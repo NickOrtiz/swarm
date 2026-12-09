@@ -39,8 +39,15 @@ export const MOTE: CharacterDefinition = {
       id: 'stray-particle',
       variant: 'stray-particle',
       durationMs: 4200,
-      minIntervalMs: 45_000,
-      // ≈ one every 45 + ~60 s while idle and unattended; rare by design.
+      minIntervalMs: 25_000,
+      chancePerSecond: 1 / 40,
+    },
+    {
+      // A burst of silly energy: a quick lap around the stage.
+      id: 'zoomies',
+      variant: 'zoomies',
+      durationMs: 2600,
+      minIntervalMs: 25_000,
       chancePerSecond: 1 / 60,
     },
   ],

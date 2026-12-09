@@ -27,6 +27,8 @@ export type InputEvent =
   | { type: 'reference.recognized'; referenceId: string; mock: boolean }
   /** User rejected the current or most recent gag. */
   | { type: 'gag.dismiss' }
+  /** Director/lab request to perform an ambient habit now (still subject to arbitration). */
+  | { type: 'habit.trigger'; habitId: string }
   | { type: 'privacy.stop' }
   | { type: 'privacy.resume' }
   | { type: 'settings.humor'; frequency: HumorFrequency };

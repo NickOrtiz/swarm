@@ -1,5 +1,5 @@
 import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Rng } from '../../../core';
-import { blendPose, clamp01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
+import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
 import { textDots, type Point } from './font';
 
@@ -34,6 +34,8 @@ const CROSSFADE_S = 0.3;
 const SIGN_PITCH = 0.13;
 const SIGN_Y = -0.35;
 const SCOUT_COUNT = 4;
+const PUFF_COUNT = 3;
+const TAU = Math.PI * 2;
 const SMILE_SPOTS: Point[] = [
   ...Array.from({ length: 11 }, (_, i) => {
     const x = -0.42 + (0.84 * i) / 10;
@@ -57,6 +59,7 @@ interface Performance {
   scouts: number[];
   strayId: number;
   strayDir: { x: number; y: number };
+  variation: number;
 }
 
 export class MoteBody implements Embodiment {
@@ -79,6 +82,7 @@ export class MoteBody implements Embodiment {
   private accumulator = 0;
   private signCache: { text: string; assign: Map<number, Point>; pitch: number } | null = null;
   private smileAssign: Map<number, Point> = new Map();
+  private puffIds: number[] = [];
   private disposed = false;
 
   constructor(seed: number, tuning: MoteTuning = DEFAULT_TUNING) {
@@ -175,6 +179,9 @@ export class MoteBody implements Embodiment {
     const wt = 7;
     const zt = reduced ? 1 : 0.55;
     const targetTilt = pose.tilt * (reduced ? 0.4 : 1);
+    // Spins and flips end a full turn away; unwrap so the body never spins back.
+    while (this.tilt - targetTilt > Math.PI) this.tilt -= TAU;
+    while (this.tilt - targetTilt < -Math.PI) this.tilt += TAU;
     this.tiltV += (wt * wt * (targetTilt - this.tilt) - 2 * zt * wt * this.tiltV) * dt;
     this.tilt += this.tiltV * dt;
     this.brightness += (pose.brightness - this.brightness) * Math.min(1, dt * 4);
@@ -194,7 +201,7 @@ export class MoteBody implements Embodiment {
 
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
-      const wob = 0.07 * energy;
+      const wob = 0.09 * energy;
       let lx = p.hx * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
       let ly = p.hy * pose.sy * breath + wob * Math.cos(this.time * p.freq * 0.8 + p.phase * 1.3);
 
@@ -222,6 +229,17 @@ export class MoteBody implements Embodiment {
           // Particles not in the sign gather into a small body beneath it.
           tx2 = lerp(tx2, c.x + p.hx * 0.42, amount);
           ty2 = lerp(ty2, c.y + 1.45 + p.hy * 0.3, amount);
+        }
+      }
+
+      if (pose.puff > 0) {
+        const k = this.puffIds.indexOf(p.id);
+        if (k >= 0) {
+          // Snore bubbles: rise, drift, pop back into the body.
+          const cyc = (this.time / 3.2 + k / PUFF_COUNT) % 1;
+          const rise = pose.puff * (reduced ? 0.4 : 1) * cyc;
+          ty2 -= rise * 1.4;
+          tx2 += rise * (0.25 + 0.15 * Math.sin(this.time * 2 + k * 2));
         }
       }
 
@@ -266,7 +284,16 @@ export class MoteBody implements Embodiment {
     const elapsed = this.time - this.perf.startedAt;
     const progress = intent.durationMs ? clamp01((elapsed * 1000) / intent.durationMs) : null;
     const focus = this.focusWorld;
-    const pose = performPose({ intent, elapsed, progress, focus, strayDir: this.perf.strayDir });
+    const pose = performPose({
+      intent,
+      elapsed,
+      progress,
+      focus,
+      strayDir: this.perf.strayDir,
+      variation: this.perf.variation,
+      seed: this.seed,
+      activity: this.tuning.reducedMotion ? this.tuning.activity * 0.4 : this.tuning.activity,
+    });
     return blendPose(this.perf.from, pose, smooth(elapsed / CROSSFADE_S));
   }
 
@@ -274,10 +301,17 @@ export class MoteBody implements Embodiment {
     const strayRng = createRng(hash(intent.requestId) ^ this.seed);
     const angle = strayRng.range(-Math.PI, Math.PI);
     const strayDir = { x: Math.cos(angle), y: Math.sin(angle) * 0.6 };
+    // Start every performance with the lean within ±π so blends never unwind a spin.
+    const turns = Math.round(this.tilt / TAU);
+    this.tilt -= turns * TAU;
+    const from = { ...this.lastPose, tilt: this.lastPose.tilt - turns * TAU };
+    while (from.tilt > Math.PI) from.tilt -= TAU;
+    while (from.tilt < -Math.PI) from.tilt += TAU;
     return {
       intent,
       startedAt: this.time,
-      from: this.lastPose,
+      from,
+      variation: hash01(hash(intent.requestId), this.seed),
       scouts: this.pickScouts(intent.focus),
       strayId: this.pickEdgeParticle(strayDir),
       strayDir,
@@ -315,7 +349,7 @@ export class MoteBody implements Embodiment {
         size,
         glow: rng.range(0.6, 1),
         phase: rng.range(0, Math.PI * 2),
-        freq: rng.range(0.6, 1.6),
+        freq: rng.range(0.8, 2.4),
         stiffness: rng.range(0.8, 1.2),
         accent: rng.next() < 0.08,
       });
@@ -323,6 +357,7 @@ export class MoteBody implements Embodiment {
     this.particles = parts;
     this.signCache = null;
     this.smileAssign = nearestAssignment(parts, SMILE_SPOTS);
+    this.puffIds = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(0, PUFF_COUNT).map((p) => p.id);
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
   }
 

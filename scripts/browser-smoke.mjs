@@ -102,7 +102,7 @@ await ev(`(() => { const s = document.getElementById('tune-elasticity'); s.value
 check('slider updates tuning', (await ev('swarm.getTuning().elasticity')) === 0.8);
 await key('m', 'KeyM'); await sleep(50);
 check('M toggles reduced motion', (await ev('swarm.getTuning().reducedMotion')) === true);
-check('tuning persisted', (await ev('JSON.parse(localStorage.getItem("swarm.mote.tuning.current")).elasticity')) === 0.8);
+check('tuning persisted', (await ev('JSON.parse(localStorage.getItem("swarm.mote.tuning.current.v2")).elasticity')) === 0.8);
 await key('m', 'KeyM');
 
 // Presets
@@ -113,7 +113,7 @@ await ev(`(() => { const s = document.getElementById('tune-elasticity'); s.value
 await ev(`document.querySelector('select[aria-label=Preset]').value = 'Review test'`);
 await clickBtn('Load'); await sleep(50);
 check('load preset restores tuning', (await ev('swarm.getTuning().elasticity')) === 0.8);
-await ev(`document.querySelector('select[aria-label=Preset]').value = 'Mote default v1 (proposed)'`);
+await ev(`document.querySelector('select[aria-label=Preset]').value = 'Mote default v2 (proposed)'`);
 await clickBtn('Delete'); await sleep(50);
 check('approved preset cannot be deleted', (await ev('[...document.querySelectorAll(".msg")].map(m=>m.textContent).join("|")')).includes('read-only'));
 await clickBtn('Load');

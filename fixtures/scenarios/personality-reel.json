@@ -1,0 +1,17 @@
+{
+  "id": "personality-reel",
+  "title": "Personality reel",
+  "description": "A tour of Mote's personality: wake, idle fidgets, zoomies, the stray dot, two different delights, a gag and snoring sleep. All scripted (mock).",
+  "mock": true,
+  "seed": 26,
+  "durationMs": 44000,
+  "events": [
+    { "at": 0, "event": { "type": "command.wake" } },
+    { "at": 12000, "event": { "type": "habit.trigger", "habitId": "zoomies" } },
+    { "at": 17000, "event": { "type": "habit.trigger", "habitId": "stray-particle" } },
+    { "at": 23000, "event": { "type": "command.delight" } },
+    { "at": 26000, "event": { "type": "command.delight" } },
+    { "at": 30000, "event": { "type": "reference.recognized", "referenceId": "oops", "mock": true } },
+    { "at": 35000, "event": { "type": "command.sleep" } }
+  ]
+}

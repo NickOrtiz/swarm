@@ -17,7 +17,7 @@ URL parameters:
 | Param | Effect |
 |---|---|
 | `?seed=42` | Seed for the live world (default 1) |
-| `?scenario=first-contact` | Autoplay a fixture scenario |
+| `?scenario=first-contact` | Autoplay a fixture scenario (`personality-reel`, `humor-suppression`, `privacy-stop`, `idle-no-spam`) |
 | `?scenario=first-contact&at=15400` | Fast-forward to 15.4 s and pause: a reproducible reference frame |
 | `?lab` | Force the Laboratory open |
 
@@ -29,6 +29,25 @@ Keyboard: click the stage to poke · `W` wake · `S` sleep · `D` delight · hol
 2. Watch: wake-up stretch (0–2.6 s) → curious tilt toward the scripted cursor (3.5–9 s) → idle → delight bounce with a brief smile (10.5 s) → **mock** REALLY? sign (14 s) → sleep (19.5 s).
 3. The Laboratory's "Text test double" log shows the same intents as readable text, with no particles.
 4. Reference frames: append `&at=1200` (stretch), `&at=5500` (curious), `&at=11300` (delight), `&at=15400` (sign).
+
+## Personality pass (director feedback, 2026-12-08)
+
+Feedback: "more idle movement, smaller dots, more active even when idle… some bounce and silliness."
+
+- **Idle is alive:** Mote bobs on its toes with a squash at contact, shifts its weight side to side, churns internally and fidgets every ~3 s at the default activity. The eight original fidgets are hop, double-hop, look-around, shimmy, jelly wobble, spin, yawn-stretch and melt-and-pop. The schedule is deterministic per seed.
+- **New director control:** *Idle activity* (0–1, default 0.7). At 0 Mote is calm. Reduced motion scales it down to 40%.
+- **Sillier performances:**
+  - **Delight** randomly picks a backflip with a splat landing, or a boing-boing-boing.
+  - **Curiosity** does a double take and little excited bounces.
+  - **Wake** adds a wet-dog shake and a happy hop.
+  - **The stray dot** ends with a satisfied hop.
+  - **Sleep** blows snore bubbles.
+- **New ambient habit:** *zoomies*, a lap around the stage. The stray particle now comes about every 25–60 s while idle instead of every 45–105 s. Both habits are disabled during attention, warnings and privacy stop. Lab buttons trigger them on demand.
+- **Smaller, finer dots:** 300 particles at ~60% of the previous dot size.
+- **New defaults:** energy 0.65, elasticity 0.55. The built-in preset is renamed "Mote default v2 (proposed)". The working tuning moved to a new storage key, so earlier slider positions don't hide the new defaults.
+- **Review it:** `?scenario=personality-reel` shows wake, fidgets, zoomies, the stray dot, both delights, OOPS and snoring.
+
+Attention-seeking is still low (trait 20). All of this is self-entertainment and never prompts the owner.
 
 ## Layout and boundaries
 

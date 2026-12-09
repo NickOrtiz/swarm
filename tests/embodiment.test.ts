@@ -156,3 +156,63 @@ describe('offline operation', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('Mote personality (idle liveliness)', () => {
+  const idleRun = (activity: number, seconds: number) => {
+    const body = new MoteBody(5, { ...DEFAULT_TUNING, activity });
+    body.perform({ requestId: 'i', kind: 'idle', intensity: 0.3 });
+    const ys: number[] = [];
+    const tilts: number[] = [];
+    for (let i = 0; i < seconds * 60; i++) {
+      body.step(16.67);
+      ys.push(body.center.y);
+      tilts.push(body.tilt);
+    }
+    const range = (a: number[]) => Math.max(...a) - Math.min(...a);
+    return { body, yRange: range(ys), tiltRange: range(tilts) };
+  };
+
+  it('is visibly active at rest by default, and still when activity is 0', () => {
+    const lively = idleRun(DEFAULT_TUNING.activity, 30);
+    const still = idleRun(0, 20);
+    expect(lively.yRange).toBeGreaterThan(0.25); // hops / bobbing
+    expect(lively.tiltRange).toBeGreaterThan(0.3); // look-arounds, sways
+    expect(still.yRange).toBeLessThan(0.05);
+  });
+
+  it('fidget schedule is deterministic, varied and more frequent with more activity', async () => {
+    const { fidgetAt } = await import('../src/characters/mote/expressions/performances');
+    const names = (activity: number) => {
+      const seen: string[] = [];
+      for (let t = 0; t < 120; t += 0.05) {
+        const f = fidgetAt(t, 5, activity);
+        if (f && seen.at(-1) !== f.fidget.name) seen.push(f.fidget.name);
+      }
+      return seen;
+    };
+    expect(names(0.7)).toEqual(names(0.7));
+    expect(new Set(names(0.7)).size).toBeGreaterThanOrEqual(5);
+    expect(names(1).length).toBeGreaterThan(names(0.3).length);
+    expect(names(0)).toEqual([]);
+  });
+
+  it('never unwinds after a flip or spin (lean stays within ±π)', () => {
+    const body = new MoteBody(8);
+    for (let k = 0; k < 6; k++) {
+      body.perform({ requestId: `c${k}`, kind: 'celebrate', intensity: 1, durationMs: 1700 });
+      for (let i = 0; i < 110; i++) body.step(16);
+      body.perform({ requestId: `i${k}`, kind: 'idle', intensity: 0.3 });
+      for (let i = 0; i < 60; i++) body.step(16);
+      expect(Math.abs(body.tilt)).toBeLessThan(Math.PI);
+    }
+  });
+
+  it('sleeping Mote blows snore bubbles but otherwise stays compact', () => {
+    const body = new MoteBody(2);
+    body.perform({ requestId: 'z', kind: 'rest', intensity: 0.1, variant: 'sleep' });
+    for (let i = 0; i < 60 * 8; i++) body.step(16.67);
+    const ys = body.particles.map((p) => p.y).sort((a, b) => a - b);
+    expect(ys[0]!).toBeLessThan(-0.2); // a bubble above the sleeping body
+    expect(ys[Math.floor(ys.length / 2)]!).toBeGreaterThan(0.2); // the body itself is low and compact
+  });
+});

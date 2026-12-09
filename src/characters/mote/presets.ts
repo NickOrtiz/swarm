@@ -19,18 +19,18 @@ export interface Preset {
 export const APPROVED_PRESETS: readonly Preset[] = [
   {
     schema: PRESET_SCHEMA,
-    name: 'Mote default v1 (proposed)',
+    name: 'Mote default v2 (proposed)',
     savedAt: '2026-12-08',
     approved: true,
     tuning: DEFAULT_TUNING,
-    notes: 'Initial proposed defaults. Not yet director-approved; promote by copying into a new approved preset.',
+    notes: 'Livelier defaults after first director feedback (more idle motion, smaller dots, bouncier). Not yet director-approved.',
   },
   {
     schema: PRESET_SCHEMA,
     name: 'Calm (reduced motion)',
     savedAt: '2026-12-08',
     approved: true,
-    tuning: { ...DEFAULT_TUNING, energy: 0.25, elasticity: 0.2, reducedMotion: true },
+    tuning: { ...DEFAULT_TUNING, energy: 0.25, elasticity: 0.2, activity: 0.15, reducedMotion: true },
   },
 ];
 

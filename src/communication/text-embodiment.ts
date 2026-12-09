@@ -73,6 +73,8 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
       return `${name} bounces with delight.`;
     case 'play':
       if (intent.referenceId) return `${name} shows a sign:${caption} — ${intent.message ?? 'a small joke'}${mock}`;
+      if (intent.variant === 'zoomies') return `${name} gets the zoomies and races a lap around.`;
+      if (intent.variant === 'stray-particle') return `One of ${name}'s dots wanders off; ${name} notices and fetches it back.`;
       return `${name} does a small habit (${intent.variant ?? 'ambient'}).`;
     case 'warn':
       return `Warning: ${intent.message ?? intent.caption ?? 'attention needed'}`;

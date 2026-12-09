@@ -162,6 +162,19 @@ describe('humor arbitration', () => {
   });
 });
 
+describe('requested habits', () => {
+  it('plays a known habit on request when idle, but not while attentive', () => {
+    const { runtime, trace } = makeRuntime();
+    runtime.dispatch({ type: 'habit.trigger', habitId: 'zoomies' });
+    expect(runtime.snapshot().current!.variant).toBe('zoomies');
+    runtime.dispatch({ type: 'attention.request' });
+    runtime.dispatch({ type: 'habit.trigger', habitId: 'stray-particle' });
+    expect(runtime.snapshot().state).toBe('attentive');
+    runtime.dispatch({ type: 'habit.trigger', habitId: 'nope' });
+    expect(drops(trace).at(-1)!.reason).toMatch(/unknown habit/);
+  });
+});
+
 describe('privacy stop', () => {
   it('cancels the current performance, ignores everything, and resumes on request', () => {
     const { runtime, trace } = makeRuntime();
@@ -198,9 +211,11 @@ describe('idle presence without attention spam', () => {
     const sleepAt = trace.find((e) => e.type === 'transition' && e.to === 'dormant')!.t;
     expect(sleepAt).toBeGreaterThanOrEqual(MOTE.timing.sleepAfterMs);
     expect(sleepAt).toBeLessThan(MOTE.timing.sleepAfterMs + 1000);
-    expect(habits.length).toBeLessThanOrEqual(3);
+    const minGap = Math.min(...MOTE.ambientHabits.map((h) => h.minIntervalMs));
+    expect(habits.length).toBeGreaterThanOrEqual(1); // alive, not inert
+    expect(habits.length).toBeLessThanOrEqual(Math.floor(MOTE.timing.sleepAfterMs / minGap));
     for (let i = 1; i < habits.length; i++) {
-      expect(habits[i]! - habits[i - 1]!).toBeGreaterThanOrEqual(MOTE.ambientHabits[0]!.minIntervalMs);
+      expect(habits[i]! - habits[i - 1]!).toBeGreaterThanOrEqual(minGap);
     }
     expect(habits.every((t) => t < sleepAt)).toBe(true);
     expect(transitions(trace).at(-1)).toBe('dormant');

@@ -3,7 +3,8 @@ import type { ExpressionIntent } from '../../../core';
 /**
  * Mote's performances: pure functions from (intent, time, context) to a Pose.
  * The particle body turns a Pose into per-particle targets and physics.
- * Keep these free of rendering and randomness so they're easy to tune and test.
+ * Keep these free of rendering and hidden state so they are easy to tune and test:
+ * any "randomness" is a deterministic hash of the seed / request id.
  */
 export interface Pose {
   /** Center-of-mass target offset from the anchor, world units (y down). */
@@ -11,7 +12,7 @@ export interface Pose {
   oy: number;
   sx: number;
   sy: number;
-  /** Lean, radians (positive = clockwise). */
+  /** Lean, radians (positive = clockwise). May exceed ±π for spins; the body unwraps. */
   tilt: number;
   /** Tangential circulation speed (rad/s) around the center. */
   swirl: number;
@@ -33,6 +34,8 @@ export interface Pose {
   scout: number;
   /** 0..1 — how far the stray particle has wandered. */
   stray: number;
+  /** 0..1 — sleepy "snore bubbles" rising from the top. */
+  puff: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -52,6 +55,7 @@ export const NEUTRAL: Pose = {
   smile: 0,
   scout: 0,
   stray: 0,
+  puff: 0,
 };
 
 export interface PerformanceContext {
@@ -64,6 +68,12 @@ export interface PerformanceContext {
   focus: { x: number; y: number } | null;
   /** Direction the stray particle wanders (unit vector). */
   strayDir: { x: number; y: number };
+  /** 0..1 deterministic per-request variation (chooses silly variants). */
+  variation: number;
+  /** Body seed, for deterministic fidget schedules. */
+  seed: number;
+  /** 0..1 director control: how fidgety and bouncy Mote is at rest. */
+  activity: number;
 }
 
 // ── easing & keyframes ─────────────────────────────────────────────────────
@@ -78,28 +88,200 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const seg = (p: number, a: number, b: number) => smooth((p - a) / (b - a));
 /** Rise over [a,b], hold, fall over [c,d]. */
 const envelope = (p: number, a: number, b: number, c: number, d: number) => seg(p, a, b) * (1 - seg(p, c, d));
+const TAU = Math.PI * 2;
 
-type Key = { p: number } & Partial<Pick<Pose, 'ox' | 'oy' | 'sx' | 'sy' | 'tilt' | 'jitter' | 'swirl' | 'brightness'>>;
-const NUMERIC_KEYS = ['ox', 'oy', 'sx', 'sy', 'tilt', 'jitter', 'swirl', 'brightness'] as const;
+type Field = 'ox' | 'oy' | 'sx' | 'sy' | 'tilt' | 'jitter' | 'swirl' | 'brightness';
+type Key = { p: number } & Partial<Record<Field, number>>;
+const FIELDS: readonly Field[] = ['ox', 'oy', 'sx', 'sy', 'tilt', 'jitter', 'swirl', 'brightness'];
 
-/** Smoothly interpolate keyframes; unspecified fields fall back to `base`. */
+function track(p: number, keys: Key[], field: Field, fallback: number): number {
+  let v = keys[0]![field] ?? fallback;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i]!;
+    const b = keys[i + 1]!;
+    const av = a[field] ?? fallback;
+    const bv = b[field] ?? fallback;
+    if (p >= a.p && p <= b.p) return lerp(av, bv, smooth((p - a.p) / (b.p - a.p || 1)));
+    if (p > b.p) v = bv;
+  }
+  return v;
+}
+
+/** Absolute keyframes: unspecified fields fall back to `base`. */
 function keyframes(p: number, keys: Key[], base: Pose): Pose {
   const out = { ...base };
-  for (const field of NUMERIC_KEYS) {
-    const track = keys.map((k) => ({ p: k.p, v: k[field] ?? base[field] }));
-    let v = track[0]!.v;
-    for (let i = 0; i < track.length - 1; i++) {
-      const a = track[i]!;
-      const b = track[i + 1]!;
-      if (p >= a.p && p <= b.p) {
-        v = lerp(a.v, b.v, smooth((p - a.p) / (b.p - a.p || 1)));
-        break;
-      }
-      if (p > b.p) v = b.v;
-    }
-    out[field] = v;
-  }
+  for (const f of FIELDS) out[f] = track(p, keys, f, base[f]);
   return out;
+}
+
+/**
+ * Additive keyframes: every value is a delta from `base` (scale deltas add to 1).
+ * Unspecified fields are 0. Start and end keys should be empty so the move
+ * blends in and out of whatever the base is doing.
+ */
+function addKeys(p: number, keys: Key[], base: Pose): Pose {
+  const out = { ...base };
+  for (const f of FIELDS) out[f] = base[f] + track(p, keys, f, 0);
+  return out;
+}
+
+/** Deterministic 0..1 hash of two integers. */
+export function hash01(a: number, b: number): number {
+  let h = Math.imul((a >>> 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return (h >>> 0) / 4294967296;
+}
+
+// ── idle: alive, bouncy, a little silly ────────────────────────────────────
+
+interface Fidget {
+  name: string;
+  duration: number;
+  keys: Key[];
+}
+
+/** Original idle fidgets. Additive on top of the idle bob. */
+export const FIDGETS: readonly Fidget[] = [
+  {
+    name: 'hop',
+    duration: 0.85,
+    keys: [
+      { p: 0 },
+      { p: 0.2, sx: 0.16, sy: -0.2, oy: 0.1 },
+      { p: 0.45, sx: -0.1, sy: 0.16, oy: -0.6 },
+      { p: 0.7, sx: 0.18, sy: -0.2, oy: 0.06 },
+      { p: 0.85, sx: -0.04, sy: 0.05 },
+      { p: 1 },
+    ],
+  },
+  {
+    name: 'double-hop',
+    duration: 1.3,
+    keys: [
+      { p: 0 },
+      { p: 0.12, sx: 0.14, sy: -0.18, oy: 0.08 },
+      { p: 0.28, sx: -0.08, sy: 0.12, oy: -0.45, tilt: -0.12 },
+      { p: 0.42, sx: 0.16, sy: -0.18, oy: 0.05 },
+      { p: 0.6, sx: -0.08, sy: 0.14, oy: -0.5, tilt: 0.12 },
+      { p: 0.76, sx: 0.16, sy: -0.2, oy: 0.05 },
+      { p: 1 },
+    ],
+  },
+  {
+    name: 'look-around',
+    duration: 2.2,
+    keys: [
+      { p: 0 },
+      { p: 0.18, tilt: -0.3, ox: -0.2, sx: 0.04 },
+      { p: 0.42, tilt: -0.3, ox: -0.2, sx: 0.04 },
+      { p: 0.6, tilt: 0.32, ox: 0.2, sx: 0.04 },
+      { p: 0.82, tilt: 0.32, ox: 0.2, sx: 0.04 },
+      { p: 1 },
+    ],
+  },
+  {
+    name: 'shimmy',
+    duration: 1,
+    keys: [
+      { p: 0 },
+      ...Array.from({ length: 8 }, (_, i) => ({
+        p: 0.1 + i * 0.1,
+        ox: (i % 2 ? 0.1 : -0.1) * (1 - i / 9),
+        sx: (i % 2 ? 0.08 : -0.04) * (1 - i / 9),
+        tilt: (i % 2 ? -0.1 : 0.1) * (1 - i / 9),
+      })),
+      { p: 1 },
+    ],
+  },
+  {
+    name: 'jelly',
+    duration: 1.3,
+    keys: [
+      { p: 0 },
+      { p: 0.12, sx: 0.22, sy: -0.2 },
+      { p: 0.26, sx: -0.18, sy: 0.18 },
+      { p: 0.4, sx: 0.13, sy: -0.12 },
+      { p: 0.54, sx: -0.08, sy: 0.08 },
+      { p: 0.68, sx: 0.04, sy: -0.04 },
+      { p: 1 },
+    ],
+  },
+  {
+    name: 'spin',
+    duration: 1.2,
+    keys: [
+      { p: 0 },
+      { p: 0.15, sy: -0.12, sx: 0.1, oy: 0.06 },
+      { p: 0.35, oy: -0.4, sy: 0.08 },
+      { p: 0.75, tilt: TAU, oy: -0.3, swirl: 1.5 },
+      { p: 0.88, tilt: TAU, sx: 0.12, sy: -0.12 },
+      { p: 1, tilt: TAU },
+    ],
+  },
+  {
+    name: 'yawn-stretch',
+    duration: 1.8,
+    keys: [
+      { p: 0 },
+      { p: 0.35, sx: -0.15, sy: 0.35, oy: -0.25 },
+      { p: 0.5, sx: -0.15, sy: 0.38, oy: -0.28, tilt: 0.08 },
+      { p: 0.68, sx: 0.2, sy: -0.22, oy: 0.12 },
+      { p: 0.82, sx: -0.04, sy: 0.04 },
+      { p: 1 },
+    ],
+  },
+  {
+    name: 'melt-and-pop',
+    duration: 1.9,
+    keys: [
+      { p: 0 },
+      { p: 0.3, sx: 0.45, sy: -0.55, oy: 0.42 },
+      { p: 0.55, sx: 0.48, sy: -0.58, oy: 0.44 },
+      { p: 0.68, sx: -0.18, sy: 0.32, oy: -0.5 },
+      { p: 0.82, sx: 0.1, sy: -0.1, oy: 0.04 },
+      { p: 1 },
+    ],
+  },
+];
+
+/** Which fidget (if any) is playing `t` seconds into idle. Deterministic. */
+export function fidgetAt(t: number, seed: number, activity: number): { fidget: Fidget; p: number } | null {
+  if (activity < 0.05) return null;
+  const meanGap = lerp(7, 1.2, activity);
+  let start = 0.6;
+  for (let k = 0; k < 10_000; k++) {
+    start += meanGap * (0.5 + hash01(seed, k * 2));
+    if (t < start) return null;
+    const fidget = FIDGETS[Math.floor(hash01(seed, k * 2 + 1) * FIDGETS.length)]!;
+    if (t < start + fidget.duration) return { fidget, p: (t - start) / fidget.duration };
+    start += fidget.duration;
+  }
+  return null;
+}
+
+function idlePose(ctx: PerformanceContext): Pose {
+  const t = ctx.elapsed;
+  const a = ctx.activity;
+  // Bouncing gently on its toes: a soft hop rhythm with squash at contact.
+  const bob = Math.abs(Math.sin((Math.PI * t) / 0.8));
+  const contact = 1 - bob;
+  const base: Pose = {
+    ...NEUTRAL,
+    oy: -0.07 * a * bob,
+    sx: 1 + 0.045 * a * contact ** 3,
+    sy: 1 - 0.05 * a * contact ** 3 + 0.02 * a * bob,
+    // Weight shifting from side to side, and a little drift.
+    tilt: a * (0.11 * Math.sin(t * 0.9) + 0.04 * Math.sin(t * 2.3 + 1)),
+    ox: a * 0.08 * Math.sin(t * 0.43),
+    // Restless internal churn.
+    swirl: a * 0.35 * Math.sin(t * 0.31),
+    liveliness: 1 + 0.8 * a,
+    brightness: 0.88,
+  };
+  const f = fidgetAt(t, ctx.seed, a);
+  return f ? addKeys(f.p, f.fidget.keys, base) : base;
 }
 
 // ── performances ───────────────────────────────────────────────────────────
@@ -109,48 +291,66 @@ export function performPose(ctx: PerformanceContext): Pose {
   const p = ctx.progress ?? 0;
   switch (intent.kind) {
     case 'idle':
-      return NEUTRAL;
+      return idlePose(ctx);
     case 'rest':
       return intent.variant === 'privacy'
         ? { ...NEUTRAL, sx: 0.5, sy: 0.5, oy: 0.2, breathe: 0, liveliness: 0, brightness: 0.28 }
-        : { ...NEUTRAL, sx: 0.62, sy: 0.48, oy: 0.4, breathe: 0.5, breathPeriod: 7, liveliness: 0.12, brightness: 0.42 };
+        : {
+            ...NEUTRAL,
+            sx: 0.64 + 0.03 * Math.sin((TAU * ctx.elapsed) / 4.5),
+            sy: 0.46 + 0.04 * Math.sin((TAU * ctx.elapsed) / 4.5),
+            oy: 0.42,
+            breathe: 0.6,
+            breathPeriod: 4.5,
+            liveliness: 0.15,
+            brightness: 0.42,
+            puff: seg(ctx.elapsed, 2, 4),
+          };
     case 'wake':
-      // Gather, expand, shake loose, settle.
+      // Gather, expand, shake loose like a wet dog, happy hop, settle.
       return keyframes(
         p,
         [
-          { p: 0, sx: 0.62, sy: 0.48, oy: 0.4, brightness: 0.45 },
-          { p: 0.18, sx: 0.5, sy: 0.42, oy: 0.45, brightness: 0.6 },
-          { p: 0.45, sx: 1.3, sy: 1.5, oy: -0.35, brightness: 1 },
-          { p: 0.55, sx: 1.15, sy: 1.1, oy: -0.1, jitter: 0.7, tilt: 0.12 },
-          { p: 0.68, sx: 1.12, sy: 1.08, jitter: 0.6, tilt: -0.12 },
-          { p: 0.8, sx: 1.02, sy: 0.98, jitter: 0.05, tilt: 0.03 },
-          { p: 1, sx: 1, sy: 1, oy: 0, jitter: 0, tilt: 0, brightness: 0.85 },
+          { p: 0, sx: 0.64, sy: 0.46, oy: 0.42, brightness: 0.45 },
+          { p: 0.15, sx: 0.5, sy: 0.4, oy: 0.46, brightness: 0.6 },
+          { p: 0.38, sx: 1.25, sy: 1.6, oy: -0.4, brightness: 1 },
+          { p: 0.46, sx: 1.18, sy: 1.1, oy: -0.1, jitter: 0.9, tilt: 0.2 },
+          { p: 0.54, sx: 1.16, sy: 1.06, jitter: 0.9, tilt: -0.2 },
+          { p: 0.62, sx: 1.12, sy: 1.04, jitter: 0.7, tilt: 0.16 },
+          { p: 0.7, sx: 1.04, sy: 0.98, jitter: 0.1, tilt: -0.05 },
+          { p: 0.78, sx: 1.18, sy: 0.8, oy: 0.08 },
+          { p: 0.87, sx: 0.9, sy: 1.15, oy: -0.45 },
+          { p: 0.94, sx: 1.12, sy: 0.88, oy: 0.04 },
+          { p: 1, sx: 1, sy: 1, oy: 0, jitter: 0, tilt: 0, brightness: 0.88 },
         ],
         NEUTRAL,
       );
     case 'notice':
       return noticePose(ctx);
     case 'attend': {
-      const lean = ctx.focus ? towards(ctx.focus, 0.18) : { x: 0, y: -0.12 };
-      return { ...NEUTRAL, sx: 0.84, sy: 0.84, ox: lean.x, oy: lean.y, breathe: 0.5, liveliness: 0.5, brightness: 1 };
-    }
-    case 'celebrate': {
-      const pose = keyframes(
-        p,
+      // Perk up: tall, tight, alert, a tiny excited quiver.
+      const lean = ctx.focus ? towards(ctx.focus, 0.2) : { x: 0, y: -0.12 };
+      const perk = keyframes(
+        clamp01(ctx.elapsed / 0.6),
         [
           { p: 0, sx: 1, sy: 1 },
-          { p: 0.12, sx: 1.2, sy: 0.76, oy: 0.18 },
-          { p: 0.3, sx: 0.86, sy: 1.25, oy: -0.95, swirl: 2.2, brightness: 1 },
-          { p: 0.48, sx: 1.22, sy: 0.78, oy: 0.12, swirl: 1.2 },
-          { p: 0.6, sx: 0.96, sy: 1.08, oy: -0.3, swirl: 0 },
-          { p: 0.72, sx: 1.04, sy: 0.97, oy: 0 },
-          { p: 1, sx: 1, sy: 1, oy: 0, brightness: 0.85 },
+          { p: 0.35, sx: 0.78, sy: 1.18 },
+          { p: 1, sx: 0.86, sy: 1.04 },
         ],
         NEUTRAL,
       );
-      return { ...pose, smile: envelope(p, 0.52, 0.62, 0.84, 0.95) };
+      return {
+        ...perk,
+        ox: lean.x,
+        oy: lean.y - 0.04 * Math.abs(Math.sin(ctx.elapsed * 6)),
+        jitter: 0.04,
+        breathe: 0.5,
+        liveliness: 0.7,
+        brightness: 1,
+      };
     }
+    case 'celebrate':
+      return ctx.variation < 0.5 ? celebrateFlip(p) : celebrateBounces(p);
     case 'play':
       return playPose(ctx);
     case 'warn':
@@ -163,6 +363,47 @@ export function performPose(ctx: PerformanceContext): Pose {
   }
 }
 
+/** Delight A: crouch, launch, full backflip, splat landing, wobble. */
+function celebrateFlip(p: number): Pose {
+  const pose = keyframes(
+    p,
+    [
+      { p: 0, sx: 1, sy: 1 },
+      { p: 0.12, sx: 1.25, sy: 0.7, oy: 0.2 },
+      { p: 0.24, sx: 0.82, sy: 1.3, oy: -0.9, brightness: 1 },
+      { p: 0.42, sx: 0.9, sy: 1.1, oy: -1.25, tilt: -TAU * 0.6, swirl: 2 },
+      { p: 0.52, sx: 1, sy: 1, oy: -0.6, tilt: -TAU },
+      { p: 0.6, sx: 1.32, sy: 0.68, oy: 0.18, tilt: -TAU },
+      { p: 0.7, sx: 0.9, sy: 1.12, oy: -0.15, tilt: -TAU },
+      { p: 0.8, sx: 1.06, sy: 0.95, tilt: -TAU },
+      { p: 1, sx: 1, sy: 1, oy: 0, tilt: -TAU, brightness: 0.88 },
+    ],
+    NEUTRAL,
+  );
+  return { ...pose, smile: envelope(p, 0.6, 0.68, 0.88, 0.97) };
+}
+
+/** Delight B: boing-boing-boing with a shimmy and a grin. */
+function celebrateBounces(p: number): Pose {
+  const pose = keyframes(
+    p,
+    [
+      { p: 0, sx: 1, sy: 1 },
+      { p: 0.08, sx: 1.2, sy: 0.76, oy: 0.16 },
+      { p: 0.2, sx: 0.86, sy: 1.25, oy: -0.85, tilt: -0.15, brightness: 1 },
+      { p: 0.32, sx: 1.24, sy: 0.74, oy: 0.12 },
+      { p: 0.43, sx: 0.88, sy: 1.2, oy: -0.65, tilt: 0.15, swirl: 1.5 },
+      { p: 0.54, sx: 1.22, sy: 0.78, oy: 0.1 },
+      { p: 0.63, sx: 0.92, sy: 1.12, oy: -0.4, tilt: -0.1 },
+      { p: 0.72, sx: 1.12, sy: 0.9, oy: 0.04, tilt: 0.08 },
+      { p: 0.8, sx: 0.97, sy: 1.03, tilt: -0.05 },
+      { p: 1, sx: 1, sy: 1, oy: 0, tilt: 0, brightness: 0.88 },
+    ],
+    NEUTRAL,
+  );
+  return { ...pose, smile: envelope(p, 0.6, 0.7, 0.9, 0.98) };
+}
+
 function towards(v: { x: number; y: number }, max: number) {
   const d = Math.hypot(v.x, v.y) || 1;
   const m = Math.min(max, d * 0.15);
@@ -172,30 +413,66 @@ function towards(v: { x: number; y: number }, max: number) {
 function noticePose(ctx: PerformanceContext): Pose {
   const f = ctx.focus;
   if (!f) return { ...NEUTRAL, tilt: 0.1 };
-  const lean = towards(f, 0.32);
+  const t = ctx.elapsed;
+  const lean = towards(f, 0.38);
   // Lean the top toward the focus: lean right → clockwise tilt.
-  const tilt = Math.max(-0.32, Math.min(0.32, f.x * 0.08));
-  // Cautious approach: ramp in, then hesitate back and forth.
-  const ramp = seg(ctx.elapsed, 0.25, 1.1);
-  const hesitate = 0.75 + 0.25 * Math.sin(ctx.elapsed * 2.6);
-  return { ...NEUTRAL, ox: lean.x, oy: lean.y, sx: 1.03, sy: 1.03, tilt, brightness: 0.95, scout: ramp * hesitate };
+  const tilt = Math.max(-0.36, Math.min(0.36, f.x * 0.09));
+  // Double take: a quick overshooting snap toward the thing, then settle in.
+  const take = t < 0.5 ? Math.sin((t / 0.5) * Math.PI) * 0.6 : 0;
+  // Cautious approach: ramp in, then hesitate back and forth; excited little bounces.
+  const ramp = seg(t, 0.3, 1.1);
+  const hesitate = 0.7 + 0.3 * Math.sin(t * 2.6);
+  const bounce = Math.abs(Math.sin(t * 5)) * 0.06 * ramp;
+  return {
+    ...NEUTRAL,
+    ox: lean.x * (1 + take),
+    oy: lean.y - bounce,
+    sx: 1.04 - bounce * 0.4,
+    sy: 1.02 + bounce * 0.6,
+    tilt: tilt * (1 + take),
+    liveliness: 1.4,
+    brightness: 0.95,
+    scout: ramp * hesitate,
+  };
 }
 
 function playPose(ctx: PerformanceContext): Pose {
   const p = ctx.progress ?? 0;
   const v = ctx.intent.variant;
   if (v === 'stray-particle') {
-    // A dot wanders off; Mote notices (lean), then retrieves it.
-    const stray = envelope(p, 0.02, 0.5, 0.62, 0.95);
-    const notice = envelope(p, 0.38, 0.5, 0.85, 1);
+    // A dot wanders off; Mote notices (lean, double take), retrieves it, then a satisfied hop.
+    const stray = envelope(p, 0.02, 0.5, 0.62, 0.9);
+    const notice = envelope(p, 0.38, 0.46, 0.8, 0.9);
     const d = ctx.strayDir;
+    const hop = envelope(p, 0.88, 0.93, 0.95, 1);
     return {
       ...NEUTRAL,
       stray,
-      tilt: d.x * 0.18 * notice,
-      ox: d.x * 0.12 * notice,
-      oy: d.y * 0.12 * notice,
-      sx: 1 + 0.04 * notice,
+      tilt: d.x * 0.25 * notice,
+      ox: d.x * 0.18 * notice,
+      oy: d.y * 0.12 * notice - 0.3 * hop,
+      sx: 1 + 0.06 * notice,
+      sy: 1 + 0.1 * hop,
+    };
+  }
+  if (v === 'zoomies') {
+    // Wind up, tear around a lap (stretched along the direction of travel), skid, dizzy wobble.
+    const run = seg(p, 0.12, 0.78);
+    const a = run * TAU;
+    const amp = envelope(p, 0.1, 0.25, 0.7, 0.85);
+    const dx = Math.cos(a); // direction of travel along the lap
+    const windup = envelope(p, 0, 0.08, 0.1, 0.16);
+    const dizzy = envelope(p, 0.8, 0.86, 0.94, 1);
+    return {
+      ...NEUTRAL,
+      ox: Math.sin(a) * 2.2 * amp,
+      oy: (1 - Math.cos(a)) * -0.35 * amp + 0.1 * windup,
+      sx: 1 + 0.28 * amp * Math.abs(dx) + 0.15 * windup,
+      sy: 1 - 0.18 * amp * Math.abs(dx) - 0.15 * windup,
+      tilt: 0.35 * amp * dx + 0.18 * dizzy * Math.sin(p * 60),
+      swirl: 1.5 * amp,
+      liveliness: 1.6,
+      brightness: 1,
     };
   }
   const text = ctx.intent.caption ?? '?';
@@ -204,23 +481,24 @@ function playPose(ctx: PerformanceContext): Pose {
       p,
       [
         { p: 0, sx: 1, sy: 1 },
-        { p: 0.12, sx: 1.4, sy: 0.32, oy: 0.65, brightness: 0.6 },
-        { p: 0.3, sx: 1.4, sy: 0.32, oy: 0.65, brightness: 0.6 },
-        { p: 0.42, sx: 1, sy: 1, oy: 0, brightness: 0.95 },
+        { p: 0.1, sx: 1.5, sy: 0.28, oy: 0.68, brightness: 0.6 },
+        { p: 0.3, sx: 1.5, sy: 0.28, oy: 0.68, brightness: 0.6 },
+        { p: 0.36, sx: 0.9, sy: 1.2, oy: -0.2, brightness: 0.95 },
+        { p: 0.42, sx: 1, sy: 1, oy: 0 },
         { p: 1, sx: 1, sy: 1 },
       ],
       NEUTRAL,
     );
     return { ...pose, sign: envelope(p, 0.42, 0.55, 0.85, 0.97), signText: text };
   }
-  // Default sign gag: small anticipation, form the sign, hold, dissolve.
+  // Default sign gag: anticipation squash, pop the sign up, hold, dissolve.
   const pose = keyframes(
     p,
     [
       { p: 0, sx: 1, sy: 1 },
-      { p: 0.1, sx: 0.82, sy: 0.82, brightness: 1 },
+      { p: 0.1, sx: 1.15, sy: 0.75, oy: 0.1, brightness: 1 },
       { p: 0.2, sx: 1, sy: 1 },
-      { p: 1, sx: 1, sy: 1, brightness: 0.85 },
+      { p: 1, sx: 1, sy: 1, brightness: 0.88 },
     ],
     NEUTRAL,
   );
@@ -232,7 +510,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // Signs fade out of the old pose rather than snapping.

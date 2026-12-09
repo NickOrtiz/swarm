@@ -11,7 +11,7 @@ import { mountLaboratory } from './laboratory/lab';
  * Composition root. Wires browser host ↔ World (runtime + Mote + text double)
  * ↔ Habitat and Laboratory UIs.
  */
-const TUNING_KEY = 'swarm.mote.tuning.current';
+const TUNING_KEY = 'swarm.mote.tuning.current.v2';
 const LAB_KEY = 'swarm.lab.open';
 const storage = safeStorage();
 

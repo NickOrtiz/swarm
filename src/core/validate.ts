@@ -46,6 +46,11 @@ export function parseInputEvent(raw: unknown): InputEvent {
       }
       if (typeof raw.mock !== 'boolean') throw new ValidationError('reference.recognized needs mock: boolean');
       return { type, referenceId: raw.referenceId, mock: raw.mock };
+    case 'habit.trigger':
+      if (typeof raw.habitId !== 'string' || !/^[a-z0-9-]{1,64}$/.test(raw.habitId)) {
+        throw new ValidationError('habit.trigger needs a habitId slug');
+      }
+      return { type, habitId: raw.habitId };
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };

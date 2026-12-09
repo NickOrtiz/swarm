@@ -33,7 +33,7 @@ export function renderMote(
   const u = unitPx(widthPx, heightPx);
   const ox = widthPx / 2;
   const oy = heightPx / 2;
-  const base = Math.max(1.2, u * 0.034);
+  const base = Math.max(0.9, u * 0.021);
   const b = body.brightness;
 
   // Soft shadow on the "floor" grounds the creature without a hard outline.
