@@ -69,6 +69,8 @@ interface Performance {
   variation: number;
   /** Particle standing in for the result (stable per result id); -1 if none. */
   highlightId: number;
+  /** Particles standing in for the other available results. */
+  alternateIds: number[];
 }
 
 export class MoteBody implements Embodiment, AudioReactive {
@@ -83,12 +85,19 @@ export class MoteBody implements Embodiment, AudioReactive {
   /** The particle representing a retrieval result, and how lit it is. */
   highlightId = -1;
   highlightAmount = 0;
+  /** Other available results: shown as quieter accent dots. */
+  alternateIds: number[] = [];
+  private focus = { x: 0, y: 0 };
   private ringPhase = 0;
   private ringRank: Float64Array = new Float64Array(0);
   /** Sim time, seconds. */
   time = 0;
 
   private tuning: MoteTuning;
+
+  get reducedMotion(): boolean {
+    return this.tuning.reducedMotion;
+  }
   private rng: Rng;
   private readonly seed: number;
   private perf: Performance;
@@ -212,7 +221,14 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.tiltV += (wt * wt * (targetTilt - this.tilt) - 2 * zt * wt * this.tiltV) * dt;
     this.tilt += this.tiltV * dt;
     this.ringPhase += pose.ringSpin * (reduced ? 0.15 : 1) * dt;
-    this.highlightId = this.perf.highlightId;
+    // Keep the result dot (and the camera's focus) while it fades out, so the zoom-out is smooth.
+    if (this.perf.highlightId >= 0) {
+      this.highlightId = this.perf.highlightId;
+      this.alternateIds = this.perf.alternateIds;
+    } else if (this.highlightAmount < 0.02 && this.camera.zoom < 1.01) {
+      this.highlightId = -1;
+      this.alternateIds = [];
+    }
     this.highlightAmount += (pose.highlight - this.highlightAmount) * Math.min(1, dt * 6);
     this.brightness += (pose.brightness - this.brightness) * Math.min(1, dt * 4);
 
@@ -232,10 +248,11 @@ export class MoteBody implements Embodiment, AudioReactive {
     // Camera: zoom toward the highlighted result dot (much gentler with reduced motion).
     const zoomTarget = reduced ? 1 + (pose.zoom - 1) * 0.06 : pose.zoom;
     this.camera.zoom += (zoomTarget - this.camera.zoom) * Math.min(1, dt * 5);
-    const hp = this.particles[this.perf.highlightId];
+    const hp = this.particles[this.highlightId];
+    if (hp) this.focus = { x: hp.x, y: hp.y };
     const w = this.camera.zoom > 1.001 ? Math.min(1, (this.camera.zoom - 1) / 1.5) : 0;
-    this.camera.x = hp ? hp.x * w : 0;
-    this.camera.y = hp ? hp.y * w : 0;
+    this.camera.x = this.focus.x * w;
+    this.camera.y = this.focus.y * w;
 
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
@@ -289,6 +306,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         tx2 = lerp(tx2, c.x, pose.highlightPull);
         ty2 = lerp(ty2, c.y - 0.1, pose.highlightPull);
         lumTarget = 1 + 1.5 * pose.highlight;
+      } else if (pose.highlight > 0 && this.perf.alternateIds.includes(p.id)) {
+        lumTarget = 1 + 0.4 * pose.highlight;
       } else if (pose.dim > 0) {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
@@ -376,10 +395,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       startedAt: this.time,
       from,
       variation: hash01(hash(intent.requestId), this.seed),
-      highlightId:
-        intent.kind === 'discover' && intent.variant !== 'none' && this.particles.length
-          ? this.nearCentre(hash(intent.referenceId ?? intent.requestId))
-          : -1,
+      ...this.resultDots(intent),
       scouts: this.pickScouts(intent.focus),
       strayId: this.pickEdgeParticle(strayDir),
       strayDir,
@@ -437,9 +453,21 @@ export class MoteBody implements Embodiment, AudioReactive {
    * Spread: a larger body and a flatter radial distribution (inner dots pushed
    * outward), so dots sit further apart. Applied to home positions only.
    */
+  private resultDots(intent: ExpressionIntent): { highlightId: number; alternateIds: number[] } {
+    if (intent.kind !== 'discover' || intent.variant === 'none' || !this.particles.length) return { highlightId: -1, alternateIds: [] };
+    const ref = intent.referenceId ?? intent.requestId;
+    const highlightId = this.nearCentre(hash(ref));
+    const alternateIds: number[] = [];
+    for (let i = 0; alternateIds.length < Math.min(intent.alternates ?? 0, 5) && i < 40; i++) {
+      const id = this.nearCentre(hash(`${ref}#${i}`), 0.9);
+      if (id !== highlightId && !alternateIds.includes(id)) alternateIds.push(id);
+    }
+    return { highlightId, alternateIds };
+  }
+
   /** A stable, roughly central particle for a result id (central so the zoom stays on-screen). */
-  private nearCentre(h: number): number {
-    const inner = this.particles.filter((p) => Math.hypot(p.hx, p.hy) < 0.5);
+  private nearCentre(h: number, within = 0.5): number {
+    const inner = this.particles.filter((p) => Math.hypot(p.hx, p.hy) < within);
     const pool = inner.length ? inner : this.particles;
     return pool[h % pool.length]!.id;
   }

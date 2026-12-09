@@ -72,7 +72,9 @@ export interface LabWorld {
 
   readonly audioStatus: LabAudioStatus;
   startSynthetic(): void;
-  previewRetrieval(found: boolean): void;
+  previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
+  previewNextResult(): boolean;
+  readonly previewResults: { shown: number; total: number } | null;
   readonly previewing: boolean;
   stopAudio(): void;
 

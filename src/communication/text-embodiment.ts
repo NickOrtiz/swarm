@@ -70,7 +70,7 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
     case 'discover':
       return intent.variant === 'none'
         ? `${name} found nothing and shrugs.${intent.mock ? ' [mock preview]' : ''}`
-        : `${name} found something and zooms in on it.${intent.mock ? ' [mock preview]' : ''}`;
+        : `${name} found something${intent.alternates ? ` (best of ${intent.alternates + 1} results)` : ''} and zooms in on it, reading…${intent.mock ? ' [mock preview]' : ''}`;
     case 'listen':
       return `${name} is listening.`;
     case 'present': {

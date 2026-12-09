@@ -134,12 +134,13 @@ startLoop((dt) => {
 // ritual: a short pause, then the wake-up stretch.
 const autoplay = world.scenarios.find((s) => s.id === params.get('scenario'));
 const preview = params.get('preview');
-if (preview === 'retrieval-found' || preview === 'retrieval-none') {
+if (preview === 'retrieval-found' || preview === 'retrieval-none' || preview === 'retrieval-slow') {
   // Reference captures of the proposed retrieval animation: ?preview=retrieval-found&at=4000
   world.dispatch({ type: 'command.wake' });
   world.seek(3000);
   world.setPaused(false);
-  world.previewRetrieval(preview === 'retrieval-found');
+  world.previewRetrieval(preview !== 'retrieval-none', preview === 'retrieval-slow' ? { searchMs: 5000, readMs: 4000 } : {});
+  if (params.get('next')) world.previewNextResult();
   const at = Number(params.get('at'));
   if (at > 0) world.seek(at);
 } else if (autoplay) {

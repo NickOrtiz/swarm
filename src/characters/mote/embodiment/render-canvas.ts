@@ -61,8 +61,9 @@ export function renderMote(
 
   const [pr, pg, pb] = palette.particle;
   const [ar, ag, ab] = palette.accent;
+  const hl = body.highlightAmount;
   for (const p of body.particles) {
-    if (p.vis < 0.02 || p.id === body.highlightId) continue;
+    if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
     const alpha = Math.min(1, b * p.glow * p.vis * p.lum);
     if (alpha < 0.01) continue;
     const [r, g, bl] = p.accent ? [ar, ag, ab] : [pr, pg, pb];
@@ -72,23 +73,58 @@ export function renderMote(
     ctx.fill();
   }
 
-  // The result dot: accent colour, larger, with a soft halo while highlighted.
+  // Other available results: quieter accent dots with a slow, offset glimmer.
+  if (hl > 0.02) {
+    body.alternateIds.forEach((id, i) => {
+      const p = body.particles[id];
+      if (!p) return;
+      const glim = 0.7 + 0.3 * Math.sin(body.time * 1.6 + i * 2.1);
+      ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${Math.min(1, 0.75 * b * glim * hl + (1 - hl) * b * p.glow).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx(p.x), sy(p.y), base * p.size * (1 + 0.5 * hl), 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // The result dot: its own signature so it can't be mistaken for a sparkle —
+  // a double "heartbeat" pulse, a ripple ring and three tiny orbiting sparks.
   const hp = body.particles[body.highlightId];
   if (hp) {
-    const hl = body.highlightAmount;
     const x = sx(hp.x);
     const y = sy(hp.y);
-    const rad = base * hp.size * (1 + 1.6 * hl);
+    const calm = body.reducedMotion;
+    const t = body.time;
+    const beatT = (t % 1.4) / 1.4;
+    const beat = calm ? 0 : Math.exp(-(((beatT - 0.05) / 0.05) ** 2)) + 0.6 * Math.exp(-(((beatT - 0.2) / 0.05) ** 2));
+    const rad = base * hp.size * (1 + 1.6 * hl) * (1 + 0.25 * beat * hl);
     if (hl > 0.02) {
       const halo = ctx.createRadialGradient(x, y, 0, x, y, rad * 5);
-      halo.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${(0.35 * hl).toFixed(3)})`);
+      halo.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${((0.3 + 0.15 * beat) * hl).toFixed(3)})`);
       halo.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.arc(x, y, rad * 5, 0, Math.PI * 2);
       ctx.fill();
+      if (!calm) {
+        // Ripple: a thin ring expands and fades once per beat.
+        ctx.lineWidth = Math.max(1, rad * 0.15);
+        ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(0.5 * (1 - beatT) * hl).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, y, rad * (1.4 + 3 * beatT), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Orbiting sparks (slow and still-ish with reduced motion).
+      const spin = t * (calm ? 0.25 : 1.8);
+      for (let k = 0; k < 3; k++) {
+        const ang = spin + (k * Math.PI * 2) / 3;
+        const orb = rad * (2.3 + 0.25 * Math.sin(t * 2.4 + k));
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${(0.85 * hl).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(ang) * orb, y + Math.sin(ang) * orb, Math.max(0.8, rad * 0.18), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    const [r, g, bl] = hl > 0.02 ? [ar, ag, ab] : hp.accent ? [ar, ag, ab] : [pr, pg, pb];
+    const [r, g, bl] = hl > 0.02 || hp.accent ? [ar, ag, ab] : [pr, pg, pb];
     ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${Math.min(1, b * hp.glow * hp.vis * Math.max(hp.lum, hl)).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(x, y, rad, 0, Math.PI * 2);

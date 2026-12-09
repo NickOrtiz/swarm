@@ -287,7 +287,10 @@ describe('retrieval performance (proposal, mock preview)', () => {
   const step = (b: MoteBody, ms: number) => {
     for (let t = 0; t < ms; t += 16) b.step(16);
   };
-  it('search forms a ring; discover highlights one stable central dot and zooms in', () => {
+  const discover = (ref: string, alternates = 0) =>
+    ({ requestId: `d-${ref}`, kind: 'discover', intensity: 0.8, referenceId: ref, alternates, mock: true }) as const;
+
+  it('search forms a ring; discover highlights a stable dot and holds the zoom until the next intent', () => {
     const body = new MoteBody(3);
     body.setViewport(1200, 800);
     body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
@@ -295,21 +298,28 @@ describe('retrieval performance (proposal, mock preview)', () => {
     const c = body.center;
     const radii = body.particles.map((p) => Math.hypot(p.x - c.x, p.y - c.y));
     expect(radii.filter((r) => r > 0.7 && r < 1.05).length / radii.length).toBeGreaterThan(0.8);
-    body.perform({ requestId: 'd', kind: 'discover', intensity: 0.8, durationMs: 4600, referenceId: 'note-a', mock: true });
+    body.perform(discover('note-a', 2));
     step(body, 16);
     const id = body.highlightId;
     expect(id).toBeGreaterThanOrEqual(0);
-    step(body, 3300);
-    expect(body.camera.zoom).toBeGreaterThan(3);
-    expect(body.highlightAmount).toBeGreaterThan(0.8);
-    // Same result id → same dot (stable identity across runs).
+    expect(body.alternateIds).toHaveLength(2);
+    expect(body.alternateIds).not.toContain(id);
+    step(body, 3000);
+    expect(body.camera.zoom).toBeGreaterThan(4);
+    expect(body.highlightAmount).toBeGreaterThan(0.9);
+    step(body, 8000); // still reading: zoom holds
+    expect(body.camera.zoom).toBeGreaterThan(4);
     const again = new MoteBody(3);
     again.setViewport(1200, 800);
-    again.perform({ requestId: 'x', kind: 'discover', intensity: 0.8, durationMs: 4600, referenceId: 'note-a', mock: true });
+    again.perform(discover('note-a'));
     step(again, 16);
-    expect(again.highlightId).toBe(id);
+    expect(again.highlightId).toBe(id); // same result → same dot
+    body.perform({ requestId: 'p', kind: 'present', intensity: 0.7, durationMs: 4000, symbol: 'check', message: 'x' });
+    const fx = body.camera.x;
+    step(body, 100);
+    expect(Math.abs(body.camera.x - fx)).toBeLessThan(0.2); // no snap while zooming out
     step(body, 2000);
-    expect(body.camera.zoom).toBeLessThan(1.2);
+    expect(body.camera.zoom).toBeLessThan(1.05);
   });
 
   it('nothing found: no fake highlight, no zoom', () => {
@@ -324,8 +334,30 @@ describe('retrieval performance (proposal, mock preview)', () => {
   it('reduced motion keeps the zoom gentle', () => {
     const body = new MoteBody(3, { ...DEFAULT_TUNING, reducedMotion: true });
     body.setViewport(1200, 800);
-    body.perform({ requestId: 'd', kind: 'discover', intensity: 0.8, durationMs: 4600, referenceId: 'n', mock: true });
+    body.perform(discover('n'));
     step(body, 3300);
     expect(body.camera.zoom).toBeLessThan(1.35);
+  });
+
+  it('preview: spin ≥ 2 s (longer for a slow search), best result first, others on request', () => {
+    const w = makeWorld();
+    const lastIntent = () => { const c = w.text.calls.filter((x) => x.op === 'perform').at(-1); return c && c.op === 'perform' ? c.intent : undefined; };
+    const kinds = () => lastIntent()?.kind;
+    w.previewRetrieval(true, { searchMs: 500 });
+    ticks(w, 110); // ~1.76 s
+    expect(kinds()).toBe('search');
+    ticks(w, 20);
+    expect(kinds()).toBe('discover');
+    expect(w.previewResults).toEqual({ shown: 0, total: 3 });
+
+    w.previewRetrieval(true, { searchMs: 5000 });
+    ticks(w, 280); // ~4.5 s
+    expect(kinds()).toBe('search');
+
+    expect(w.previewNextResult()).toBe(true);
+    expect(w.previewResults).toEqual({ shown: 1, total: 3 });
+    ticks(w, 160); // reading done → present
+    expect(lastIntent()).toMatchObject({ kind: 'present', mock: true });
+    expect(lastIntent()!.message).toMatch(/Result 2 of 3.*mock preview.*2 other results/);
   });
 });

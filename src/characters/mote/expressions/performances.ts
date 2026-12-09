@@ -469,14 +469,13 @@ function searchPose(ctx: PerformanceContext): Pose {
  * None: the ring slows and collapses into a small shrug — no fake highlight.
  */
 function discoverPose(ctx: PerformanceContext): Pose {
-  const p = ctx.progress ?? Math.min(1, ctx.elapsed / 4);
-  const slow = 1 - seg(p, 0, 0.3);
   if (ctx.intent.variant === 'none') {
+    const p = ctx.progress ?? Math.min(1, ctx.elapsed / 2.6);
     const shrug = envelope(p, 0.35, 0.5, 0.7, 0.9);
     return {
       ...NEUTRAL,
       ring: 1 - seg(p, 0.1, 0.4),
-      ringSpin: 6 * slow,
+      ringSpin: 6 * (1 - seg(p, 0, 0.3)),
       sx: 1 + 0.15 * shrug,
       sy: 1 - 0.18 * shrug,
       oy: 0.08 * shrug,
@@ -484,14 +483,17 @@ function discoverPose(ctx: PerformanceContext): Pose {
       brightness: 0.75,
     };
   }
+  // Found: open-ended. The zoom holds on the result dot for as long as the
+  // result is still being read; the next intent (presenting) zooms back out.
+  const t = ctx.elapsed;
   return {
     ...NEUTRAL,
-    ring: 1 - seg(p, 0.2, 0.45),
-    ringSpin: 6 * slow,
-    highlight: seg(p, 0.15, 0.3) * (1 - seg(p, 0.92, 1)),
-    highlightPull: seg(p, 0.3, 0.5),
-    dim: seg(p, 0.2, 0.4) * (1 - seg(p, 0.85, 1)),
-    zoom: 1 + 4.5 * envelope(p, 0.45, 0.7, 0.8, 0.97),
+    ring: 1 - seg(t, 0.35, 0.9),
+    ringSpin: 6 * (1 - seg(t, 0, 0.7)),
+    highlight: seg(t, 0.2, 0.5),
+    highlightPull: seg(t, 0.5, 1.0),
+    dim: seg(t, 0.3, 0.7),
+    zoom: 1 + 4.5 * seg(t, 0.8, 1.6),
     liveliness: 0.5,
     brightness: 0.95,
   };

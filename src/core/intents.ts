@@ -51,6 +51,8 @@ export interface ExpressionIntent {
   reason?: string;
   /** True when the intent came from a mock/fixture event rather than a real source. */
   mock?: boolean;
-  /** Validated handle into a reference/gag catalog. */
+  /** Validated handle into a reference/gag catalog, or the id of a retrieved result. */
   referenceId?: string;
+  /** discover: further results available besides the one shown (the owner can ask for them). */
+  alternates?: number;
 }

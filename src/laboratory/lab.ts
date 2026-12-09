@@ -264,14 +264,18 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
   );
 
   // ── proposals: mock performance previews ───────────────────────────────
+  const nextResultBtn = btn('Next result →', () => world.previewNextResult());
   const proposals = section(
     'Proposals (mock previews)',
     h('p', { class: 'sub' }, 'Auditions of proposed performances. Not real retrieval — nothing is searched.'),
     h(
       'div',
       { class: 'grid-buttons' },
-      btn('Retrieval: found', () => world.previewRetrieval(true)),
+      btn('Retrieval: found (3 results)', () => world.previewRetrieval(true)),
+      btn('Retrieval: slow search (5 s)', () => world.previewRetrieval(true, { searchMs: 5000, readMs: 4000 })),
+      btn('Retrieval: one result', () => world.previewRetrieval(true, { results: 1 })),
       btn('Retrieval: nothing found', () => world.previewRetrieval(false)),
+      nextResultBtn,
     ),
   );
 
@@ -344,13 +348,16 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     stScenario.value = sc
       ? `${sc.scenario.title} ${(sc.progress * 100).toFixed(0)}%`
       : world.previewing
-        ? 'mock preview'
+        ? world.previewResults
+          ? `mock preview · result ${world.previewResults.shown + 1}/${world.previewResults.total}`
+          : 'mock preview'
         : world.recording
         ? 'recording'
         : world.paused
           ? 'paused'
           : 'live';
     humorSel.value = s.humor;
+    nextResultBtn.disabled = !(world.previewResults && world.previewResults.total > 1);
     const t = world.getTuning();
     for (const [key, { input, out }] of sliders) {
       if (document.activeElement !== input) input.value = String(t[key]);

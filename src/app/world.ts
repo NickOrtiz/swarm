@@ -39,6 +39,8 @@ export interface ConversationEntry {
 
 /** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
 const MIN_THINK_MS = 700;
+/** Director decision: the retrieval spin always lasts at least this long. */
+export const MIN_SEARCH_SPIN_MS = 2000;
 import { SCENARIOS } from '../../fixtures/scenarios';
 
 /**
@@ -89,7 +91,14 @@ export class World implements LabWorld {
   private entryCounter = 0;
   private readonly conversationL = new Set<() => void>();
   /** A mock performance audition that bypasses the runtime (Laboratory only). */
-  private preview: { steps: Array<{ intent: ExpressionIntent; ms: number }>; index: number; elapsed: number } | null = null;
+  private preview: {
+    steps: Array<{ intent: ExpressionIntent; ms: number }>;
+    index: number;
+    elapsed: number;
+    results: number;
+    shown: number;
+    readMs: number;
+  } | null = null;
 
   constructor(options: {
     seed: number;
@@ -295,22 +304,79 @@ export class World implements LabWorld {
   }
 
   /**
-   * Proposed M5 retrieval animation, as a labeled mock: loading spin, then a
-   * result dot lights up and the camera zooms in (or, with nothing found, a shrug).
-   * Drives the body directly; the runtime is held still until it ends.
+   * Proposed M5 retrieval animation, as a labeled mock (director notes 2026-12-08):
+   * - the loading spin lasts at least 2 s, longer if the search takes longer;
+   * - the zoom holds on the result dot for as long as the result is being read;
+   * - the best result is shown, with the others announced and available on request.
+   * Drives the body directly; the runtime is held still until it ends. Nothing is searched.
    */
-  previewRetrieval(found: boolean): void {
+  previewRetrieval(found: boolean, opts: { searchMs?: number; readMs?: number; results?: number } = {}): void {
     if (this.player || this.runtime.snapshot().state === 'stopped') return;
-    const id = (s: string) => `preview-${s}-${this.runtime.snapshot().now.toFixed(0)}`;
-    const steps: Array<{ intent: ExpressionIntent; ms: number }> = [
-      { intent: { requestId: id('search'), kind: 'search', intensity: 0.6, mock: true }, ms: 2000 },
-      found
-        ? { intent: { requestId: id('found'), kind: 'discover', intensity: 0.8, durationMs: 4600, referenceId: 'mock-note', mock: true }, ms: 4600 }
-        : { intent: { requestId: id('none'), kind: 'discover', intensity: 0.5, durationMs: 2600, variant: 'none', mock: true }, ms: 2600 },
+    const searchMs = Math.max(MIN_SEARCH_SPIN_MS, opts.searchMs ?? 1200);
+    const results = found ? Math.max(1, opts.results ?? 3) : 0;
+    this.preview = { steps: [], index: 0, elapsed: 0, results, shown: 0, readMs: opts.readMs ?? 2400 };
+    this.preview.steps.push({ intent: { requestId: this.previewId('search'), kind: 'search', intensity: 0.6, mock: true }, ms: searchMs });
+    if (found) this.preview.steps.push(...this.resultSteps(0));
+    else
+      this.preview.steps.push({
+        intent: { requestId: this.previewId('none'), kind: 'discover', intensity: 0.5, durationMs: 2600, variant: 'none', mock: true, message: 'No matching notes (mock preview).' },
+        ms: 2600,
+      });
+    this.startPreviewStep();
+  }
+
+  /** "Show me another one": zoom into the next-best result (mock preview only). */
+  previewNextResult(): boolean {
+    const pv = this.preview;
+    if (!pv || pv.results < 2) return false;
+    const next = (pv.shown + 1) % pv.results;
+    pv.steps = this.resultSteps(next);
+    pv.index = 0;
+    pv.elapsed = 0;
+    pv.shown = next;
+    this.startPreviewStep();
+    return true;
+  }
+
+  get previewResults(): { shown: number; total: number } | null {
+    return this.preview && this.preview.results > 0 ? { shown: this.preview.shown, total: this.preview.results } : null;
+  }
+
+  private resultSteps(k: number): Array<{ intent: ExpressionIntent; ms: number }> {
+    const pv = this.preview!;
+    const others = pv.results - 1;
+    const rank = k === 0 ? 'Best match' : `Result ${k + 1} of ${pv.results}`;
+    return [
+      {
+        intent: { requestId: this.previewId(`read-${k}`), kind: 'discover', intensity: 0.8, referenceId: `mock-note-${k}`, alternates: others, mock: true },
+        ms: pv.readMs,
+      },
+      {
+        intent: {
+          requestId: this.previewId(`show-${k}`),
+          kind: 'present',
+          intensity: 0.7,
+          durationMs: 4500,
+          symbol: 'check',
+          variant: 'answer',
+          mock: true,
+          message: `${rank}: “Sample note ${String.fromCharCode(65 + k)}” [mock preview — nothing was searched]${
+            others ? ` · ${others} other result${others > 1 ? 's' : ''} available — ask for “next result”.` : ''
+          }`,
+        },
+        ms: 4500,
+      },
     ];
-    this.preview = { steps, index: 0, elapsed: 0 };
-    this.body.perform(steps[0]!.intent);
-    this.text.perform(steps[0]!.intent);
+  }
+
+  private previewId(s: string): string {
+    return `preview-${s}-${this.runtime.snapshot().now.toFixed(0)}`;
+  }
+
+  private startPreviewStep(): void {
+    const step = this.preview!.steps[this.preview!.index]!;
+    this.body.perform(step.intent);
+    this.text.perform(step.intent);
     this.changed();
   }
 
@@ -320,10 +386,8 @@ export class World implements LabWorld {
     if (pv.elapsed < pv.steps[pv.index]!.ms) return;
     pv.index++;
     pv.elapsed = 0;
-    const next = pv.steps[pv.index];
-    if (!next) return this.endPreview();
-    this.body.perform(next.intent);
-    this.text.perform(next.intent);
+    if (!pv.steps[pv.index]) return this.endPreview();
+    this.startPreviewStep();
   }
 
   private endPreview(): void {

@@ -228,18 +228,21 @@ The Laboratory's **♪ Synthetic band (mock)** does the same without a mic. `?sc
 - The responder is intentionally tiny, and its replies will feel limited until M5.
 - Symbols were checked as still frames, not for timing or charm.
 
-### Proposal: retrieval performance (for M5 — needs director approval)
+### Proposal: retrieval performance (for M5)
 
-This was requested as a proposal and is implemented only as a **labeled mock preview**: Laboratory → *Proposals*, or `?preview=retrieval-found`. Nothing is searched.
+Direction approved by the owner on 2026-12-08. It is implemented only as a **labeled mock preview**: Laboratory → *Proposals*, or `?preview=retrieval-found` / `retrieval-slow` / `retrieval-none`, with `&next=1` to see the next result. Nothing is searched.
 
-1. **Search — loading spin.** When a real retrieval starts, the dots gather into a ring that spins up. A brighter "comet head" runs ahead and the tail fades behind it. The dots keep their angular order, so they never cross.
-2. **Discover — highlight and zoom.** The ring slows. One dot lights up in the accent colour with a soft halo while the rest dim. It drifts to the centre and the camera zooms in about 5.5×, then eases back out as the dots regroup.
-   - In M5, the dot is chosen by the **real result id**, and the same note always gets the same dot.
-   - The readable panel shows the actual title, path and freshness beside it.
-3. **Nothing found.** The ring collapses into a small shrug, with no highlight and no zoom. It never fakes a find, which fits the brief's "real IDs only" rule for the discovery dance.
-4. **Reduced motion.** The ring spins at 15% speed and the zoom is capped at about 1.3×.
+1. **Search — loading spin.** The dots gather into a ring and spin up. A brighter "comet head" runs ahead with a fading tail, and the dots never cross. **The spin lasts at least 2 s (`MIN_SEARCH_SPIN_MS`) and continues for as long as the search takes.**
+2. **Discover — highlight and zoom, held while reading.** The ring slows, one accent dot lights up, the rest dim, and the camera zooms in about 5.5×. **The zoom holds for as long as the result is still being retrieved or read.** The discover intent is open-ended, and the next intent (presenting) zooms back out smoothly, with the camera's focus kept so it doesn't snap.
+3. **The result dot has its own signature** so it can't be mistaken for an ordinary sparkle:
+   - a double "heartbeat" pulse
+   - a ripple ring on each beat
+   - three tiny orbiting sparks
 
-Open questions for you:
-- Should the zoom lead into showing the note (for example, the dot "opens" into the readable card)?
-- For multiple results, should several dots light up with the best one zoomed, or only the top result?
-- Is 2 s of spinning the right minimum, or should the spin last only as long as the real search?
+   With reduced motion there's no pulse or ripple, the sparks orbit slowly, and the zoom is capped at about 1.3×.
+4. **Best result first, others on request.** The best result is the one zoomed in on. The other results appear as quieter, glimmering accent dots. The readable reply says "Best match: … · 2 other results available — ask for "next result"". *Next result →* zooms into the next one ("Result 2 of 3").
+   - In M5 this becomes a "Next result" option in the conversation panel and a typed or spoken "next result".
+   - Each dot is chosen by the **real result id**, so the same note always gets the same dot.
+5. **Nothing found.** The ring collapses into a small shrug, with no highlight and no zoom. It never fakes a find, in line with the "real IDs only" rule.
+
+Still open: whether the zoomed dot should "open" into a readable note card, rather than the panel simply showing the note.
