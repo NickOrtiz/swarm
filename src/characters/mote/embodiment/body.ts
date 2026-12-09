@@ -84,6 +84,8 @@ export class MoteBody implements Embodiment, AudioReactive {
   private signCache: { text: string; assign: Map<number, Point>; pitch: number } | null = null;
   private smileAssign: Map<number, Point> = new Map();
   private puffIds: number[] = [];
+  /** Per-particle radial factor from the Spread control (indexed by id). */
+  private spreadFactor: Float64Array = new Float64Array(0);
   private audio: AudioFeatures | null = null;
   private beats = 0;
   private disposed = false;
@@ -134,8 +136,10 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   setTuning(next: MoteTuning): void {
     const rebuild = Math.round(next.density) !== this.particles.length;
+    const respread = next.spread !== this.tuning.spread;
     this.tuning = { ...next };
     if (rebuild) this.build();
+    else if (respread) this.computeSpread();
   }
 
   getTuning(): MoteTuning {
@@ -210,8 +214,9 @@ export class MoteBody implements Embodiment, AudioReactive {
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
       const wob = 0.09 * energy;
-      let lx = p.hx * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
-      let ly = p.hy * pose.sy * breath + wob * Math.cos(this.time * p.freq * 0.8 + p.phase * 1.3);
+      const k = this.spreadFactor[p.id] ?? 1;
+      let lx = p.hx * k * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
+      let ly = p.hy * k * pose.sy * breath + wob * Math.cos(this.time * p.freq * 0.8 + p.phase * 1.3);
 
       if (smileAmt > 0) {
         const spot = this.smileAssign.get(p.id);
@@ -368,7 +373,23 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.signCache = null;
     this.smileAssign = nearestAssignment(parts, SMILE_SPOTS);
     this.puffIds = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(0, PUFF_COUNT).map((p) => p.id);
+    this.computeSpread();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
+  }
+
+  /**
+   * Spread: a larger body and a flatter radial distribution (inner dots pushed
+   * outward), so dots sit further apart. Applied to home positions only.
+   */
+  private computeSpread(): void {
+    const s = this.tuning.spread;
+    const scale = lerp(0.9, 1.35, s);
+    const gamma = lerp(1.15, 0.65, s);
+    this.spreadFactor = new Float64Array(this.particles.length);
+    for (const p of this.particles) {
+      const r = Math.max(Math.hypot(p.hx, p.hy), 0.04);
+      this.spreadFactor[p.id] = scale * r ** (gamma - 1);
+    }
   }
 
   /** Map particle ids → sign dot positions, reusing the mapping while the text is unchanged. */

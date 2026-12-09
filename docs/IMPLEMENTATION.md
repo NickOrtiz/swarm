@@ -35,7 +35,8 @@ Keyboard: click the stage to poke · `W` wake · `S` sleep · `D` delight · hol
 Feedback: "more idle movement, smaller dots, more active even when idle… some bounce and silliness."
 
 - **Idle is alive:** Mote bobs on its toes with a squash at contact, shifts its weight side to side, churns internally and fidgets every ~3 s at the default activity. The eight original fidgets are hop, double-hop, look-around, shimmy, jelly wobble, spin, yawn-stretch and melt-and-pop. The schedule is deterministic per seed.
-- **New director control:** *Idle activity* (0–1, default 0.7). At 0 Mote is calm. Reduced motion scales it down to 40%.
+- **New director controls:** *Idle activity* (0–1, default 0.7; at 0 Mote is calm, and reduced motion scales it to 40%) and *Spread* (0–1, default 0.6), which sets how far apart the dots sit by enlarging the body and evening out the density. Spread applies live, without rebuilding particles.
+- **Ground shadow:** a faint soft ellipse that shrinks and fades as Mote leaves the ground. It replaces the earlier cyan band, which had hard rectangular edges.
 - **Sillier performances:**
   - **Delight** randomly picks a backflip with a splat landing, or a boing-boing-boing.
   - **Curiosity** does a double take and little excited bounces.

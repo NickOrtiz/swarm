@@ -14,6 +14,8 @@ export type MoteTuning = {
   elasticity: number;
   /** 0..1 — internal motion, breathing depth and shimmer. */
   energy: number;
+  /** 0..1 — how far apart the dots sit (body size and evenness). */
+  spread: number;
   /** 0..1 — how fidgety and bouncy Mote is while idle (hops, spins, wiggles). */
   activity: number;
   /** 0.25..3 — multiplies performance durations (applied by the runtime). */
@@ -38,6 +40,7 @@ export const MOTE_TUNING_CONTROLS: TuningControl[] = [
   { key: 'inertia', label: 'Inertia', min: 0, max: 1, step: 0.01, hint: 'how much the body lags and carries momentum' },
   { key: 'elasticity', label: 'Elasticity', min: 0, max: 1, step: 0.01, hint: 'overshoot and wobble' },
   { key: 'energy', label: 'Energy', min: 0, max: 1, step: 0.01, hint: 'internal motion and breathing' },
+  { key: 'spread', label: 'Spread', min: 0, max: 1, step: 0.01, hint: 'how far apart the dots sit' },
   { key: 'activity', label: 'Idle activity', min: 0, max: 1, step: 0.01, hint: 'bounce and fidgets while idle' },
   { key: 'timing', label: 'Timing', min: 0.5, max: 2, step: 0.05, hint: 'performance duration multiplier' },
 ];
@@ -48,6 +51,7 @@ export const DEFAULT_TUNING: MoteTuning = {
   inertia: 0.5,
   elasticity: 0.55,
   energy: 0.65,
+  spread: 0.6,
   activity: 0.7,
   timing: 1,
   reducedMotion: false,

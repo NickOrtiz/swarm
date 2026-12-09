@@ -36,16 +36,23 @@ export function renderMote(
   const base = Math.max(0.9, u * 0.021);
   const b = body.brightness;
 
-  // Soft shadow on the "floor" grounds the creature without a hard outline.
+  // Ground shadow: a faint soft ellipse under the body that shrinks and fades
+  // as Mote leaves the ground, so hops and jumps read as height.
   const c = body.center;
-  const floorY = oy + 1.35 * u;
   const lift = Math.max(0, -c.y);
-  const shadowAlpha = 0.16 * b * (1 / (1 + lift));
-  const grd = ctx.createRadialGradient(ox + c.x * u, floorY, 0, ox + c.x * u, floorY, u * (1.1 - Math.min(0.4, lift * 0.3)));
-  grd.addColorStop(0, `rgba(94, 214, 230, ${shadowAlpha.toFixed(3)})`);
-  grd.addColorStop(1, 'rgba(94, 214, 230, 0)');
+  const shadowAlpha = (0.09 * b) / (1 + 1.5 * lift);
+  const rx = u * (0.95 - Math.min(0.35, lift * 0.25));
+  ctx.save();
+  ctx.translate(ox + c.x * u, oy + 1.3 * u);
+  ctx.scale(1, 0.16);
+  const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  grd.addColorStop(0, `rgba(${palette.particle.join(', ')}, ${shadowAlpha.toFixed(3)})`);
+  grd.addColorStop(1, `rgba(${palette.particle.join(', ')}, 0)`);
   ctx.fillStyle = grd;
-  ctx.fillRect(ox + c.x * u - u * 1.2, floorY - u * 0.25, u * 2.4, u * 0.5);
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   const [pr, pg, pb] = palette.particle;
   const [ar, ag, ab] = palette.accent;

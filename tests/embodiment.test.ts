@@ -216,3 +216,27 @@ describe('Mote personality (idle liveliness)', () => {
     expect(ys[Math.floor(ys.length / 2)]!).toBeGreaterThan(0.2); // the body itself is low and compact
   });
 });
+
+describe('spread control', () => {
+  const meanNearest = (spread: number) => {
+    const body = new MoteBody(6, { ...DEFAULT_TUNING, spread, activity: 0, energy: 0 });
+    body.perform({ requestId: 'i', kind: 'idle', intensity: 0.3 });
+    for (let i = 0; i < 240; i++) body.step(16);
+    const ps = body.particles;
+    let sum = 0;
+    for (const a of ps) {
+      let best = Infinity;
+      for (const b of ps) if (a !== b) best = Math.min(best, Math.hypot(a.x - b.x, a.y - b.y));
+      sum += best;
+    }
+    return sum / ps.length;
+  };
+
+  it('more spread puts dots further apart, live (no rebuild)', () => {
+    expect(meanNearest(1)).toBeGreaterThan(meanNearest(0) * 1.3);
+    const body = new MoteBody(6);
+    const objects = [...body.particles];
+    body.setTuning({ ...DEFAULT_TUNING, spread: 0.9 });
+    expect(body.particles.every((p, i) => p === objects[i])).toBe(true);
+  });
+});
