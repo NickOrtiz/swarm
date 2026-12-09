@@ -146,3 +146,9 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .proposal { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; }
 .proposal .sub { margin: 0; }
 .citations a { color: var(--halo); }
+
+.ideas { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 6px; }
+.idea { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; background: rgba(8, 13, 25, 0.5); }
+.idea p { margin: 4px 0; }
+.idea.accepted { border-color: rgba(115, 234, 197, 0.5); }
+.idea.dismissed { opacity: 0.55; }

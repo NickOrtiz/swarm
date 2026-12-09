@@ -11,7 +11,7 @@ const vault = loadFixtureVault();
 describe('notes (untrusted data)', () => {
   it('loads the fixture vault with no skipped files, all labeled as fixtures', () => {
     expect(vault.skipped).toEqual([]);
-    expect(vault.index.size).toBe(11);
+    expect(vault.index.size).toBe(13);
     expect([...vault.index.notes.values()].every((n) => n.fixture)).toBe(true);
   });
 

@@ -491,3 +491,35 @@ The vault is bundled read-only with `import.meta.glob`.
 - Editing an Inbox note's status (review and promote) happens in Obsidian. Mote never edits existing notes.
 - Without a model, answers quote the source rather than synthesise.
 - A real Obsidian vault will need the `assess.ts` thresholds tuned.
+
+
+## M7 — Creative partner (2026-12-08)
+
+**Gate:** one cross-domain idea becomes an actionable artifact and leads to real creative work.
+- **Met:** the artifact part is tested end to end.
+- **Yours to do:** the "real creative work" part. Take a brief and make the thing.
+
+**How it works (template-based, no AI, labelled in the reply):**
+1. **Your request.** "Give me an experiment involving guitar, AI and video", "inspire me", "what should I film?", "more ideas" or "show my ideas".
+2. **Domain detection:** music, AI, video, visual, code or writing.
+3. **A real context search** of your project notes (`type: project`) and knowledge notes. It uses the same choreography as M5: a search spin of at least 2 s, then a zoom on a real note.
+4. **Three ideas** ranked from a catalogue of **8 original experiment patterns** (`src/creative/patterns.ts`). They're filled in from your most relevant project and note, and cite only real notes. They're deterministic, and "more ideas" rotates to the next set.
+5. **Accept / Later / Dismiss** on each card. States persist in `localStorage` (`swarm.ideas.v1`). Accepting makes Mote celebrate.
+6. **Accepted ideas** produce a **Brief → Outline → Shot list (timed) → Next steps → Drawn from ([[note links]])** Markdown artifact. Options:
+   - **Download brief (.md)**
+   - **Save brief to Inbox**: provisional `type: brief`, never overwrites, outcome reported after the store confirms
+7. "Show my ideas" lists accepted, deferred and undecided ideas, hiding dismissed ones.
+
+**Fixture context:** two project notes were added: `proj-riff-videos` and `proj-swarm-demos`. The vault now has 13 notes.
+
+**Verified:**
+- 169 tests:
+  - domains, context, determinism, the "more" rotation
+  - every pattern builds a parseable provisional brief
+  - responder routing vs advice
+  - the World flow ask → ideas → accept → artifact → save → duplicate refused → new session keeps the states
+- Smoke: 66 checks, including UI idea cards → accept → save brief.
+
+**Limitations:**
+- The ideas are only as varied as 8 hand-written patterns. A model-backed generator, given your notes as context, is the obvious upgrade and needs your provider approval.
+- Ideas aren't yet surfaced proactively. M8 adds that, opt-in.

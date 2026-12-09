@@ -202,7 +202,7 @@ check('reply presented (HI!)', Boolean(await until('swarm.snapshot().current && 
 check('conversation panel shows both turns, labeled scripted', (await ev('(() => { const p = document.querySelector(".convo"); return !p.hidden && p.querySelectorAll("li").length === 2 && /SCRIPTED/.test(p.textContent); })()')) === true);
 await until('swarm.snapshot().state === "idle"', 8000);
 // ── Knowledge (M5): real local search over the labeled fixture vault ──
-check('fixture vault labeled in the Habitat', (await ev('[...document.querySelectorAll(".chip, .chip-btn")].some((c) => /fixture vault \\(11\\)/.test(c.textContent))')) === true);
+check('fixture vault labeled in the Habitat', (await ev('[...document.querySelectorAll(".chip, .chip-btn")].some((c) => /fixture vault \\(13\\)/.test(c.textContent))')) === true);
 await send_('What does array_merge do with numeric keys?');
 check('missing topic → search spin', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "search"', 2000)));
 check('missing topic → shrug, nothing faked', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.variant === "none"', 4000)));
@@ -243,6 +243,17 @@ if (process.env.SMOKE_NETWORK === '1') {
   await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent === 'Turn off').click()`);
   check('turn off clears weather and forgets the city', (await ev(`swarm.snapshot().context.weather === null && JSON.parse(localStorage.getItem('swarm.weather.v1')).mode === 'off'`)) === true);
 }
+
+// ── Creative partner (M7) ──
+await until('swarm.snapshot().state === "idle"', 12000);
+await send_('Give me an experiment involving guitar, AI and video');
+check('ideas → three idea cards citing project notes', Boolean(await until(`(() => { const l = [...document.querySelectorAll('.convo li')].at(-1); return l && l.querySelectorAll('.idea').length === 3 && /proj-riff-videos/.test(l.textContent); })()`, 7000)));
+await ev(`[...document.querySelectorAll('.convo li:last-child .idea button')].find((b) => b.textContent === 'Accept').click()`);
+check('accept → brief actions', Boolean(await until(`[...document.querySelectorAll('.convo li:last-child .idea.accepted button')].some((b) => /Download brief/.test(b.textContent))`, 2000)));
+await shot('m7-ideas');
+await ev(`[...document.querySelectorAll('.convo li:last-child .idea.accepted button')].find((b) => /Save brief/.test(b.textContent)).click()`);
+check('save brief → local inbox', Boolean(await until(`JSON.parse(localStorage.getItem('swarm.inbox.v1') || '[]').some((f) => f.path.startsWith('Inbox/brief-'))`, 3000)));
+await ev(`localStorage.removeItem('swarm.inbox.v1'); localStorage.removeItem('swarm.ideas.v1'); true`);
 
 // ── Learning loop (M6) ──
 check('notes panel: research off by default', (await ev(`(() => { const c = document.querySelector('[aria-controls="notes-panel"]'); return !!c && /fixture vault/.test(c.textContent) && !/research on/.test(c.textContent) && swarm.researchEnabled === false; })()`)) === true);

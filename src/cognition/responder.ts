@@ -28,7 +28,7 @@ export interface Response {
   result: RequestResult;
   action?: AllowedAction;
   /** The prompt needs the knowledge orchestrator: a real search, or the next already-retrieved result. */
-  knowledge?: { kind: 'search'; query: string } | { kind: 'next' };
+  knowledge?: { kind: 'search'; query: string } | { kind: 'next' } | { kind: 'create'; query: string; more?: boolean } | { kind: 'ideas' };
 }
 
 /** What a responder may know about the moment: local time and ambient context. Never the vault or the user's data. */

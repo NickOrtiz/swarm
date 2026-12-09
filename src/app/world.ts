@@ -50,6 +50,7 @@ import {
   type VaultFile,
 } from '../knowledge';
 import type { InboxStore } from './inbox';
+import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
 import { MAX_RETRIEVED, parseRequestResult, type RequestResult } from '../core';
 
 /** A cited note, as shown in the conversation panel (plain text only). */
@@ -76,6 +77,8 @@ export interface ConversationEntry {
   more?: number;
   /** External sources shown with the reply (validated https links). */
   links?: Array<{ text: string; href: string; license?: string }>;
+  /** Ideas offered in this reply (M7), with their current status. */
+  ideas?: IdeaView[];
   /** A provisional Inbox note drafted from research. */
   proposal?: { noteId: string; path: string; title: string; status: ProposalStatus; store: string };
 }
@@ -90,6 +93,18 @@ const RESEARCH_KEY = 'swarm.research.v1';
 const AUTOSAVE_KEY = 'swarm.inbox.autosave.v1';
 /** Give up on an external lookup after this long (the request then reports failure honestly). */
 const RESEARCH_TIMEOUT_MS = 12_000;
+
+const IDEAS_KEY = 'swarm.ideas.v1';
+export type IdeaStatus = 'new' | 'accepted' | 'deferred' | 'dismissed';
+export interface IdeaView {
+  id: string;
+  title: string;
+  pitch: string;
+  effort: string;
+  firstStep: string;
+  domains: string[];
+  status: IdeaStatus;
+}
 
 export type ProposalStatus = 'proposed' | 'saved' | 'duplicate' | 'rejected' | 'removed' | 'failed';
 /** Storage keys for the daily word ritual: the setting and the last local date it ran. */
@@ -296,6 +311,7 @@ export class World implements LabWorld {
     }
     this.flushReplies();
     this.advanceKnowledge();
+    this.advanceCreative();
     this.maybeDailyWord(dt);
     this.contextCheckInMs -= realDtMs;
     if (this.contextCheckInMs <= 0) {
@@ -691,9 +707,133 @@ export class World implements LabWorld {
       this.job = { id, query: last.assessment.query, phase: 'read', at: now + READ_MS, assessment: last.assessment, focus: next };
       return;
     }
+    if (k.kind === 'ideas') {
+      this.finishIdeaList(id);
+      return;
+    }
+    if (k.kind === 'create') {
+      // A real search of the owner's project and knowledge notes for context.
+      const domains = detectDomains(k.query);
+      const ctx = gatherContext(vault.index, domains, k.query);
+      this.ideaRound = k.more ? this.ideaRound + 1 : 0;
+      const domainsUsed = k.more && this.lastIdeaDomains ? this.lastIdeaDomains : domains;
+      this.lastIdeaDomains = domainsUsed;
+      const ideas = generateIdeas(domainsUsed, k.more && this.lastIdeaCtx ? this.lastIdeaCtx : ctx, this.ideaRound);
+      if (!k.more) this.lastIdeaCtx = ctx;
+      this.dispatch({ type: 'knowledge.search.started', requestId: id });
+      this.creative = { id, ideas, domains: domainsUsed, at: now + SEARCH_SPIN_MS, phase: 'search' };
+      return;
+    }
     const assessment = assess(vault.index, k.query, this.clock());
     this.dispatch({ type: 'knowledge.search.started', requestId: id });
     this.job = { id, query: k.query, phase: 'search', at: now + SEARCH_SPIN_MS, assessment, focus: 0 };
+  }
+
+  // ── creative partner (M7): template ideas from the owner's notes ─────────
+
+  private creative: { id: string; ideas: Idea[]; domains: Domain[]; at: number; phase: 'search' | 'read' } | null = null;
+  private ideaRound = 0;
+  private lastIdeaDomains: Domain[] | null = null;
+  private lastIdeaCtx: IdeaContext | null = null;
+
+  private advanceCreative(): void {
+    const c = this.creative;
+    if (!c) return;
+    const s = this.runtime.snapshot();
+    if (s.pendingRequest !== c.id) {
+      this.creative = null;
+      return;
+    }
+    if (s.now < c.at) return;
+    const ids = [...new Set(c.ideas.flatMap((i) => i.sources))].filter((x) => this.vault?.index.notes.has(x));
+    if (c.phase === 'search') {
+      this.dispatch({ type: 'knowledge.search.completed', requestId: c.id, documentIds: ids.slice(0, MAX_RETRIEVED), sufficiency: ids.length ? 'partial' : 'none', freshness: 'unknown' });
+      c.phase = 'read';
+      c.at = s.now + (ids.length ? READ_MS : NOTHING_FOUND_MS);
+      return;
+    }
+    this.creative = null;
+    for (const i of c.ideas) this.rememberIdea(i, 'new');
+    const lines = c.ideas.map((i, n) => `${n + 1}. ${i.title} (${i.effort}) — ${i.pitch}`);
+    const message = `Ideas for ${c.domains.length ? c.domains.join(' + ') : 'you'}, from ${ids.length ? 'your notes' : 'general patterns (no notes matched)'} (template-based, no AI): ${lines.join(' ')} Accept one and I'll write a brief and shot list.`;
+    this.finishWith(c.id, { tone: 'answer', caption: 'IDEAS', message: message.slice(0, 2000), source: 'knowledge', ...(ids.length ? { citations: ids.slice(0, 5) } : {}) }, 0, {
+      ideas: c.ideas.map((i) => this.ideaView(i)),
+    });
+  }
+
+  private ideaStore(): Array<{ idea: Idea; status: IdeaStatus; at: string }> {
+    try {
+      const raw = JSON.parse(this.storage.getItem(IDEAS_KEY) ?? '[]') as unknown;
+      return Array.isArray(raw) ? (raw as Array<{ idea: Idea; status: IdeaStatus; at: string }>).filter((x) => x && typeof x.idea?.id === 'string' && PATTERNS.some((p) => p.id === x.idea.patternId)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private rememberIdea(idea: Idea, status: IdeaStatus): void {
+    const all = this.ideaStore();
+    const existing = all.find((x) => x.idea.id === idea.id);
+    if (existing) {
+      if (status !== 'new') existing.status = status;
+    } else all.push({ idea, status, at: isoDay(this.clock()) });
+    this.storage.setItem(IDEAS_KEY, JSON.stringify(all.slice(-100)));
+  }
+
+  private ideaView(i: Idea): IdeaView {
+    const st = this.ideaStore().find((x) => x.idea.id === i.id)?.status ?? 'new';
+    return { id: i.id, title: i.title, pitch: i.pitch, effort: i.effort, firstStep: i.firstStep, domains: i.domains, status: st };
+  }
+
+  /** Accept, defer or dismiss an idea. Accepting earns a small delight. */
+  setIdeaStatus(ideaId: string, status: Exclude<IdeaStatus, 'new'>): void {
+    const rec = this.ideaStore().find((x) => x.idea.id === ideaId);
+    if (!rec) return;
+    this.rememberIdea(rec.idea, status);
+    for (const e of this.conversation) if (e.ideas) e.ideas = e.ideas.map((v) => (v.id === ideaId ? { ...v, status } : v));
+    this.conversationL.forEach((f) => f());
+    if (status === 'accepted' && ['idle', 'presenting'].includes(this.runtime.snapshot().state)) this.dispatch({ type: 'command.delight' });
+  }
+
+  /** The brief / outline / shot list for an accepted idea (Markdown). */
+  artifactFor(ideaId: string): { fileName: string; markdown: string } | null {
+    const rec = this.ideaStore().find((x) => x.idea.id === ideaId);
+    return rec && rec.status === 'accepted' ? buildArtifact(rec.idea, this.vault?.index ?? null, isoDay(this.clock())) : null;
+  }
+
+  /** Save an accepted idea's brief to the Inbox (provisional; never overwrites). */
+  async saveArtifact(ideaId: string): Promise<'saved' | 'duplicate' | 'failed'> {
+    const art = this.artifactFor(ideaId);
+    if (!art || !this.inbox) return 'failed';
+    const file = { path: `Inbox/${art.fileName}`, text: art.markdown };
+    let status: 'saved' | 'duplicate' | 'failed';
+    try {
+      status = await this.inbox.write(file);
+    } catch {
+      status = 'failed';
+    }
+    const noteId = art.fileName.replace(/\.md$/, '');
+    this.dispatch({ type: 'knowledge.write.completed', noteId, status });
+    if (status === 'saved' && this.vault) this.vault = this.addFiles(this.vault, [file]);
+    this.log({
+      role: 'character',
+      source: 'knowledge',
+      text: status === 'saved' ? `Saved the brief to ${file.path} (${this.inbox.label}).` : status === 'duplicate' ? `${file.path} already exists; I never overwrite notes.` : 'Saving the brief failed. Nothing was written.',
+    });
+    return status;
+  }
+
+  get ideas(): Array<{ idea: Idea; status: IdeaStatus; at: string }> {
+    return this.ideaStore();
+  }
+
+  private finishIdeaList(id: string): void {
+    const all = this.ideaStore().filter((x) => x.status !== 'dismissed');
+    const order: IdeaStatus[] = ['accepted', 'deferred', 'new'];
+    all.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+    const message = all.length
+      ? `Your ideas: ${all.slice(0, 8).map((x) => `${x.idea.title} (${x.status === 'new' ? 'not decided' : x.status})`).join('; ')}.`
+      : 'No ideas yet. Ask me for an experiment, e.g. “an experiment with guitar, AI and video”.';
+    this.finishWith(id, { tone: 'answer', symbol: 'lightbulb', message, source: 'knowledge' }, 0, all.length ? { ideas: all.slice(0, 8).map((x) => this.ideaView(x.idea)) } : {});
   }
 
   private advanceKnowledge(): void {
@@ -887,7 +1027,7 @@ export class World implements LabWorld {
   }
 
   /** Validate and present a knowledge result; log it with readable citations. */
-  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal'> = {}): void {
+  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal' | 'ideas'> = {}): void {
     let result: RequestResult;
     try {
       result = parseRequestResult(raw);

@@ -70,7 +70,11 @@ export interface HabitatBindings {
       more?: number;
       links?: ReadonlyArray<{ text: string; href: string; license?: string }>;
       proposal?: { noteId: string; path: string; title: string; status: string; store: string };
+      ideas?: ReadonlyArray<{ id: string; title: string; pitch: string; effort: string; firstStep: string; status: string }>;
     }>;
+    ideaAction(id: string, status: 'accepted' | 'deferred' | 'dismissed'): void;
+    briefFor(id: string): { fileName: string; markdown: string } | null;
+    saveBrief(id: string): void;
     saveProposal(noteId: string): void;
     discardProposal(noteId: string): void;
     undoSave(noteId: string): void;
@@ -215,6 +219,16 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   };
   void checkSpeech();
 
+  const downloadBrief = (id: string) => {
+    const art = b.conversation.briefFor(id);
+    if (!art) return;
+    const url = URL.createObjectURL(new Blob([art.markdown], { type: 'text/markdown' }));
+    const a = h('a', { href: url, download: art.fileName });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const renderConvo = () => {
     const entries = b.conversation.entries();
     convo.hidden = entries.length === 0;
@@ -259,6 +273,36 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
                 ...e.links
                   .filter((l) => /^https:\/\/[a-z]+\.wikipedia\.org\//.test(l.href))
                   .map((l) => h('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer' }, `${l.text}${l.license ? ` (${l.license})` : ''}`)),
+              )
+            : null,
+          e.ideas?.length
+            ? h(
+                'div',
+                { class: 'ideas' },
+                ...e.ideas.map((i) =>
+                  h(
+                    'div',
+                    { class: `idea ${i.status}` },
+                    h('strong', {}, i.title),
+                    h('span', { class: 'sub' }, ` · ${i.effort} · ${i.status === 'new' ? 'undecided' : i.status}`),
+                    h('p', {}, i.pitch),
+                    i.status === 'accepted' ? h('p', { class: 'sub' }, `First step: ${i.firstStep}`) : null,
+                    h(
+                      'div',
+                      { class: 'controls' },
+                      ...(i.status === 'accepted'
+                        ? [
+                            h('button', { type: 'button', onclick: () => downloadBrief(i.id) }, 'Download brief (.md)'),
+                            h('button', { type: 'button', onclick: () => b.conversation.saveBrief(i.id) }, 'Save brief to Inbox'),
+                          ]
+                        : [
+                            h('button', { type: 'button', onclick: () => b.conversation.ideaAction(i.id, 'accepted') }, 'Accept'),
+                            i.status !== 'deferred' ? h('button', { type: 'button', onclick: () => b.conversation.ideaAction(i.id, 'deferred') }, 'Later') : null,
+                            i.status !== 'dismissed' ? h('button', { type: 'button', onclick: () => b.conversation.ideaAction(i.id, 'dismissed') }, 'Dismiss') : null,
+                          ]),
+                    ),
+                  ),
+                ),
               )
             : null,
           e.proposal

@@ -56,6 +56,17 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
     });
   }
 
+  // Creative partner (M7): ideas from the owner's projects and notes.
+  if (has(/^(my|show( me)?( my)?|list( my)?|saved|deferred) ideas\b|\bideas (list|so far)\b/)) {
+    return { ...say({ tone: 'answer', symbol: 'lightbulb', message: 'No ideas saved yet.' }), knowledge: { kind: 'ideas' } };
+  }
+  if (has(/\b(more|other|different|another) (ideas?|experiments?)\b/)) {
+    return { ...say({ tone: 'answer', symbol: 'lightbulb', message: 'I need notes to draw ideas from.' }), knowledge: { kind: 'create', query: prompt.trim(), more: true } };
+  }
+  if (has(/\b(ideas?|experiments?|brainstorm|inspire me|project idea)\b|\bwhat should i (make|create|build|film|record|shoot|play)\b/)) {
+    return { ...say({ tone: 'answer', symbol: 'lightbulb', message: 'I need notes to draw ideas from.' }), knowledge: { kind: 'create', query: prompt.trim() } };
+  }
+
   // Knowledge: explicit searches and "next result".
   if (has(/^(next|another|other|more)( one| result| results| match| note)?$|\b(next|another|other) (result|match|note)s?\b|\bshow me (the )?(next|another|other)\b/)) {
     return {
