@@ -1,4 +1,6 @@
 import type { RuntimeSnapshot } from '../core';
+import type { WeatherState } from '../app/weather';
+import type { Place } from '../perception/weather';
 import { h } from '../hosts/browser/dom';
 
 /**
@@ -16,6 +18,14 @@ export interface HabitatBindings {
   setReducedMotion(v: boolean): void;
   isLabOpen(): boolean;
   toggleLab(): void;
+  weather: {
+    state(): WeatherState;
+    onChange(l: (s: WeatherState) => void): () => void;
+    useLocation(): Promise<void>;
+    searchCity(name: string): Promise<Place[]>;
+    useCity(place: Place): Promise<void>;
+    turnOff(): void;
+  };
   audio: {
     status(): { source: 'microphone' | 'synthetic' | null; label: string; mock: boolean; level: number; active: boolean; error: string | null; available: boolean };
     startMicrophone(deviceId?: string): Promise<void>;
@@ -137,6 +147,76 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   const privacyBtn = h('button', { type: 'button', class: 'privacy' });
   const reducedBtn = h('button', { type: 'button', 'aria-pressed': 'false' }, 'Reduced motion');
   const labBtn = h('button', { type: 'button', 'aria-pressed': 'false' }, 'Laboratory (L)');
+  // ── weather (opt-in, Open-Meteo) ────────────────────────────────────────
+  const ICON: Record<string, string> = { clear: '☀', clouds: '☁', rain: '🌧', snow: '❄', storm: '⛈', fog: '🌫', wind: '🌬' };
+  const weatherBtn = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'weather-panel' }, 'Weather');
+  const weatherChip = h('span', { class: 'chip', role: 'status', hidden: true });
+  const credits = h('span', { class: 'credits' });
+  const cityInput = h('input', { type: 'text', maxlength: 80, placeholder: 'City (e.g. Portland, Oregon)', 'aria-label': 'City for weather' });
+  const cityResults = h('div', { class: 'grid-buttons' });
+  const weatherMsg = h('span', { class: 'audio-msg', role: 'status' });
+  const cityForm = h('form', { class: 'prompt' }, cityInput, h('button', { type: 'submit' }, 'Find'));
+  cityForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    weatherMsg.textContent = 'Searching…';
+    try {
+      const places = await b.weather.searchCity(cityInput.value);
+      weatherMsg.textContent = places.length ? 'Pick one:' : 'No matches. Try adding a region or country, e.g. “Springfield, Illinois”.';
+      cityResults.replaceChildren(
+        ...places.map((p) =>
+          h('button', { type: 'button', onclick: () => void b.weather.useCity(p).then(() => cityResults.replaceChildren()) }, p.label),
+        ),
+      );
+    } catch (e) {
+      weatherMsg.textContent = `City search failed: ${(e as Error).message}`;
+    }
+  });
+  const weatherPanel = h(
+    'div',
+    { class: 'weather-panel', id: 'weather-panel', hidden: true },
+    h(
+      'p',
+      { class: 'sub' },
+      'Local weather lets Mote react to rain, snow, sun and wind. It sends a rounded location (about 11 km) or the city you type to Open-Meteo every 30 minutes. Nothing else is sent. Off by default.',
+    ),
+    h(
+      'div',
+      { class: 'controls' },
+      h('button', { type: 'button', onclick: () => void b.weather.useLocation() }, 'Use my location'),
+      h('button', { type: 'button', onclick: () => b.weather.turnOff() }, 'Turn off'),
+    ),
+    cityForm,
+    cityResults,
+    weatherMsg,
+  );
+  weatherBtn.addEventListener('click', () => {
+    weatherPanel.hidden = !weatherPanel.hidden;
+    weatherBtn.setAttribute('aria-expanded', String(!weatherPanel.hidden));
+  });
+  const renderWeather = (w: WeatherState) => {
+    const on = w.mode !== 'off';
+    weatherChip.hidden = !on || !w.reading;
+    if (w.reading) {
+      weatherChip.textContent = `${ICON[w.reading.condition] ?? ''} ${w.reading.condition} · ${Math.round(w.reading.temperatureC)}°C · ${w.place ?? ''}`;
+      weatherChip.title = `Observed ${w.reading.observedAt} (provider time). Refreshes every 30 minutes.`;
+    }
+    credits.replaceChildren(
+      ...w.credits.map((c) => h('a', { href: c.href, target: '_blank', rel: 'noopener noreferrer' }, c.text)),
+    );
+    weatherBtn.textContent = on ? 'Weather ●' : 'Weather';
+    netChip.textContent = on ? 'online: weather' : 'offline';
+    netChip.title = on ? 'Only the weather request goes online (Open-Meteo). No AI.' : 'No network or AI is used.';
+    if (w.status === 'locating') weatherMsg.textContent = 'Asking the browser for your location…';
+    else if (w.status === 'loading') weatherMsg.textContent = 'Fetching weather…';
+    else if (w.error) weatherMsg.textContent = w.error;
+    else if (w.status === 'ok') weatherMsg.textContent = '';
+    if (w.status === 'need-city') {
+      weatherPanel.hidden = false;
+      cityInput.focus();
+    }
+  };
+  const netChip = h('span', { class: 'chip', title: 'No network or AI is used.' }, 'offline');
+
   const micBtn = h('button', { type: 'button', class: 'mic', 'aria-pressed': 'false' });
   const micChip = h('span', { class: 'chip mic-chip', role: 'status' });
   const meter = h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { class: 'meter-fill' }));
@@ -185,7 +265,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         inputSel,
         micChip,
         meter,
-        h('span', { class: 'chip', title: 'No network or AI is used.' }, 'offline'),
+        netChip,
+        weatherBtn,
+        weatherChip,
         privacyBtn,
         reducedBtn,
         labBtn,
@@ -196,6 +278,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         'Click to poke · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · Esc privacy stop · P resume',
       ),
       audioMsg,
+      weatherPanel,
+      credits,
       h('div', { class: 'controls' }, speechLabel, speechInstall, speechNote),
     ),
   );
@@ -232,6 +316,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   });
   const offChange = b.onChange(refresh);
   const offConvo = b.conversation.onChange(renderConvo);
+  const offWeather = b.weather.onChange(renderWeather);
+  renderWeather(b.weather.state());
   renderConvo();
   const timer = window.setInterval(refresh, 100);
   refresh();
@@ -242,6 +328,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       offText();
       offChange();
       offConvo();
+      offWeather();
       clearInterval(timer);
     },
   };

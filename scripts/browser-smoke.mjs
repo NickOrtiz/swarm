@@ -208,6 +208,19 @@ await key('Escape', 'Escape'); await sleep(50);
 await key('p', 'KeyP');
 results.push('INFO  push-to-talk: ' + (await ev('document.querySelector(".speech").nextElementSibling.nextElementSibling.textContent')));
 
+// ── Weather (opt-in network check: SMOKE_NETWORK=1; uses the generic city "Berlin") ──
+check('weather is off by default', (await ev('document.querySelector(".habitat-bar .chip:not([hidden])") && [...document.querySelectorAll(".chip")].some((c) => c.textContent === "offline")')) === true);
+if (process.env.SMOKE_NETWORK === '1') {
+  await ev(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.startsWith('Weather')); b.click(); const i = document.querySelector('input[aria-label="City for weather"]'); i.value = 'Berlin'; i.form.requestSubmit(); return true; })()`);
+  check('city search returns places', Boolean(await until(`[...document.querySelectorAll('#weather-panel .grid-buttons button')].length > 0`, 8000)));
+  await ev(`document.querySelector('#weather-panel .grid-buttons button').click()`);
+  check('live weather chip with Open-Meteo credit', Boolean(await until(`[...document.querySelectorAll('.chip')].some((c) => !c.hidden && /°C/.test(c.textContent)) && /Open-Meteo/.test(document.querySelector('.credits').textContent)`, 8000)));
+  check('runtime got live (non-mock) weather', (await ev('(() => { const w = swarm.snapshot().context.weather; return !!w && w.mock === false; })()')) === true);
+  results.push('INFO  weather: ' + (await ev(`[...document.querySelectorAll('.chip')].find((c) => /°C/.test(c.textContent)).textContent`)));
+  await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent === 'Turn off').click()`);
+  check('turn off clears weather and forgets the city', (await ev(`swarm.snapshot().context.weather === null && JSON.parse(localStorage.getItem('swarm.weather.v1')).mode === 'off'`)) === true);
+}
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');

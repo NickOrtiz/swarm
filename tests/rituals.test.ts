@@ -135,5 +135,5 @@ describe('daily word ritual', () => {
     off.w.setDailyWord(false);
     idle(off.w, 40);
     expect(off.w.conversation).toHaveLength(0);
-  });
+  }, 30_000); // several simulated idle minutes
 });

@@ -6,6 +6,8 @@ import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
 import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
 import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
+import { openMeteo } from './hosts/browser/open-meteo';
+import { WeatherController } from './app/weather';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 
@@ -30,6 +32,12 @@ const world = new World({
   openMicrophone: (deviceId) => MicrophoneSource.open(deviceId),
   openSpeech: onDeviceSpeech(),
 });
+// Local weather: off until the owner opts in (browser location, or a typed city).
+const weather = new WeatherController(openMeteo, storage, {
+  onReading: (r) => world.setLiveWeather(r?.condition ?? null),
+  paused: () => world.snapshot().state === 'stopped',
+});
+void weather.restore();
 // Push-to-talk is off until the owner opts in (and only if on-device recognition exists).
 let speechEnabled = false;
 
@@ -72,6 +80,14 @@ const habitat = mountHabitat(habitatEl, {
     startMicrophone: (id) => world.startMicrophone(id),
     stop: () => world.stopAudio(),
     listInputs: listAudioInputs,
+  },
+  weather: {
+    state: () => weather.snapshot,
+    onChange: (l) => weather.onChange(l),
+    useLocation: () => weather.useLocation(),
+    searchCity: (name) => weather.searchCity(name),
+    useCity: (p) => weather.useCity(p),
+    turnOff: () => weather.turnOff(),
   },
   conversation: {
     entries: () => world.conversation,

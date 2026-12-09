@@ -102,3 +102,8 @@ body.privacy-stopped .stage { box-shadow: inset 0 0 0 2px var(--stop); }
 .convo-list .sign-chip { grid-column: 2; justify-self: start; font: 600 11px ui-monospace, Menlo, monospace; letter-spacing: 0.1em; color: var(--accent); border: 1px solid #2c5560; border-radius: 4px; padding: 0 5px; }
 button.link { background: none; border: none; color: var(--accent); padding: 0 4px; font-size: 12px; }
 .speech { margin: 0; }
+
+.weather-panel { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; display: grid; gap: 6px; max-width: 640px; }
+.weather-panel[hidden] { display: none; }
+.credits { font-size: 11px; color: var(--muted); display: flex; gap: 10px; }
+.credits a { color: var(--muted); }

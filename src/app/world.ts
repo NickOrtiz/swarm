@@ -109,7 +109,9 @@ export class World implements LabWorld {
   private ritualCounter = 0;
   private contextSent = '';
   private contextCheckInMs = 0;
+  /** Lab override (mock) takes precedence over live weather. */
   private weather: { condition: WeatherCondition; mock: boolean } | null = null;
+  private liveWeather: { condition: WeatherCondition; mock: boolean } | null = null;
   private occasionOverride: string[] | null = null;
   private entryCounter = 0;
   private readonly conversationL = new Set<() => void>();
@@ -252,11 +254,18 @@ export class World implements LabWorld {
   private syncContext(): void {
     if (this.player || this.runtime.snapshot().state === 'stopped') return;
     const now = this.clock();
-    const ctx = { occasions: this.occasionOverride ?? occasionsOn(now), daypart: daypartOf(now), weather: this.weather };
+    const ctx = { occasions: this.occasionOverride ?? occasionsOn(now), daypart: daypartOf(now), weather: this.weather ?? this.liveWeather };
     const key = JSON.stringify(ctx);
     if (key === this.contextSent) return;
     this.contextSent = key;
     this.dispatch({ type: 'context.update', ...ctx });
+  }
+
+  /** Live weather from an approved source (opt-in). `null` clears it. */
+  setLiveWeather(condition: WeatherCondition | null): void {
+    this.liveWeather = condition ? { condition, mock: false } : null;
+    this.syncContext();
+    this.changed();
   }
 
   /** Lab: pretend weather (labeled mock). `null` clears it. */

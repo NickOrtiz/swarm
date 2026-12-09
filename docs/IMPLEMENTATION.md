@@ -356,3 +356,28 @@ These are original rituals inspired by the idea of a daily word and a wish-grant
 - tricks: juggle, sneeze, fetch, zoomies, hiccups, snowman, star, boo and sing. Tricks map only onto an allowlist of habits (`isAllowedAction`), which the runtime validates again.
 - **Distress:** a gentle reply with no jokes.
 - **Crisis wording:** a serious reply that points to emergency services and to 988 in the US.
+
+
+## Live weather (approved by the owner, 2026-12-08)
+
+- **Provider:** Open-Meteo's free tier. The terms were checked on 2026-12-08:
+  - non-commercial use, no API key
+  - fewer than 10,000 calls a day, 5,000 an hour and 600 a minute
+  - data under CC BY 4.0, with a link next to where it's displayed
+
+  Swarm makes one call per 30 minutes, about 48 a day. Both endpoints allow browser calls (CORS `*`, verified). The geocoding results are GeoNames data, which is also credited.
+- **Opt-in, with clear indicators:**
+  - Weather is off by default.
+  - **Weather → Use my location** asks the browser on click. If that's denied, unavailable or times out, a city box appears, and city search uses Open-Meteo geocoding.
+  - Coordinates are **rounded to 0.1° (about 11 km)** before any request. Requests carry no cookies and no referrer.
+  - While weather is on, the Habitat shows a chip such as "🌧 rain · 2°C · Berlin…", the credits, and `online: weather` in place of `offline`.
+  - **Turn off** stops requests, clears the weather and forgets the stored city.
+  - Privacy stop skips refreshes.
+  - A mock weather picked in the Lab overrides live weather and stays labelled mock.
+- **Storage:** `localStorage` `swarm.weather.v1` holds the mode, plus the rounded city if you typed one. Browser-location coordinates are never stored. If you chose location before, a reload asks the browser again, which is silent once permission was granted.
+- **Code:**
+  - `perception/weather.ts`: WMO code to condition (wind of 35 km/h or more makes calm weather "wind"), and validation of untrusted responses.
+  - `app/weather.ts`: the opt-in controller, testable with a fake API.
+  - `hosts/browser/open-meteo.ts`: fetch with an 8 s timeout, JSON-only, a size cap, and geolocation.
+  - The CSP `connect-src` lists only the two Open-Meteo hosts.
+- **Verified:** unit tests (mapping, validation, opt-in flow, rounding, denial fallback, turning off, privacy) and `SMOKE_NETWORK=1 pnpm smoke`, which ran a live end-to-end with the generic city "Berlin". The normal `pnpm smoke` stays offline.
