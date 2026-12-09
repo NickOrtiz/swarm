@@ -3,7 +3,7 @@ import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } f
 import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
 import { textDots, type Point } from './font';
-import { symbolPoints } from './symbols';
+import { isFigureId, symbolPoints } from './symbols';
 import { SYMBOLS, type SymbolId } from '../../../core';
 
 /**
@@ -502,6 +502,23 @@ export class MoteBody implements Embodiment, AudioReactive {
         }
       }
 
+      let juggled = false;
+      if (pose.juggle > 0) {
+        const k = this.puffIds.indexOf(p.id);
+        if (k >= 0) {
+          // Three-ball cascade above the body: alternate high and low arcs, crossing in the middle.
+          const phase = (this.time / 1.1 + k / 3) % 1;
+          const leftToRight = phase < 0.5;
+          const s = (phase * 2) % 1;
+          const x = leftToRight ? -0.38 + 0.76 * s : 0.38 - 0.76 * s;
+          const y = c.y - 1.1 - (leftToRight ? 1.15 : 0.75) * 4 * s * (1 - s);
+          const amt = smooth(pose.juggle) * (reduced ? 0.5 : 1);
+          tx2 = lerp(tx2, c.x + x, amt);
+          ty2 = lerp(ty2, y, amt);
+          juggled = amt > 0.05;
+        }
+      }
+
       if (pose.scout > 0 && this.focusWorld && scouts.includes(p.id)) {
         const fx = this.focusWorld.x - tx2;
         const fy = this.focusWorld.y - ty2;
@@ -520,7 +537,8 @@ export class MoteBody implements Embodiment, AudioReactive {
       }
 
       // Idle strays: out, hover with a lazy curl, come home.
-      let wandering = pose.stray > 0 && p.id === this.perf.strayId;
+      // (An escaping dot is the point of the joke, so it stays visible.)
+      let wandering = pose.stray > 0 && p.id === this.perf.strayId && this.perf.intent.variant !== 'escape';
       if (this.ambientGate > 0.01) {
         for (const a of this.ambient) {
           if (a.id !== p.id) continue;
@@ -546,7 +564,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       }
 
       // Leaders are snappier, so they visibly go first and the rest chase.
-      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1);
+      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1);
       p.vx += (w * w * (tx2 - p.x) - 2 * z0 * w * p.vx) * dt;
       p.vy += (w * w * (ty2 - p.y) - 2 * z0 * w * p.vy) * dt;
       if (jitter > 0) {
@@ -581,7 +599,11 @@ export class MoteBody implements Embodiment, AudioReactive {
   private newPerformance(intent: ExpressionIntent): Performance {
     const strayRng = createRng(hash(intent.requestId) ^ this.seed);
     const angle = strayRng.range(-Math.PI, Math.PI);
-    const strayDir = { x: Math.cos(angle), y: Math.sin(angle) * 0.6 };
+    // Escapes run sideways (a chase across the stage reads better than up/down).
+    const strayDir =
+      intent.variant === 'escape'
+        ? { x: angle < 0 ? -0.97 : 0.97, y: Math.sin(angle) * 0.25 }
+        : { x: Math.cos(angle), y: Math.sin(angle) * 0.6 };
     // Start every performance with the lean within ±π so blends never unwind a spin.
     const turns = Math.round(this.tilt / TAU);
     this.tilt -= turns * TAU;
@@ -701,8 +723,9 @@ export class MoteBody implements Embodiment, AudioReactive {
    */
   private signAssignment(key: string): { assign: Map<number, Point>; hidden: Map<number, Point>; pitch: number } {
     if (this.signCache?.text === key) return this.signCache;
-    const symbol = key.startsWith('#') ? (key.slice(1) as SymbolId) : null;
-    let dots = symbol && SYMBOLS.includes(symbol) ? symbolPoints(symbol) : textDots(key);
+    const id = key.startsWith('#') ? key.slice(1) : null;
+    const symbol = id && isFigureId(id) ? id : null;
+    let dots = symbol ? symbolPoints(symbol) : textDots(key);
     const budget = Math.floor(this.particles.length * 0.8);
     if (dots.length > budget) dots = dots.filter((_, i) => i % Math.ceil(dots.length / budget) === 0);
     // Sweep assignment: particles ordered left→right take dots ordered left→right,

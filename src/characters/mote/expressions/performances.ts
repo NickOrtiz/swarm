@@ -49,6 +49,8 @@ export interface Pose {
   dim: number;
   /** Camera zoom toward the highlighted dot (1 = none). */
   zoom: number;
+  /** 0..1 — three top dots are juggled above the body. */
+  juggle: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -75,6 +77,7 @@ export const NEUTRAL: Pose = {
   highlightPull: 0,
   dim: 0,
   zoom: 1,
+  juggle: 0,
 };
 
 export interface PerformanceContext {
@@ -252,6 +255,69 @@ export const FIDGETS: readonly Fidget[] = [
       { p: 0.5, sx: -0.15, sy: 0.38, oy: -0.28, tilt: 0.08 },
       { p: 0.68, sx: 0.2, sy: -0.22, oy: 0.12 },
       { p: 0.82, sx: -0.04, sy: 0.04 },
+      { p: 1 },
+    ],
+  },
+  {
+    // Ducks down low, peeks up on one side, then the other, then pops back.
+    name: 'peek',
+    duration: 2.1,
+    keys: [
+      { p: 0 },
+      { p: 0.15, sx: 0.25, sy: -0.4, oy: 0.35 },
+      { p: 0.35, sx: 0.2, sy: -0.3, oy: 0.28, ox: -0.25, tilt: -0.25 },
+      { p: 0.55, sx: 0.2, sy: -0.3, oy: 0.28, ox: 0.25, tilt: 0.25 },
+      { p: 0.75, sx: 0.25, sy: -0.4, oy: 0.35 },
+      { p: 0.86, sx: -0.12, sy: 0.18, oy: -0.25 },
+      { p: 1 },
+    ],
+  },
+  {
+    // Rolls over sideways like a ball and pops upright.
+    name: 'tumble',
+    duration: 1.5,
+    keys: [
+      { p: 0 },
+      { p: 0.15, sx: 0.1, sy: -0.1, oy: 0.05 },
+      { p: 0.7, ox: 0.6, tilt: TAU, oy: -0.1 },
+      { p: 0.82, ox: 0.5, tilt: TAU, sx: 0.12, sy: -0.12 },
+      { p: 1, tilt: TAU },
+    ],
+  },
+  {
+    // A quick full-body shiver.
+    name: 'shiver',
+    duration: 0.9,
+    keys: [
+      { p: 0 },
+      ...Array.from({ length: 10 }, (_, i) => ({ p: 0.08 + i * 0.08, ox: (i % 2 ? 0.05 : -0.05) * (1 - i / 11), jitter: 1.2 * (1 - i / 11) })),
+      { p: 1 },
+    ],
+  },
+  {
+    // Leans way over one way, then the other, like a stretch at a desk.
+    name: 'side-stretch',
+    duration: 2,
+    keys: [
+      { p: 0 },
+      { p: 0.3, tilt: -0.55, sx: -0.1, sy: 0.18, ox: -0.12 },
+      { p: 0.42, tilt: -0.6, sx: -0.1, sy: 0.2, ox: -0.12 },
+      { p: 0.72, tilt: 0.55, sx: -0.1, sy: 0.18, ox: 0.12 },
+      { p: 0.84, tilt: 0.6, sx: -0.1, sy: 0.2, ox: 0.12 },
+      { p: 1 },
+    ],
+  },
+  {
+    // Big squash, then a tall springy "boing" with wobbly overshoot.
+    name: 'boing',
+    duration: 1.4,
+    keys: [
+      { p: 0 },
+      { p: 0.2, sx: 0.35, sy: -0.4, oy: 0.25 },
+      { p: 0.38, sx: -0.3, sy: 0.55, oy: -0.7 },
+      { p: 0.55, sx: 0.2, sy: -0.2, oy: 0.05 },
+      { p: 0.68, sx: -0.12, sy: 0.15 },
+      { p: 0.8, sx: 0.06, sy: -0.06 },
       { p: 1 },
     ],
   },
@@ -626,6 +692,8 @@ function playPose(ctx: PerformanceContext): Pose {
       brightness: 1,
     };
   }
+  const rare = rarePose(ctx, v ?? '');
+  if (rare) return rare;
   const text = ctx.intent.caption ?? '?';
   if (v === 'collapse-sign') {
     const pose = keyframes(
@@ -656,12 +724,123 @@ function playPose(ctx: PerformanceContext): Pose {
   return { ...pose, sign: envelope(p, 0.1, 0.24, 0.82, 0.96), signText: text };
 }
 
+/**
+ * Rare and seasonal behaviours (original). Each is a short scene with a
+ * beginning, a twist and a recovery, so it reads as a little joke.
+ */
+function rarePose(ctx: PerformanceContext, v: string): Pose | null {
+  const p = ctx.progress ?? 0;
+  switch (v) {
+    case 'sneeze': {
+      // "Ah… ah…" (two inhales, leaning back), CHOO (scatter), regroup, sheepish shrink.
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.14, sx: 0.95, sy: 1.12, oy: -0.08, tilt: -0.12, brightness: 0.95 },
+          { p: 0.22, sx: 1, sy: 1.02, oy: 0, tilt: -0.04 },
+          { p: 0.38, sx: 0.9, sy: 1.22, oy: -0.15, tilt: -0.2, brightness: 1 },
+          { p: 0.44, sx: 0.9, sy: 1.24, oy: -0.16, tilt: -0.22 },
+          { p: 0.47, sx: 2.3, sy: 1.9, oy: 0.1, tilt: 0.25, jitter: 2.5, brightness: 1 },
+          { p: 0.58, sx: 1.7, sy: 1.5, oy: 0.05, tilt: 0.1, jitter: 0.8 },
+          { p: 0.72, sx: 1, sy: 1, oy: 0, tilt: 0 },
+          { p: 0.82, sx: 0.88, sy: 0.88, oy: 0.06, brightness: 0.7 },
+          { p: 0.92, sx: 0.9, sy: 0.9, tilt: 0.08, brightness: 0.72 },
+          { p: 1, sx: 1, sy: 1, brightness: 0.85 },
+        ],
+        NEUTRAL,
+      );
+      return { ...pose, liveliness: 1.4 };
+    }
+    case 'escape': {
+      // A dot makes a break for it. Mote does a double take, chases it down (the
+      // trail streams behind), catches it, and waddles home pleased.
+      const d = ctx.strayDir;
+      const run = seg(p, 0.3, 0.62);
+      const home = seg(p, 0.72, 0.95);
+      const chase = run * (1 - home);
+      const take = envelope(p, 0.18, 0.22, 0.26, 0.3);
+      return {
+        ...NEUTRAL,
+        stray: envelope(p, 0.02, 0.2, 0.5, 0.66),
+        ox: d.x * 1.7 * chase + d.x * 0.1 * take,
+        oy: d.y * 0.6 * chase - 0.2 * envelope(p, 0.64, 0.68, 0.7, 0.74),
+        tilt: d.x * (0.35 * envelope(p, 0.3, 0.35, 0.55, 0.62) - 0.15 * envelope(p, 0.72, 0.78, 0.9, 0.95)),
+        sx: 1 + 0.2 * envelope(p, 0.3, 0.35, 0.55, 0.62),
+        sy: 1 - 0.12 * envelope(p, 0.3, 0.35, 0.55, 0.62) + 0.1 * envelope(p, 0.64, 0.68, 0.7, 0.74),
+        liveliness: 1.4,
+        brightness: 0.95,
+      };
+    }
+    case 'juggle': {
+      // Three top dots go up and around; Mote bobs in rhythm, then takes a small bow.
+      const juggle = envelope(p, 0.05, 0.15, 0.82, 0.9);
+      const bow = envelope(p, 0.88, 0.92, 0.96, 1);
+      const bob = Math.abs(Math.sin(ctx.elapsed * Math.PI * 2.2)) * juggle;
+      return {
+        ...NEUTRAL,
+        juggle,
+        oy: -0.05 * bob + 0.1 * bow,
+        sx: 1 + 0.04 * (1 - bob) * juggle,
+        sy: 1 - 0.04 * (1 - bob) * juggle - 0.12 * bow,
+        tilt: 0.05 * Math.sin(ctx.elapsed * 3) * juggle + 0.3 * bow,
+        brightness: 0.95,
+      };
+    }
+    case 'doze': {
+      // Nods off standing up (droops, dims, a snore bubble), jolts awake, looks around: nobody saw.
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.25, sx: 1.06, sy: 0.88, oy: 0.08, tilt: 0.1, brightness: 0.6 },
+          { p: 0.4, sx: 1.08, sy: 0.84, oy: 0.12, tilt: 0.18, brightness: 0.5 },
+          { p: 0.56, sx: 1.12, sy: 0.8, oy: 0.15, tilt: 0.22, brightness: 0.45 },
+          { p: 0.6, sx: 0.88, sy: 1.25, oy: -0.35, tilt: -0.05, jitter: 2, brightness: 1 },
+          { p: 0.68, sx: 1, sy: 1, oy: 0, tilt: 0, jitter: 0.3 },
+          { p: 0.76, tilt: -0.28, ox: -0.12 },
+          { p: 0.86, tilt: 0.28, ox: 0.12 },
+          { p: 1, sx: 1, sy: 1, tilt: 0, ox: 0, brightness: 0.88 },
+        ],
+        NEUTRAL,
+      );
+      return { ...pose, puff: envelope(p, 0.3, 0.4, 0.55, 0.6), breathe: 1 - 0.6 * envelope(p, 0.1, 0.25, 0.55, 0.6), breathPeriod: 4 + 2 * seg(p, 0.1, 0.4) };
+    }
+    case 'hiccups': {
+      // Four little involuntary hops, each a surprise.
+      let pop = 0;
+      for (const at of [0.12, 0.36, 0.55, 0.8]) pop = Math.max(pop, envelope(p, at, at + 0.02, at + 0.04, at + 0.1));
+      return {
+        ...NEUTRAL,
+        oy: -0.28 * pop,
+        sy: 1 + 0.14 * pop,
+        sx: 1 - 0.06 * pop,
+        jitter: 1.4 * pop,
+        tilt: 0.06 * Math.sin(p * 40) * pop,
+        brightness: 0.88 + 0.1 * pop,
+      };
+    }
+    case 'constellation':
+    case 'shape': {
+      // Dots drift into a figure on their own, hold it a moment (admiring), then dissolve.
+      const key = ctx.intent.caption ?? (ctx.intent.symbol ? `#${ctx.intent.symbol}` : ctx.intent.referenceId ? `#${ctx.intent.referenceId}` : '#star');
+      return { ...NEUTRAL, sign: envelope(p, 0.08, 0.3, 0.78, 0.95), signText: key, brightness: 1, liveliness: 0.6 };
+    }
+  }
+  if (v.startsWith('shape-')) {
+    // Seasonal Mote-only shapes (snowman, tree, pumpkin): form, a happy bounce, dissolve.
+    const bounce = envelope(p, 0.55, 0.6, 0.62, 0.68);
+    return { ...NEUTRAL, sign: envelope(p, 0.08, 0.3, 0.8, 0.95), signText: `#${v.slice(6)}`, oy: -0.15 * bounce, brightness: 1, liveliness: 0.6 };
+  }
+  return null;
+}
+
 /** Linear blend between two poses (for crossfading performances). */
 export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // Signs fade out of the old pose rather than snapping.

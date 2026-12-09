@@ -1,0 +1,58 @@
+{
+ "id": "rare-reel",
+ "title": "Rare behaviours",
+ "description": "Every rare behaviour in turn (normally about one every five idle minutes). Scripted (mock).",
+ "mock": true,
+ "seed": 31,
+ "durationMs": 41100,
+ "events": [
+  {
+   "at": 0,
+   "event": {
+    "type": "command.wake"
+   }
+  },
+  {
+   "at": 3500,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "sneeze"
+   }
+  },
+  {
+   "at": 8200,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "escape"
+   }
+  },
+  {
+   "at": 14900,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "juggle"
+   }
+  },
+  {
+   "at": 21400,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "doze"
+   }
+  },
+  {
+   "at": 29400,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "hiccups"
+   }
+  },
+  {
+   "at": 34400,
+   "event": {
+    "type": "habit.trigger",
+    "habitId": "constellation"
+   }
+  }
+ ]
+}

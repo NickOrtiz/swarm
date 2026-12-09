@@ -62,11 +62,17 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
       ),
       btn('Dismiss gag (X)', send({ type: 'gag.dismiss' })),
     ),
-    h('p', { class: 'sub' }, 'Habits (normally rare and spontaneous)'),
+    h('p', { class: 'sub' }, 'Everyday habits (spontaneous while idle)'),
     h(
       'div',
       { class: 'grid-buttons' },
-      ...world.habits.map((hb) => btn(hb.id, send({ type: 'habit.trigger', habitId: hb.id }))),
+      ...world.habits.filter((hb) => !hb.rare && !hb.when).map((hb) => btn(hb.id, send({ type: 'habit.trigger', habitId: hb.id }))),
+    ),
+    h('p', { class: 'sub' }, 'Rare behaviours (about one every five idle minutes)'),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      ...world.habits.filter((hb) => hb.rare && !hb.when).map((hb) => btn(hb.id, send({ type: 'habit.trigger', habitId: hb.id }))),
     ),
     h('label', { class: 'row' }, 'Humor ', humorSel),
   );

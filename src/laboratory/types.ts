@@ -40,7 +40,7 @@ export interface LabWorld {
   readonly scenario: { scenario: Scenario; progress: number } | null;
   readonly recording: boolean;
   readonly gags: ReadonlyArray<{ id: string; caption: string }>;
-  readonly habits: ReadonlyArray<{ id: string }>;
+  readonly habits: ReadonlyArray<{ id: string; rare?: boolean; when?: unknown }>;
   readonly scenarios: ReadonlyArray<Scenario>;
   readonly controls: ReadonlyArray<LabControl>;
 

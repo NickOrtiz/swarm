@@ -17,6 +17,13 @@ export const SYMBOLS = [
   'warning',
   'stop',
   'smile',
+  'heart',
+  'star',
+  'snowflake',
+  'sun',
+  'cloud',
+  'raindrop',
+  'note',
 ] as const;
 export type SymbolId = (typeof SYMBOLS)[number];
 

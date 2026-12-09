@@ -518,6 +518,9 @@ export class CharacterRuntime {
           ...base('play', 0.3),
           durationMs: Math.round((h?.durationMs ?? 2000) * scale),
           variant: h?.variant ?? 'ambient',
+          ...(h?.description ? { message: h.description } : {}),
+          ...(h?.caption ? { caption: h.caption } : {}),
+          ...(h?.symbol ? { symbol: h.symbol } : {}),
         };
       }
     }

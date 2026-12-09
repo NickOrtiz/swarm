@@ -1,4 +1,4 @@
-import type { CharacterDefinition } from '../../core';
+import type { AmbientHabit, CharacterDefinition } from '../../core';
 
 /**
  * Mote — working name, pending owner approval. See docs/CHARACTER.md.
@@ -54,6 +54,14 @@ export const MOTE: CharacterDefinition = {
       minIntervalMs: 25_000,
       chancePerSecond: 1 / 60,
     },
+    // ── Rare (director request, 2026-12-08). Each is about 1/1500 per idle
+    // second: together, roughly one rare moment every five idle minutes.
+    rare('sneeze', 3200, 'builds up — ah… ah… — sneezes itself apart, regroups and looks a bit embarrassed.'),
+    rare('escape', 5200, "loses a dot that makes a break for it, chases it down across the stage and brings it home."),
+    rare('juggle', 5000, 'juggles three of its own dots, then takes a small bow.'),
+    rare('doze', 6500, 'nods off standing up, jolts awake and looks around to check nobody saw.'),
+    rare('hiccups', 3500, 'gets the hiccups.'),
+    { ...rare('constellation', 4200, 'drifts into a little star, admires it, and lets it go.'), symbol: 'star' },
   ],
   gags: [
     {
@@ -75,3 +83,7 @@ export const MOTE: CharacterDefinition = {
   ],
   defaultHumor: 'low',
 };
+
+function rare(id: string, durationMs: number, description: string): AmbientHabit {
+  return { id, variant: id, durationMs, minIntervalMs: 25_000, chancePerSecond: 1 / 1500, description, rare: true };
+}

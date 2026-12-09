@@ -1,3 +1,4 @@
+import type { SymbolId } from './requests';
 import type { HumorFrequency } from './events';
 
 /**
@@ -53,6 +54,13 @@ export interface AmbientHabit {
   minIntervalMs: number;
   /** Chance per second once eligible. */
   chancePerSecond: number;
+  /** Readable description for the text alternative ("Mote sneezes and scatters"). */
+  description?: string;
+  /** Optional short sign or symbol the habit forms (validated vocabulary). */
+  caption?: string;
+  symbol?: SymbolId;
+  /** Rare habits are listed separately in the Laboratory. */
+  rare?: boolean;
 }
 
 export interface GagDefinition {

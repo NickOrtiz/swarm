@@ -135,3 +135,37 @@ describe('idle strays', () => {
     expect(fig.wanderers).toEqual([]);
   });
 });
+
+describe('rare behaviours and new fidgets', () => {
+  const RARE = ['sneeze', 'escape', 'juggle', 'doze', 'hiccups', 'constellation'];
+  it('every rare behaviour runs, stays finite, conserves dots and returns home', () => {
+    for (const v of RARE) {
+      const b = bodyWith({});
+      const before = b.particles.length;
+      b.perform({ requestId: v, kind: 'play', intensity: 0.3, durationMs: 5000, variant: v, ...(v === 'constellation' ? { symbol: 'star' as const } : {}) });
+      let maxAway = 0;
+      for (let t = 0; t < 5000; t += 16) {
+        b.step(16);
+        maxAway = Math.max(maxAway, Math.hypot(b.center.x, b.center.y));
+      }
+      expect(b.particles.length).toBe(before);
+      expect(b.particles.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
+      if (v === 'escape') expect(maxAway, 'the chase crosses the stage').toBeGreaterThan(0.9);
+      b.perform({ requestId: 'back', kind: 'idle', intensity: 0.3 });
+      for (let t = 0; t < 3000; t += 16) b.step(16);
+      expect(Math.hypot(b.center.x, b.center.y), v).toBeLessThan(0.4);
+    }
+  });
+
+  it('juggling sends three dots above the body', () => {
+    const b = bodyWith({});
+    b.perform({ requestId: 'j', kind: 'play', intensity: 0.3, durationMs: 5000, variant: 'juggle' });
+    let high = 0;
+    for (let t = 0; t < 2500; t += 16) {
+      b.step(16);
+      high = Math.max(high, b.particles.filter((p) => p.y < b.center.y - 1.4).length);
+    }
+    expect(high).toBeGreaterThanOrEqual(2);
+    expect(high).toBeLessThanOrEqual(3);
+  });
+});
