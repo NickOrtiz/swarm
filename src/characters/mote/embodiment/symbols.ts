@@ -142,16 +142,17 @@ const MOTE_SHAPES = {
       [[0, -0.9], [-0.45, -0.3], [-0.25, -0.3], [-0.65, 0.3], [-0.4, 0.3], [-0.8, 0.65], [0.8, 0.65], [0.4, 0.3], [0.65, 0.3], [0.25, -0.3], [0.45, -0.3], [0, -0.9]],
       [[0, 0.65], [0, 0.9]],
     ]),
-  pumpkin: () =>
-    sample(
-      [
+  pumpkin: () => {
+    const strokes: Stroke[] = [
       arc(0, 0.15, 0.62, 0, Math.PI * 2, 26),
       // Two ribs from stem to base, bulging apart (left and right segments).
       arc(0.49, 0.15, 0.79, (Math.PI * 128) / 180, (Math.PI * 232) / 180, 10),
       arc(-0.49, 0.15, 0.79, (-Math.PI * 52) / 180, (Math.PI * 52) / 180, 10),
       [[0, -0.47], [0.08, -0.72]],
-      ].map((stroke) => stroke.map(([x, y]) => [x * 1.25, y] as [number, number])),
-    ),
+    ];
+    // Pumpkins are wider than tall.
+    return sample(strokes.map((stroke) => stroke.map(([x, y]) => [x * 1.25, y] as [number, number])));
+  },
 } as const;
 export type MoteShape = keyof typeof MOTE_SHAPES;
 export const MOTE_SHAPE_IDS = Object.keys(MOTE_SHAPES) as MoteShape[];
