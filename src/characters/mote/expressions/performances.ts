@@ -602,9 +602,75 @@ function musicPose(ctx: PerformanceContext): Pose {
   const t = ctx.elapsed;
   const dance = seg(t, 0.5, 5);
   if (!a) return { ...NEUTRAL, sx: 1 + 0.03 * Math.sin(t * 6), sy: 1 - 0.03 * Math.sin(t * 6) };
+  const style = ctx.intent.variant;
+  const side = ctx.beats % 2 === 0 ? 1 : -1;
+  // Blend in a new style over ~1 s so a mood change reads as a shift, not a cut.
+  const m = seg(t, 0, 1.2);
+  if (style === 'heavy') {
+    // Headbang: snap forward on each hit, whip back, chunky and dense.
+    const hit = a.onset;
+    return {
+      ...NEUTRAL,
+      tilt: (0.9 * hit - 0.2) * m * dance + side * 0.05,
+      oy: 0.12 * hit * m,
+      sx: 1 + 0.18 * hit + 0.08 * a.bass,
+      sy: 1 - 0.22 * hit + 0.05 * a.bass,
+      jitter: (0.5 + 0.8 * a.level) * m,
+      swirl: 0.3 * a.level,
+      liveliness: 1.8,
+      breathe: 0.2,
+      brightness: 0.85 + 0.15 * Math.max(a.level, hit),
+    };
+  }
+  if (style === 'chill') {
+    // Slow sway and float: eyes-closed-at-a-show energy.
+    const sway = Math.sin(t * 1.1);
+    return {
+      ...NEUTRAL,
+      tilt: 0.16 * sway * m,
+      ox: 0.18 * sway * m,
+      oy: -0.08 * (0.5 + 0.5 * Math.sin(t * 0.55)) * m,
+      sx: 1 + 0.05 * a.level,
+      sy: 1 + 0.05 * a.level,
+      swirl: 0.5 * m,
+      liveliness: 0.6,
+      breathe: 1.2,
+      breathPeriod: 5,
+      brightness: 0.8 + 0.1 * a.level,
+    };
+  }
+  if (style === 'upbeat') {
+    // Bounce on every beat, side step on alternate beats.
+    const hop = a.onset * m;
+    return {
+      ...NEUTRAL,
+      oy: -0.45 * hop,
+      ox: side * 0.2 * dance * m,
+      sx: 1 + 0.15 * (1 - hop) * a.bass - 0.06 * hop,
+      sy: 1 - 0.15 * (1 - hop) * a.bass + 0.1 * hop,
+      tilt: side * 0.14 * dance,
+      swirl: 0.8 * a.level,
+      liveliness: 1.6,
+      breathe: 0.3,
+      brightness: 0.85 + 0.15 * Math.max(a.level, hop),
+    };
+  }
+  if (style === 'bright') {
+    // Twinkle: lifted, light, little shimmering hops, brightness riding the treble.
+    return {
+      ...NEUTRAL,
+      oy: -0.12 * m - 0.12 * a.onset,
+      sx: 0.95 + 0.06 * Math.sin(t * 4),
+      sy: 1.05 - 0.06 * Math.sin(t * 4),
+      tilt: 0.08 * Math.sin(t * 2.2),
+      jitter: 0.6 * a.high * m,
+      swirl: 1.4 * m,
+      liveliness: 1.3,
+      brightness: 0.85 + 0.15 * a.high,
+    };
+  }
   const pulse = 1 + 0.1 * a.bass + 0.14 * a.bass * dance;
   const wobble = 0.16 * a.mid * dance * Math.sin(t * 2.4);
-  const side = ctx.beats % 2 === 0 ? 1 : -1;
   const hop = a.onset * (0.15 + 0.4 * dance);
   return {
     ...NEUTRAL,

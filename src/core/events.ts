@@ -1,4 +1,4 @@
-import type { Daypart, WeatherCondition } from './context';
+import type { Daypart, MusicMood, WeatherCondition } from './context';
 /**
  * Normalized, host-neutral input events. Hosts (browser, later desktop/mobile)
  * translate their native input into these; the core never sees DOM events.
@@ -42,6 +42,8 @@ export type InputEvent =
    * features (bands, onsets) go straight to the embodiment, never through here.
    */
   | { type: 'audio.presence'; active: boolean }
+  /** Coarse mood of the music being heard (local heuristic), or null when unknown. */
+  | { type: 'audio.mood'; mood: MusicMood | null }
   /** Ambient context from the host: local occasions, time of day, optional weather. */
   | {
       type: 'context.update';

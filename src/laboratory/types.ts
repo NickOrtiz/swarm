@@ -71,7 +71,8 @@ export interface LabWorld {
   };
 
   readonly audioStatus: LabAudioStatus;
-  startSynthetic(): void;
+  startSynthetic(style?: 'groove' | 'heavy' | 'chill' | 'upbeat' | 'bright'): void;
+  readonly moodStatus: { mood: string | null; beatsPerSecond: number; tiltDb: number };
   previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
   previewNextResult(): boolean;
   setMockWeather(condition: string | null): void;

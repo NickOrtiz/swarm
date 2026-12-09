@@ -9,6 +9,7 @@ import {
   type ExpressionIntent,
   type AmbientContext,
   type WeatherCondition,
+  type MusicMood,
   WEATHER,
 } from '../core';
 import { TextEmbodiment } from '../communication/text-embodiment';
@@ -23,7 +24,8 @@ import {
 } from '../characters/mote';
 import type { LabAudioStatus, LabWorld, TuningValues } from '../laboratory/types';
 import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../perception/audio';
-import { SyntheticMusicSource } from '../perception/synthetic-audio';
+import { SyntheticMusicSource, type SyntheticStyle } from '../perception/synthetic-audio';
+import { MoodTracker } from '../perception/music-mood';
 import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { ALLOWED_ACTIONS, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
@@ -83,6 +85,8 @@ export class World implements LabWorld {
   /** Visual-only mock features while replaying a scenario that turns music mode on. */
   private scenarioAudio: { source: AudioSource; extractor: AudioFeatureExtractor } | null = null;
   private features: AudioFeatures | null = null;
+  private readonly mood = new MoodTracker();
+  private reportedMood: MusicMood | null = null;
   private audioError: string | null = null;
   private readonly openMicrophone: ((deviceId?: string) => Promise<AudioSource>) | null;
   private readonly openSpeech: OpenSpeech | null;
@@ -309,10 +313,11 @@ export class World implements LabWorld {
   }
 
   /** Mock audio for tuning and demos without a microphone. */
-  startSynthetic(): void {
+  startSynthetic(style: SyntheticStyle = 'groove'): void {
     this.audioError = null;
     if (this.player || this.runtime.snapshot().state === 'stopped') return;
-    this.useAudio(new SyntheticMusicSource());
+    if (this.audio) this.stopAudio('switch style');
+    this.useAudio(new SyntheticMusicSource({ style }));
   }
 
   private useAudio(source: AudioSource): void {
@@ -328,6 +333,8 @@ export class World implements LabWorld {
     this.audio = null;
     had.source.stop();
     this.features = null;
+    this.mood.reset();
+    this.reportedMood = null;
     this.body?.setAudioFeatures(null);
     const state = this.runtime?.snapshot().state;
     // On privacy stop / sleep the runtime already cleared music mode.
@@ -358,6 +365,19 @@ export class World implements LabWorld {
     this.features = features;
     this.body.setAudioFeatures(features);
     if (presence !== undefined && active === this.audio) this.dispatch({ type: 'audio.presence', active: presence });
+    // Mood: from live audio only (scenario visuals are mock and replay their own events).
+    if (active === this.audio) {
+      this.mood.push(frame, features, dtMs);
+      if (this.mood.current !== this.reportedMood) {
+        this.reportedMood = this.mood.current;
+        this.dispatch({ type: 'audio.mood', mood: this.reportedMood });
+      }
+    }
+  }
+
+  /** Latest mood measurements (Laboratory readout). */
+  get moodStatus(): { mood: MusicMood | null; beatsPerSecond: number; tiltDb: number } {
+    return { mood: this.mood.current, ...this.mood.stats };
   }
 
   // ── performance previews (proposals; mock, Laboratory only) ─────────────

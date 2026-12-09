@@ -6,7 +6,7 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  */
 import { ValidationError } from './validate-error';
 import { parseRequestResult, REQUEST_ID } from './requests';
-import { DAYPARTS, OCCASION_ID, WEATHER, type Daypart, type WeatherCondition } from './context';
+import { DAYPARTS, MUSIC_MOODS, OCCASION_ID, WEATHER, type Daypart, type MusicMood, type WeatherCondition } from './context';
 
 export { ValidationError };
 
@@ -63,6 +63,9 @@ export function parseInputEvent(raw: unknown): InputEvent {
     case 'audio.presence':
       if (typeof raw.active !== 'boolean') throw new ValidationError('audio.presence needs active: boolean');
       return { type, active: raw.active };
+    case 'audio.mood':
+      if (raw.mood !== null && !(MUSIC_MOODS as readonly unknown[]).includes(raw.mood)) throw new ValidationError('audio.mood must be a known mood or null');
+      return { type, mood: raw.mood as MusicMood | null };
     case 'context.update': {
       const out: Extract<InputEvent, { type: 'context.update' }> = { type };
       if (raw.occasions !== undefined) {

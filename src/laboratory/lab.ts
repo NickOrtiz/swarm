@@ -326,12 +326,24 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     return { k, bar, row: h('div', { class: 'meter-row' }, h('span', {}, k), bar) };
   });
   const audioInfo = h('p', { class: 'sub mono' });
-  const synthBtn = btn('♪ Synthetic band (mock)', () => (world.audioStatus.source ? world.stopAudio() : world.startSynthetic()));
+  const styleSel = h(
+    'select',
+    { 'aria-label': 'Synthetic band style' },
+    ...(['groove', 'heavy', 'chill', 'upbeat', 'bright'] as const).map((s) => h('option', { value: s }, s)),
+  );
+  const style = () => styleSel.value as 'groove' | 'heavy' | 'chill' | 'upbeat' | 'bright';
+  styleSel.addEventListener('change', () => {
+    if (world.audioStatus.source === 'synthetic') world.startSynthetic(style());
+  });
+  const synthBtn = btn('♪ Synthetic band (mock)', () => (world.audioStatus.source ? world.stopAudio() : world.startSynthetic(style())));
+  const moodInfo = h('p', { class: 'sub mono' });
   const audio = section(
     'Audio',
     h('p', { class: 'sub' }, 'Manual music mode. Analysis is local; nothing is recorded. The mic is opened from the Habitat bar.'),
     h('div', { class: 'grid-buttons' }, synthBtn, btn('Stop audio', () => world.stopAudio())),
+    h('label', { class: 'row' }, 'Band style ', styleSel),
     audioInfo,
+    moodInfo,
     ...meters.map((m) => m.row),
   );
   const refreshAudio = () => {
@@ -343,6 +355,10 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
       ? `${a.label}${a.mock ? ' [mock]' : ''} · presence ${f?.active ? 'ON' : 'off'} · music mode ${s.musicMode ? 'on' : 'off'}`
       : 'No audio source.';
     synthBtn.textContent = a.source === 'synthetic' ? '■ Stop synthetic band' : '♪ Synthetic band (mock)';
+    const md = world.moodStatus;
+    moodInfo.textContent = a.source
+      ? `mood: ${md.mood ?? 'listening…'} · ${md.beatsPerSecond.toFixed(1)} onsets/s · tilt ${md.tiltDb.toFixed(0)} dB`
+      : '';
   };
   const audioTimer = window.setInterval(refreshAudio, 100);
   cleanups.push(() => clearInterval(audioTimer));

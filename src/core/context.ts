@@ -34,3 +34,7 @@ export function contextMatches(when: HabitWhen | undefined, ctx: AmbientContext)
   if (when.dayparts && !(ctx.daypart && when.dayparts.includes(ctx.daypart))) return false;
   return true;
 }
+
+/** Coarse mood of music the character hears (local heuristic; see perception/music-mood). */
+export const MUSIC_MOODS = ['groove', 'heavy', 'chill', 'upbeat', 'bright'] as const;
+export type MusicMood = (typeof MUSIC_MOODS)[number];

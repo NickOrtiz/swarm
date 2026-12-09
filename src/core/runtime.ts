@@ -1,5 +1,5 @@
 import type { AmbientHabit, CharacterDefinition, GagDefinition } from './character';
-import { contextMatches, EMPTY_CONTEXT, type AmbientContext } from './context';
+import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } from './context';
 import type { IntentSink } from './embodiment';
 import type { HumorFrequency, InputEvent } from './events';
 import type { ExpressionIntent, FocusPoint, IntentKind } from './intents';
@@ -50,6 +50,8 @@ export interface RuntimeSnapshot {
   soundActive: boolean;
   /** Ambient context last reported by the host. */
   context: AmbientContext;
+  /** Coarse mood of the music being heard, if known. */
+  musicMood: MusicMood | null;
   /** Id of the owner request currently pending, if any. */
   pendingRequest: string | null;
   timeScale: number;
@@ -105,6 +107,7 @@ export class CharacterRuntime {
   private musicMode = false;
   private soundActive = false;
   private context: AmbientContext = EMPTY_CONTEXT;
+  private musicMood: MusicMood | null = null;
   private pending: { id: string; via: 'typed' | 'speech' } | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
@@ -147,6 +150,7 @@ export class CharacterRuntime {
       musicMode: this.musicMode,
       soundActive: this.soundActive,
       context: this.context,
+      musicMood: this.musicMood,
       pendingRequest: this.pending?.id ?? null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
@@ -307,11 +311,19 @@ export class CharacterRuntime {
         this.musicMode = event.mode === 'music';
         if (!this.musicMode) {
           this.soundActive = false;
+          this.musicMood = null;
           if (this.state === 'music') return this.enter('idle', 'music mode off');
         } else if (this.soundActive && (this.state === 'idle' || this.state === 'curious')) {
           return this.enter('music', 'music mode on');
         }
         return;
+      case 'audio.mood': {
+        const changed = event.mood !== this.musicMood;
+        this.musicMood = event.mood;
+        // Change the dance in place; no state change and no interruption elsewhere.
+        if (changed && this.state === 'music') this.enter('music', `mood ${event.mood ?? 'unknown'}`);
+        return;
+      }
       case 'context.update':
         // Context only shapes which habits are eligible; it never interrupts anything.
         this.context = {
@@ -448,6 +460,7 @@ export class CharacterRuntime {
       // Hosts stop capture on privacy stop and sleep; music mode must be re-enabled by the owner.
       this.musicMode = false;
       this.soundActive = false;
+      this.musicMood = null;
       if (this.pending) {
         this.trace({ t: this.now, type: 'cancel', requestId: this.pending.id, reason: `request abandoned: ${to}` });
         this.pending = null;
@@ -487,7 +500,7 @@ export class CharacterRuntime {
       case 'idle':
         return base('idle', 0.3);
       case 'music':
-        return base('music', 0.6);
+        return this.musicMood ? { ...base('music', 0.6), variant: this.musicMood } : base('music', 0.6);
       case 'listening':
         return base('listen', 0.6);
       case 'thinking':

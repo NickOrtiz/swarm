@@ -78,7 +78,20 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
       return `${name} shows ${shown}.${intent.message ? ` ${intent.message}` : ''}`;
     }
     case 'music':
-      return `${name} feels the music and starts to dance.`;
+      switch (intent.variant) {
+        case 'heavy':
+          return `${name} hears something heavy and headbangs.`;
+        case 'chill':
+          return `${name} sways slowly to something chill.`;
+        case 'upbeat':
+          return `${name} bounces to something upbeat.`;
+        case 'bright':
+          return `${name} twinkles along to something bright.`;
+        case 'groove':
+          return `${name} grooves to the music.`;
+        default:
+          return `${name} feels the music and starts to dance.`;
+      }
     case 'notice':
       return `${name} notices something${side(intent.focus)} and leans in, curious.`;
     case 'attend':
