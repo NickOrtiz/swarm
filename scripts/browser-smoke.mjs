@@ -202,7 +202,7 @@ check('reply presented (HI!)', Boolean(await until('swarm.snapshot().current && 
 check('conversation panel shows both turns, labeled scripted', (await ev('(() => { const p = document.querySelector(".convo"); return !p.hidden && p.querySelectorAll("li").length === 2 && /SCRIPTED/.test(p.textContent); })()')) === true);
 await until('swarm.snapshot().state === "idle"', 8000);
 // ── Knowledge (M5): real local search over the labeled fixture vault ──
-check('fixture vault labeled in the Habitat', (await ev('[...document.querySelectorAll(".chip")].some((c) => /fixture vault \\(11\\)/.test(c.textContent))')) === true);
+check('fixture vault labeled in the Habitat', (await ev('[...document.querySelectorAll(".chip, .chip-btn")].some((c) => /fixture vault \\(11\\)/.test(c.textContent))')) === true);
 await send_('What does array_merge do with numeric keys?');
 check('missing topic → search spin', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "search"', 2000)));
 check('missing topic → shrug, nothing faked', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.variant === "none"', 4000)));
@@ -242,6 +242,22 @@ if (process.env.SMOKE_NETWORK === '1') {
   results.push('INFO  weather: ' + (await ev(`[...document.querySelectorAll('.chip')].find((c) => /°C/.test(c.textContent)).textContent`)));
   await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent === 'Turn off').click()`);
   check('turn off clears weather and forgets the city', (await ev(`swarm.snapshot().context.weather === null && JSON.parse(localStorage.getItem('swarm.weather.v1')).mode === 'off'`)) === true);
+}
+
+// ── Learning loop (M6) ──
+check('notes panel: research off by default', (await ev(`(() => { const c = document.querySelector('[aria-controls="notes-panel"]'); return !!c && /fixture vault/.test(c.textContent) && !/research on/.test(c.textContent) && swarm.researchEnabled === false; })()`)) === true);
+if (process.env.SMOKE_NETWORK === '1') {
+  await until('swarm.snapshot().state === "idle" || swarm.snapshot().state === "presenting"', 9000);
+  await ev('swarm.setResearchEnabled(true)');
+  await send_('What is a theremin?');
+  check('research → external search pose', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.variant === "external"', 6000)));
+  check('research → sourced answer with link and draft', Boolean(await until(`(() => { const l = [...document.querySelectorAll('.convo li')].at(-1); return l && /From Wikipedia/.test(l.textContent) && l.querySelector('a[href^="https://en.wikipedia.org/wiki/"]') && /Draft provisional note/.test(l.textContent); })()`, 20000)));
+  await ev(`[...document.querySelectorAll('.proposal button')].find((b) => b.textContent === 'Save to Inbox').click()`);
+  check('save → confirmed in local inbox', Boolean(await until(`JSON.parse(localStorage.getItem('swarm.inbox.v1') || '[]').length === 1 && /Saved “/.test(document.querySelector('.convo').textContent)`, 4000)));
+  results.push('INFO  research: ' + (await ev(`[...document.querySelectorAll('.convo li')].filter((l) => /From Wikipedia/.test(l.textContent)).at(-1).querySelector('a').textContent`)));
+  await ev(`[...document.querySelectorAll('.proposal button')].find((b) => b.textContent === 'Undo save').click()`);
+  check('undo save removes it', Boolean(await until(`JSON.parse(localStorage.getItem('swarm.inbox.v1') || '[]').length === 0`, 4000)));
+  await ev('swarm.setResearchEnabled(false)');
 }
 
 // Frame cost: physics step + render, measured in-page

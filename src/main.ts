@@ -14,6 +14,21 @@ import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './h
 import { openMeteo } from './hosts/browser/open-meteo';
 import { WeatherController } from './app/weather';
 import { loadFixtureVault } from './app/fixture-vault';
+import { LocalInbox } from './app/inbox';
+import { loadVault } from './knowledge';
+import { wikipedia } from './hosts/browser/wikipedia';
+import {
+  FolderInbox,
+  MAX_FILES,
+  ensurePermission,
+  folderAccessSupported,
+  forgetFolder,
+  pickVaultFolder,
+  readVaultFolder,
+  recallFolder,
+  rememberFolder,
+  type VaultDir,
+} from './hosts/browser/vault-folder';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 
@@ -38,8 +53,79 @@ const world = new World({
   openMicrophone: (deviceId) => MicrophoneSource.open(deviceId),
   openSpeech: onDeviceSpeech(),
   // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
-  knowledge: { vault: loadFixtureVault() },
+  knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia },
 });
+// ── Knowledge source: fixture vault by default; the owner's folder on request (M6) ──
+const knowledgeL = new Set<() => void>();
+const kState = { connected: null as string | null, remembered: null as string | null, message: '' };
+const kChanged = () => knowledgeL.forEach((l) => l());
+void recallFolder().then((d) => {
+  kState.remembered = d?.name ?? null;
+  kChanged();
+});
+async function connectFolder(dir: VaultDir): Promise<void> {
+  if (!(await ensurePermission(dir, 'read'))) {
+    kState.message = 'Read permission was not granted. Nothing was read.';
+    return kChanged();
+  }
+  kState.message = `Reading ${dir.name}…`;
+  kChanged();
+  const { files, skipped, truncated } = await readVaultFolder(dir);
+  const v = loadVault(files, dir.name, false, { lenient: true });
+  v.skipped.push(...skipped);
+  world.setKnowledge(v, new FolderInbox(dir));
+  await rememberFolder(dir);
+  kState.connected = kState.remembered = dir.name;
+  kState.message = `Read ${v.index.size} notes from “${dir.name}” (read-only)${v.skipped.length ? `, skipped ${v.skipped.length}` : ''}${truncated ? `; stopped at ${MAX_FILES} files` : ''}.`;
+  kChanged();
+}
+const knowledgeBindings = {
+  status: () => {
+    const v = world.vault;
+    return {
+      label: v ? `${v.fixture ? 'fixture vault' : v.label} (${v.index.size})` : 'none',
+      fixture: v?.fixture ?? true,
+      folderSupported: folderAccessSupported(),
+      remembered: kState.remembered,
+      connected: kState.connected,
+      inbox: world.inboxLabel,
+      research: world.researchEnabled,
+      researchAvailable: world.researchAvailable,
+      autoSave: world.autoSave,
+      message: kState.message,
+    };
+  },
+  onChange: (l: () => void) => {
+    knowledgeL.add(l);
+    const off = world.onChange(l);
+    return () => {
+      knowledgeL.delete(l);
+      off();
+    };
+  },
+  pickFolder: async () => {
+    try {
+      await connectFolder(await pickVaultFolder());
+    } catch (e) {
+      kState.message = (e as Error).name === 'AbortError' ? 'No folder chosen.' : `Couldn't open the folder: ${(e as Error).message}`;
+      kChanged();
+    }
+  },
+  reconnect: async () => {
+    const d = await recallFolder();
+    if (d) await connectFolder(d).catch((e: Error) => ((kState.message = `Couldn't reconnect: ${e.message}`), kChanged()));
+  },
+  useFixture: async () => {
+    await forgetFolder().catch(() => undefined);
+    world.setKnowledge(loadFixtureVault(), new LocalInbox(storage));
+    kState.connected = kState.remembered = null;
+    kState.message = 'Using the fixture vault. The folder was forgotten (no handle kept).';
+    kChanged();
+  },
+  setResearch: (on: boolean) => world.setResearchEnabled(on),
+  setAutoSave: (on: boolean) => world.setAutoSave(on),
+};
+
 // Local weather: off until the owner opts in (browser location, or a typed city).
 const weather = new WeatherController(openMeteo, storage, {
   onReading: (r) => world.setLiveWeather(r?.condition ?? null),
@@ -89,6 +175,7 @@ const habitat = mountHabitat(habitatEl, {
     stop: () => world.stopAudio(),
     listInputs: listAudioInputs,
   },
+  knowledge: knowledgeBindings,
   weather: {
     state: () => weather.snapshot,
     onChange: (l) => weather.onChange(l),
@@ -102,6 +189,9 @@ const habitat = mountHabitat(habitatEl, {
     onChange: (l) => world.onConversation(l),
     submit: (text) => world.submitPrompt(text, 'typed'),
     openNote: (id) => world.noteText(id),
+    saveProposal: (id) => void world.saveProposal(id),
+    discardProposal: (id) => world.discardProposal(id),
+    undoSave: (id) => void world.removeSaved(id),
     knowledgeLabel: () => (world.vault ? `${world.vault.fixture ? 'fixture vault' : world.vault.label} (${world.vault.index.size})` : null),
     clear: () => world.clearConversation(),
   },

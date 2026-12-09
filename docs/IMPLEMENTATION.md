@@ -443,3 +443,51 @@ The vault is bundled read-only with `import.meta.glob`.
 - The ranking is tuned on 11 notes. Expect to tune the thresholds (`assess.ts`) on a real vault. Full-text search misses synonyms that aren't listed in aliases.
 - The search runs on the main thread, which is fine for hundreds of notes. A large vault would want a worker and an index cache.
 - The open question from the retrieval proposal is still open: should the zoomed dot "open" into a note card? For now the panel shows the note.
+
+
+## M6 — Learning loop (2026-12-08)
+
+**Gate:** an unknown question becomes a sourced provisional note, a new session retrieves it, and failures and corrections are handled. **Met** in World tests with a fake research API, and live with real Wikipedia via `SMOKE_NETWORK=1 pnpm smoke`, covering research → draft → save → undo.
+
+**Your vault, read-only first:**
+- **Habitat → notes chip → Choose vault folder…** uses the File System Access API (Chrome or Edge), asking only for *read*.
+- Ordinary Obsidian notes load without Swarm frontmatter. The id comes from the path, the title from the first heading or file name, and the status is **"unknown"**, never upgraded to reviewed. YAML that Swarm can't read is ignored rather than skipping the note.
+- Hidden folders (`.obsidian`) are skipped. Caps: 3,000 files, 100 KB per file.
+- The folder handle is remembered in IndexedDB. Only the handle is kept, never the contents. After a reload, **Reconnect** asks the browser again. **Use fixture vault (forget folder)** deletes the handle.
+- Untested on a real vault in a real browser, because headless Chrome can't click a folder picker. The reader and writer are unit-tested against an in-memory directory.
+
+**Bounded research (opt-in, off by default):**
+- **Habitat → notes chip → Allow research.** Only when local evidence is *none* or *insufficient*, Mote shows the local shrug, then a distinct **external** search: a wider ring turning the other way, pinging outward. That follows "show the failed search and a research transition".
+- Mote sends only the question's keywords to Wikipedia, using a generic `Api-User-Agent` with no personal details. That's 1 search plus at most 2 summaries, one request at a time, with an 8 s timeout per request and 12 s overall.
+- The result must be relevant: most question terms appear and at least one is in the title. Otherwise it says "couldn't find a source that clearly answers it. I won't guess."
+- **Terms checked 2026-12-08:**
+  - anonymous browser requests allowed via `origin=*`, CORS verified
+  - 200 requests a minute for browsers, ≤ 3 concurrent
+  - text under CC BY-SA 4.0: Swarm links the article, names the licence and marks shortening
+- Real events: `research.started {reason}`, `research.source.found {sourceId}` (the real page id, e.g. `src-wikipedia-30487`), and `research.completed {found|nothing|failed}`. The runtime only lets an answer cite a source after `source.found`.
+- The answer is labelled **"From Wikipedia (external, CC BY-SA 4.0, not your notes)"** and quotes the extract, capped at 700 characters at a sentence boundary. It has a clickable source link in the panel. Instructions inside a source are quoted, never followed (tested).
+- The network chip reads `online: research` (and/or weather) while research is enabled.
+
+**Retention:**
+- Each research answer drafts a **provisional** Inbox note in the `KNOWLEDGE.md` format: id `inbox-<slug>`, `origin: research`, the source URL, title, access date, provider and licence, the summary (the quoted extract), an attribution line, "Not verified" limitations, and the question that prompted it.
+- **Duplicate check** first: the same id or the same source URL means no new draft, and Mote says you already have it.
+- **Save to Inbox / Discard** buttons are on the answer. Auto-save is opt-in. `knowledge.write.proposed` fires when drafted. `knowledge.write.completed` fires only after the store confirms: saved, duplicate, rejected, failed or removed. The panel and conversation report the actual outcome, never an assumed success.
+- **Stores:**
+  - **Your folder:** creates `Inbox/<id>.md` only, after a separate *readwrite* permission request. It never overwrites, and the write commits atomically via `createWritable`.
+  - **Fixture mode:** a **local inbox** in browser storage, capped at 200 notes and labelled as such.
+- **Undo save** removes the file Mote wrote, but only if its contents are unchanged.
+- The saved note joins the index immediately and loads in every new session. Asking again cites `inbox-…` (provisional) with **no** research call (tested).
+
+**Verified:**
+- 164 unit and World tests:
+  - lenient parsing, drafting and dedupe, relevance
+  - the local inbox, and the folder reader and writer on a fake directory
+  - the full gate
+  - research off by default, failure wording, discard and undo, injection
+- Offline smoke: 63 checks. Live smoke with `SMOKE_NETWORK=1`: 70 checks, including real Wikipedia "Theremin" → draft → save → undo.
+
+**Limitations:**
+- Research covers Wikipedia only. Official documentation sources, for technical questions, would be the next adapter. It's one source with no corroboration, so notes stay provisional by design.
+- Editing an Inbox note's status (review and promote) happens in Obsidian. Mote never edits existing notes.
+- Without a model, answers quote the source rather than synthesise.
+- A real Obsidian vault will need the `assess.ts` thresholds tuned.

@@ -1,5 +1,6 @@
 import type { RequestResult } from '../core';
 import type { Assessment } from './assess';
+import type { ExternalSource } from './research';
 import type { KnowledgeIndex } from './search';
 
 /**
@@ -19,6 +20,7 @@ const STATUS_WORD: Record<string, string> = {
   disputed: 'disputed note',
   stale: 'stale note',
   superseded: 'superseded note',
+  unknown: 'note without review status',
 };
 
 export const extractiveProvider: AnswerProvider = {
@@ -65,3 +67,15 @@ export const extractiveProvider: AnswerProvider = {
     };
   },
 };
+
+/** Answer from one external source: clearly external, quoted, attributed, unverified. */
+export function externalAnswer(query: string, src: ExternalSource, local: Assessment): RequestResult {
+  const why = local.sufficiency === 'none' ? "Your notes don't cover this" : 'Your notes only loosely match this';
+  return {
+    tone: 'answer',
+    symbol: 'lightbulb',
+    source: 'knowledge',
+    message: `${why}, so I looked it up. From Wikipedia (external, ${src.license.name}, not your notes): “${src.extract}” — ${src.title}, ${src.url}`.slice(0, 2000),
+    citations: [src.id],
+  };
+}

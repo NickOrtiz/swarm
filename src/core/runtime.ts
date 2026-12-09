@@ -77,7 +77,7 @@ interface EnterExtra {
   habit?: AmbientHabit;
   result?: RequestResult;
   /** thinking sub-phase: a real search in progress, or reading a retrieved document (null id = nothing found). */
-  search?: true;
+  search?: true | 'external';
   discover?: { documentId: string | null; alternates: number };
 }
 
@@ -318,6 +318,27 @@ export class CharacterRuntime {
         return this.enter('thinking', `search found ${event.documentIds.length}`, {
           discover: { documentId: event.documentIds[0] ?? null, alternates: Math.max(0, event.documentIds.length - 1) },
         });
+      case 'research.started':
+        if (!this.pending || this.pending.id !== event.requestId || this.state !== 'thinking') return this.drop(event.type, 'no matching pending request');
+        return this.enter('thinking', `researching (${event.reason})`, { search: 'external' });
+      case 'research.source.found': {
+        if (!this.pending || this.pending.id !== event.requestId) return this.drop(event.type, 'no matching pending request');
+        const r = this.retrieval?.requestId === event.requestId ? this.retrieval : null;
+        const ids = r ? r.documentIds : [];
+        if (!ids.includes(event.sourceId)) {
+          this.retrieval = { requestId: event.requestId, documentIds: [...ids, event.sourceId], sufficiency: r?.sufficiency ?? 'none', freshness: r?.freshness ?? 'unknown' };
+        }
+        return;
+      }
+      case 'research.completed': {
+        if (!this.pending || this.pending.id !== event.requestId || this.state !== 'thinking') return this.drop(event.type, 'no matching pending request');
+        const found = event.status === 'found' && this.retrieval?.requestId === event.requestId ? this.retrieval.documentIds.at(-1) ?? null : null;
+        return this.enter('thinking', `research ${event.status}`, { discover: { documentId: found, alternates: 0 } });
+      }
+      case 'knowledge.write.proposed':
+      case 'knowledge.write.completed':
+        // Already recorded in the event trace; the orchestrator reports writes only after the store confirms them.
+        return;
       case 'knowledge.focus':
         if (!this.pending || this.pending.id !== event.requestId || this.state !== 'thinking') return this.drop(event.type, 'no matching pending request');
         if (!this.retrieval?.documentIds.includes(event.documentId)) return this.drop(event.type, 'document was not retrieved');
@@ -540,6 +561,7 @@ export class CharacterRuntime {
       case 'listening':
         return base('listen', 0.6);
       case 'thinking':
+        if (extra.search === 'external') return { ...base('search', 0.7), variant: 'external' };
         if (extra.search) return base('search', 0.6);
         if (extra.discover) {
           const d = extra.discover;

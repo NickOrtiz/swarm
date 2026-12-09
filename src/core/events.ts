@@ -67,7 +67,23 @@ export type InputEvent =
   /** The search finished: actual matched document ids (best first) and the orchestrator's assessment. */
   | { type: 'knowledge.search.completed'; requestId: string; documentIds: string[]; sufficiency: Sufficiency; freshness: Freshness }
   /** Show another already-retrieved document ("next result"); no new search is implied. */
-  | { type: 'knowledge.focus'; requestId: string; documentId: string; alternates: number };
+  | { type: 'knowledge.focus'; requestId: string; documentId: string; alternates: number }
+  /** External research began (only when the owner permits it), and why. */
+  | { type: 'research.started'; requestId: string; reason: ResearchReason }
+  /** A real external source was fetched; its id becomes citable. */
+  | { type: 'research.source.found'; requestId: string; sourceId: string }
+  | { type: 'research.completed'; requestId: string; status: ResearchStatus }
+  /** A provisional note was drafted for the Inbox (not yet written). */
+  | { type: 'knowledge.write.proposed'; noteId: string }
+  /** Outcome of a write, reported only after the store confirmed it (or failed). */
+  | { type: 'knowledge.write.completed'; noteId: string; status: WriteStatus };
+
+export const RESEARCH_REASONS = ['missing', 'insufficient', 'stale'] as const;
+export type ResearchReason = (typeof RESEARCH_REASONS)[number];
+export const RESEARCH_STATUSES = ['found', 'nothing', 'failed'] as const;
+export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
+export const WRITE_STATUSES = ['saved', 'duplicate', 'rejected', 'failed', 'removed'] as const;
+export type WriteStatus = (typeof WRITE_STATUSES)[number];
 
 export type InputEventType = InputEvent['type'];
 export type HumorFrequency = 'off' | 'low' | 'normal';

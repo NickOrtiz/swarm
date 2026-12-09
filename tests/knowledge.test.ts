@@ -131,6 +131,7 @@ describe('runtime retrieval contract', () => {
   it('validates retrieval events', () => {
     expect(() => parseInputEvent({ type: 'knowledge.search.completed', requestId: 'q', documentIds: ['../x'], sufficiency: 'sufficient', freshness: 'fresh' })).toThrow();
     expect(() => parseInputEvent({ type: 'knowledge.search.completed', requestId: 'q', documentIds: [], sufficiency: 'sufficient', freshness: 'fresh' })).toThrow();
+    expect(parseInputEvent({ type: 'knowledge.search.completed', requestId: 'q', documentIds: [], sufficiency: 'insufficient', freshness: 'unknown' })).toMatchObject({ sufficiency: 'insufficient' });
     expect(() => parseInputEvent({ type: 'knowledge.search.completed', requestId: 'q', documentIds: ['a', 'a'], sufficiency: 'partial', freshness: 'fresh' })).toThrow();
     expect(parseInputEvent({ type: 'knowledge.focus', requestId: 'q', documentId: 'kb-a', alternates: 2 })).toMatchObject({ documentId: 'kb-a' });
   });

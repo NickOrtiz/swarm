@@ -5,7 +5,7 @@ import { DOC_ID } from '../core';
  * Note text is untrusted data: it is parsed and quoted, never executed or
  * followed as instructions. Only a small, strict frontmatter subset is read.
  */
-export const NOTE_STATUSES = ['provisional', 'reviewed', 'disputed', 'stale', 'superseded'] as const;
+export const NOTE_STATUSES = ['provisional', 'reviewed', 'disputed', 'stale', 'superseded', 'unknown'] as const;
 export type NoteStatus = (typeof NOTE_STATUSES)[number];
 
 export interface NoteSource {
@@ -116,19 +116,48 @@ const date = (v: Value | undefined): string | null => {
 };
 const wikiTarget = (s: string): string => s.replace(/^\[\[|\]\]$/g, '').split('|')[0]!.trim();
 
-export function parseNote(path: string, text: string): Note {
+/** Stable id for a note without one: slug of its path plus a short hash (so similar paths don't collide). */
+export function pathId(path: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < path.length; i++) h = Math.imul(h ^ path.charCodeAt(i), 16777619) >>> 0;
+  const slug = path
+    .replace(/\.md$/i, '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return `v-${slug || 'note'}-${h.toString(36).slice(0, 6)}`;
+}
+
+/**
+ * `lenient` is for the owner's real vault: ordinary Obsidian notes need no
+ * frontmatter. Missing ids come from the path; missing status is "unknown"
+ * (a human note we have no review metadata for — never upgraded to reviewed).
+ */
+export function parseNote(path: string, text: string, opts: { lenient?: boolean } = {}): Note {
   if (text.length > MAX_NOTE_CHARS) throw new NoteError('note too large');
-  if (!/^[\w./ -]+\.md$/.test(path) || path.includes('..') || path.startsWith('/')) throw new NoteError('invalid note path');
+  if (!/^[^\u0000-\u001f<>:"|?*\\]+\.md$/i.test(path) || path.split('/').includes('..') || path.startsWith('/')) throw new NoteError('invalid note path');
   const fm = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!fm) throw new NoteError('missing frontmatter');
-  const meta = parseFrontmatter(fm[1]!);
-  const body = text.slice(fm[0].length);
-  const id = str(meta.id);
-  if (!id || !DOC_ID.test(id)) throw new NoteError('missing or invalid id');
-  const statusRaw = str(meta.status) ?? 'provisional';
+  if (!fm && !opts.lenient) throw new NoteError('missing frontmatter');
+  let meta: Record<string, Value> = {};
+  if (fm) {
+    try {
+      meta = parseFrontmatter(fm[1]!);
+    } catch (e) {
+      if (!opts.lenient) throw e;
+      meta = {}; // Obsidian frontmatter can use YAML we don't read; ignore it rather than skip the note.
+    }
+  }
+  const body = fm ? text.slice(fm[0].length) : text;
+  const rawId = str(meta.id);
+  const id = rawId && DOC_ID.test(rawId) ? rawId : opts.lenient ? pathId(path) : null;
+  if (!id) throw new NoteError('missing or invalid id');
+  const statusRaw = str(meta.status) ?? (opts.lenient ? 'unknown' : 'provisional');
   if (!(NOTE_STATUSES as readonly string[]).includes(statusRaw)) throw new NoteError(`invalid status ${statusRaw}`);
   const heading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim();
-  const title = (str(meta.title) ?? heading ?? id).slice(0, 200);
+  const fileName = path.split('/').pop()!.replace(/\.md$/i, '');
+  const title = (str(meta.title) ?? heading ?? (opts.lenient ? fileName : id)).slice(0, 200);
   const sources = Array.isArray(meta.sources)
     ? (meta.sources as unknown[]).filter((s): s is Record<string, Scalar> => typeof s === 'object' && s !== null).map((s) => {
         const o: NoteSource = {};
@@ -151,7 +180,7 @@ export function parseNote(path: string, text: string): Note {
     verifiedAt: date(meta.verified_at),
     reviewAfter: date(meta.review_after),
     tags: list(meta.tags).map((t) => t.toLowerCase()),
-    aliases: list(meta.aliases),
+    aliases: list(meta.aliases ?? meta.alias),
     sources,
     conflictsWith: list(meta.conflicts_with).map(wikiTarget).filter((x) => DOC_ID.test(x)),
     supersededBy: (() => {

@@ -8,6 +8,21 @@ import { symbolMark, wordmark } from './brand';
  * The everyday view: the stage, a readable text alternative for whatever the
  * character is expressing, and always-visible privacy/motion controls.
  */
+export interface KnowledgePanelStatus {
+  /** e.g. "fixture vault (11)" or "MyVault (842)". */
+  label: string;
+  fixture: boolean;
+  folderSupported: boolean;
+  /** Remembered folder that can be reconnected (needs a click). */
+  remembered: string | null;
+  connected: string | null;
+  inbox: string | null;
+  research: boolean;
+  researchAvailable: boolean;
+  autoSave: boolean;
+  message: string;
+}
+
 export interface HabitatBindings {
   characterName: string;
   snapshot(): RuntimeSnapshot;
@@ -19,6 +34,15 @@ export interface HabitatBindings {
   setReducedMotion(v: boolean): void;
   isLabOpen(): boolean;
   toggleLab(): void;
+  knowledge: {
+    status(): KnowledgePanelStatus;
+    onChange(l: () => void): () => void;
+    pickFolder(): Promise<void>;
+    reconnect(): Promise<void>;
+    useFixture(): Promise<void>;
+    setResearch(on: boolean): void;
+    setAutoSave(on: boolean): void;
+  };
   weather: {
     state(): WeatherState;
     onChange(l: (s: WeatherState) => void): () => void;
@@ -44,7 +68,12 @@ export interface HabitatBindings {
       symbol?: string;
       citations?: ReadonlyArray<{ id: string; title: string; path: string; status: string; fixture: boolean }>;
       more?: number;
+      links?: ReadonlyArray<{ text: string; href: string; license?: string }>;
+      proposal?: { noteId: string; path: string; title: string; status: string; store: string };
     }>;
+    saveProposal(noteId: string): void;
+    discardProposal(noteId: string): void;
+    undoSave(noteId: string): void;
     /** Plain text of a retrieved note, or null if it was not retrieved. */
     openNote(id: string): { title: string; path: string; status: string; fixture: boolean; text: string } | null;
     /** Label of the loaded knowledge source, if any (e.g. the fixture vault). */
@@ -109,7 +138,44 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   };
   const kLabel = b.conversation.knowledgeLabel();
   promptInput.placeholder = kLabel ? 'Say hi, ask a question about your notes, or try “help”' : promptInput.placeholder;
-  const knowledgeChip = kLabel ? h('span', { class: 'chip mock', title: 'Questions search this local, read-only note set. No network, no AI.' }, `notes: ${kLabel}`) : null;
+  const knowledgeChip = h('button', { type: 'button', class: 'chip-btn', 'aria-expanded': 'false', 'aria-controls': 'notes-panel' });
+  const researchBox = h('input', { type: 'checkbox' });
+  const autoSaveBox = h('input', { type: 'checkbox' });
+  const notesMsg = h('p', { class: 'sub', role: 'status' });
+  const pickBtn = h('button', { type: 'button', onclick: () => void b.knowledge.pickFolder() }, 'Choose vault folder…');
+  const reconnectBtn = h('button', { type: 'button', onclick: () => void b.knowledge.reconnect() });
+  const fixtureBtn = h('button', { type: 'button', onclick: () => void b.knowledge.useFixture() }, 'Use fixture vault (forget folder)');
+  researchBox.addEventListener('change', () => b.knowledge.setResearch(researchBox.checked));
+  autoSaveBox.addEventListener('change', () => b.knowledge.setAutoSave(autoSaveBox.checked));
+  const notesPanel = h(
+    'div',
+    { class: 'weather-panel', id: 'notes-panel', hidden: true },
+    h('p', { class: 'sub' }, 'Mote searches these notes first. Reading is local and read-only. Mote only ever creates new provisional notes under Inbox/, and only when you save one (or turn on auto-save).'),
+    h('div', { class: 'controls' }, pickBtn, reconnectBtn, fixtureBtn),
+    h('label', { class: 'row' }, researchBox, ' Allow research when my notes don’t cover a question (Wikipedia; sends only the question’s keywords)'),
+    h('label', { class: 'row' }, autoSaveBox, ' Save research drafts to the Inbox automatically (provisional, sourced)'),
+    notesMsg,
+  );
+  knowledgeChip.addEventListener('click', () => {
+    notesPanel.hidden = !notesPanel.hidden;
+    knowledgeChip.setAttribute('aria-expanded', String(!notesPanel.hidden));
+  });
+  const renderKnowledge = () => {
+    const k = b.knowledge.status();
+    knowledgeChip.textContent = `notes: ${k.label}${k.research ? ' · research on' : ''}`;
+    knowledgeChip.className = `chip-btn ${k.fixture ? 'mock' : 'live'}`;
+    pickBtn.hidden = !k.folderSupported;
+    reconnectBtn.hidden = !k.remembered || k.connected === k.remembered;
+    reconnectBtn.textContent = `Reconnect “${k.remembered ?? ''}”`;
+    fixtureBtn.hidden = k.fixture && !k.remembered;
+    researchBox.checked = k.research;
+    net.research = k.research;
+    updateNet();
+    researchBox.disabled = !k.researchAvailable;
+    autoSaveBox.checked = k.autoSave;
+    autoSaveBox.disabled = !k.inbox;
+    notesMsg.textContent = [k.inbox ? `Inbox: ${k.inbox}.` : 'No Inbox available.', k.folderSupported ? '' : 'This browser cannot open folders (Chrome or Edge can).', k.message].filter(Boolean).join(' ');
+  };
   const promptForm = h(
     'form',
     { class: 'prompt' },
@@ -185,6 +251,40 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
                 }),
               )
             : null,
+          e.links?.length
+            ? h(
+                'div',
+                { class: 'citations' },
+                h('span', { class: 'who' }, 'External:'),
+                ...e.links
+                  .filter((l) => /^https:\/\/[a-z]+\.wikipedia\.org\//.test(l.href))
+                  .map((l) => h('a', { href: l.href, target: '_blank', rel: 'noopener noreferrer' }, `${l.text}${l.license ? ` (${l.license})` : ''}`)),
+              )
+            : null,
+          e.proposal
+            ? h(
+                'div',
+                { class: 'proposal' },
+                h(
+                  'span',
+                  { class: 'sub' },
+                  e.proposal.status === 'proposed'
+                    ? `Draft provisional note: ${e.proposal.path} → ${e.proposal.store}`
+                    : e.proposal.status === 'saved'
+                      ? `Saved ${e.proposal.path} (provisional) to ${e.proposal.store}.`
+                      : e.proposal.status === 'rejected'
+                        ? 'Draft discarded. Nothing was written.'
+                        : e.proposal.status === 'removed'
+                          ? `Removed ${e.proposal.path}.`
+                          : e.proposal.status === 'duplicate'
+                            ? 'Not saved: that file already exists (never overwritten).'
+                            : 'Saving failed. Nothing was written.',
+                ),
+                e.proposal.status === 'proposed' ? h('button', { type: 'button', onclick: () => b.conversation.saveProposal(e.proposal!.noteId) }, 'Save to Inbox') : null,
+                e.proposal.status === 'proposed' ? h('button', { type: 'button', onclick: () => b.conversation.discardProposal(e.proposal!.noteId) }, 'Discard') : null,
+                e.proposal.status === 'saved' ? h('button', { type: 'button', onclick: () => b.conversation.undoSave(e.proposal!.noteId) }, 'Undo save') : null,
+              )
+            : null,
           e === last && e.more
             ? h('button', { type: 'button', class: 'next-result', onclick: () => showMsg(b.conversation.submit('next result')) }, `Next result (${e.more} more)`)
             : null,
@@ -256,8 +356,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       ...w.credits.map((c) => h('a', { href: c.href, target: '_blank', rel: 'noopener noreferrer' }, c.text)),
     );
     weatherBtn.textContent = on ? 'Weather ●' : 'Weather';
-    netChip.textContent = on ? 'online: weather' : 'offline';
-    netChip.title = on ? 'Only the weather request goes online (Open-Meteo). No AI.' : 'No network or AI is used.';
+    net.weather = on;
+    updateNet();
     if (w.status === 'locating') weatherMsg.textContent = 'Asking the browser for your location…';
     else if (w.status === 'loading') weatherMsg.textContent = 'Fetching weather…';
     else if (w.error) weatherMsg.textContent = w.error;
@@ -268,6 +368,14 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     }
   };
   const netChip = h('span', { class: 'chip', title: 'No network or AI is used.' }, 'offline');
+  const net = { weather: false, research: false };
+  const updateNet = () => {
+    const parts = [net.weather ? 'weather' : '', net.research ? 'research' : ''].filter(Boolean);
+    netChip.textContent = parts.length ? `online: ${parts.join(' + ')}` : 'offline';
+    netChip.title = parts.length
+      ? `Only these go online: ${[net.weather ? 'weather (Open-Meteo)' : '', net.research ? 'research when your notes lack an answer (Wikipedia)' : ''].filter(Boolean).join('; ')}. No AI.`
+      : 'No network or AI is used.';
+  };
 
   const micBtn = h('button', { type: 'button', class: 'mic', 'aria-pressed': 'false' });
   const micChip = h('span', { class: 'chip mic-chip', role: 'status' });
@@ -331,6 +439,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       ),
       audioMsg,
       weatherPanel,
+      notesPanel,
       credits,
       h('div', { class: 'controls' }, speechLabel, speechInstall, speechNote),
     ),
@@ -369,6 +478,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   const offChange = b.onChange(refresh);
   const offConvo = b.conversation.onChange(renderConvo);
   const offWeather = b.weather.onChange(renderWeather);
+  const offKnowledge = b.knowledge.onChange(renderKnowledge);
+  renderKnowledge();
   renderWeather(b.weather.state());
   renderConvo();
   const timer = window.setInterval(refresh, 100);
@@ -381,6 +492,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       offChange();
       offConvo();
       offWeather();
+      offKnowledge();
       clearInterval(timer);
     },
   };

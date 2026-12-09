@@ -5,6 +5,7 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  * imported recordings). Hand-written to avoid a schema dependency for now.
  */
 import { ValidationError } from './validate-error';
+import { RESEARCH_REASONS, RESEARCH_STATUSES, WRITE_STATUSES, type ResearchReason, type ResearchStatus, type WriteStatus } from './events';
 import { DOC_ID, FRESHNESS, MAX_RETRIEVED, parseRequestResult, REQUEST_ID, SUFFICIENCY, type Freshness, type Sufficiency } from './requests';
 import { DAYPARTS, MUSIC_MOODS, OCCASION_ID, WEATHER, type Daypart, type MusicMood, type WeatherCondition } from './context';
 
@@ -107,9 +108,29 @@ export function parseInputEvent(raw: unknown): InputEvent {
       }
       if (!SUFFICIENCY.includes(raw.sufficiency as Sufficiency)) throw new ValidationError('invalid sufficiency');
       if (!FRESHNESS.includes(raw.freshness as Freshness)) throw new ValidationError('invalid freshness');
-      if (ids.length === 0 && raw.sufficiency !== 'none') throw new ValidationError('no documents means sufficiency none');
+      // Loose matches may be withheld (insufficient), but "sufficient"/"partial" need evidence.
+      if (ids.length === 0 && (raw.sufficiency === 'sufficient' || raw.sufficiency === 'partial')) throw new ValidationError('sufficient or partial evidence needs documents');
       return { type, requestId: raw.requestId, documentIds: [...(ids as string[])], sufficiency: raw.sufficiency as Sufficiency, freshness: raw.freshness as Freshness };
     }
+    case 'research.started':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      if (!RESEARCH_REASONS.includes(raw.reason as ResearchReason)) throw new ValidationError('invalid research reason');
+      return { type, requestId: raw.requestId, reason: raw.reason as ResearchReason };
+    case 'research.source.found':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      if (typeof raw.sourceId !== 'string' || !DOC_ID.test(raw.sourceId)) throw new ValidationError('invalid sourceId');
+      return { type, requestId: raw.requestId, sourceId: raw.sourceId };
+    case 'research.completed':
+      if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
+      if (!RESEARCH_STATUSES.includes(raw.status as ResearchStatus)) throw new ValidationError('invalid research status');
+      return { type, requestId: raw.requestId, status: raw.status as ResearchStatus };
+    case 'knowledge.write.proposed':
+      if (typeof raw.noteId !== 'string' || !DOC_ID.test(raw.noteId)) throw new ValidationError('invalid noteId');
+      return { type, noteId: raw.noteId };
+    case 'knowledge.write.completed':
+      if (typeof raw.noteId !== 'string' || !DOC_ID.test(raw.noteId)) throw new ValidationError('invalid noteId');
+      if (!WRITE_STATUSES.includes(raw.status as WriteStatus)) throw new ValidationError('invalid write status');
+      return { type, noteId: raw.noteId, status: raw.status as WriteStatus };
     case 'knowledge.focus':
       if (typeof raw.requestId !== 'string' || !REQUEST_ID.test(raw.requestId)) throw new ValidationError('invalid requestId');
       if (typeof raw.documentId !== 'string' || !DOC_ID.test(raw.documentId)) throw new ValidationError('invalid documentId');

@@ -526,6 +526,13 @@ function celebrateBounces(p: number): Pose {
 function searchPose(ctx: PerformanceContext): Pose {
   const t = ctx.elapsed;
   const ring = seg(t, 0.05, 0.5);
+  if (ctx.intent.variant === 'external') {
+    // External research looks different from a local search: a wider ring that
+    // turns the other way and "pings" outward, lifted as if reaching out.
+    const ping = Math.max(0, Math.sin(t * Math.PI * 1.3)) ** 3;
+    const wide = 1.22 + 0.14 * ping;
+    return { ...NEUTRAL, ring, ringSpin: -(1.5 + 2.5 * seg(t, 0.2, 1)), sx: wide, sy: wide * 0.92, oy: -0.05 * ring, liveliness: 0.5, brightness: 0.9 + 0.15 * ping };
+  }
   return { ...NEUTRAL, ring, ringSpin: 2 + 4 * seg(t, 0.2, 1), sx: 1 - 0.1 * ring, sy: 1 - 0.1 * ring, liveliness: 0.4, brightness: 0.95 };
 }
 

@@ -30,7 +30,26 @@ import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
 import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
-import { assess, extractiveProvider, plain, type AnswerProvider, type Assessment, type LoadedVault } from '../knowledge';
+import {
+  assess,
+  draftInboxNote,
+  externalAnswer,
+  extractiveProvider,
+  findDuplicate,
+  isoDay,
+  loadVault,
+  plain,
+  sourceRelevant,
+  validSource,
+  type AnswerProvider,
+  type Assessment,
+  type Draft,
+  type ExternalSource,
+  type LoadedVault,
+  type ResearchApi,
+  type VaultFile,
+} from '../knowledge';
+import type { InboxStore } from './inbox';
 import { MAX_RETRIEVED, parseRequestResult, type RequestResult } from '../core';
 
 /** A cited note, as shown in the conversation panel (plain text only). */
@@ -55,6 +74,10 @@ export interface ConversationEntry {
   citations?: Citation[];
   /** More retrieved results the owner can ask for ("next result"). */
   more?: number;
+  /** External sources shown with the reply (validated https links). */
+  links?: Array<{ text: string; href: string; license?: string }>;
+  /** A provisional Inbox note drafted from research. */
+  proposal?: { noteId: string; path: string; title: string; status: ProposalStatus; store: string };
 }
 
 /** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
@@ -63,6 +86,12 @@ const MIN_THINK_MS = 700;
 const SEARCH_SPIN_MS = 2000;
 const READ_MS = 1800;
 const NOTHING_FOUND_MS = 1500;
+const RESEARCH_KEY = 'swarm.research.v1';
+const AUTOSAVE_KEY = 'swarm.inbox.autosave.v1';
+/** Give up on an external lookup after this long (the request then reports failure honestly). */
+const RESEARCH_TIMEOUT_MS = 12_000;
+
+export type ProposalStatus = 'proposed' | 'saved' | 'duplicate' | 'rejected' | 'removed' | 'failed';
 /** Storage keys for the daily word ritual: the setting and the last local date it ran. */
 const DAILY_WORD_KEY = 'swarm.mote.ritual.daily-word.v1';
 const DAILY_WORD_LAST_KEY = 'swarm.mote.ritual.daily-word.last.v1';
@@ -120,10 +149,27 @@ export class World implements LabWorld {
   private pttHeld = false;
   readonly conversation: ConversationEntry[] = [];
   private readonly clock: () => Date;
-  readonly vault: LoadedVault | null;
+  vault: LoadedVault | null;
+  private inbox: InboxStore | null;
+  private research: ResearchApi | null;
+  /** External research is off until the owner enables it. */
+  researchEnabled: boolean;
+  /** Save research drafts to the Inbox without asking (off by default). */
+  autoSave: boolean;
+  private drafts = new Map<string, { draft: Draft; status: ProposalStatus }>();
   private readonly answerer: AnswerProvider;
   /** The knowledge request in flight: search spin, then reading the focused result. */
-  private job: { id: string; phase: 'search' | 'read'; at: number; assessment: Assessment; focus: number } | null = null;
+  private job: {
+    id: string;
+    query: string;
+    phase: 'search' | 'read' | 'shrug' | 'research' | 'read-external';
+    at: number;
+    assessment: Assessment;
+    focus: number;
+    /** External lookup outcome: undefined while pending. */
+    found?: ExternalSource | null;
+    error?: string;
+  } | null = null;
   /** Last completed search, for "next result". */
   private lastSearch: { assessment: Assessment; focus: number } | null = null;
   /** Last search of any outcome (Lab status). */
@@ -161,12 +207,17 @@ export class World implements LabWorld {
     openSpeech?: OpenSpeech;
     responder?: Responder;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
-    knowledge?: { vault: LoadedVault; provider?: AnswerProvider };
+    knowledge?: { vault: LoadedVault; provider?: AnswerProvider; inbox?: InboxStore; research?: ResearchApi };
     /** Local clock for seasons and time of day (injectable for tests). */
     clock?: () => Date;
   }) {
     this.clock = options.clock ?? (() => new Date());
     this.vault = options.knowledge?.vault ?? null;
+    this.inbox = options.knowledge?.inbox ?? null;
+    this.research = options.knowledge?.research ?? null;
+    this.researchEnabled = options.storage.getItem(RESEARCH_KEY) === 'on';
+    this.autoSave = options.storage.getItem(AUTOSAVE_KEY) === 'on';
+    if (this.vault && this.inbox) this.vault = this.withInbox(this.vault);
     this.answerer = options.knowledge?.provider ?? extractiveProvider;
     this.seed = options.seed;
     this.tuning = options.tuning;
@@ -637,12 +688,12 @@ export class World implements LabWorld {
       }
       const doc = last.assessment.results[next]!.id;
       this.dispatch({ type: 'knowledge.focus', requestId: id, documentId: doc, alternates: last.assessment.results.length - 1 - next });
-      this.job = { id, phase: 'read', at: now + READ_MS, assessment: last.assessment, focus: next };
+      this.job = { id, query: last.assessment.query, phase: 'read', at: now + READ_MS, assessment: last.assessment, focus: next };
       return;
     }
     const assessment = assess(vault.index, k.query, this.clock());
     this.dispatch({ type: 'knowledge.search.started', requestId: id });
-    this.job = { id, phase: 'search', at: now + SEARCH_SPIN_MS, assessment, focus: 0 };
+    this.job = { id, query: k.query, phase: 'search', at: now + SEARCH_SPIN_MS, assessment, focus: 0 };
   }
 
   private advanceKnowledge(): void {
@@ -654,31 +705,189 @@ export class World implements LabWorld {
       return;
     }
     if (s.now < job.at) return;
-    if (job.phase === 'search') {
-      const a = job.assessment;
-      const ids = a.results.map((h) => h.id);
-      // Evidence the answer leans on (a replacement or a conflicting note) counts as retrieved.
-      for (const extra of [a.supersededBy, ...a.conflicts]) if (extra && !ids.includes(extra)) ids.push(extra);
-      this.dispatch({
-        type: 'knowledge.search.completed',
-        requestId: job.id,
-        documentIds: ids.slice(0, MAX_RETRIEVED),
-        sufficiency: a.sufficiency,
-        freshness: a.freshness,
-      });
-      job.phase = 'read';
-      job.at = s.now + (ids.length ? READ_MS : NOTHING_FOUND_MS);
+    const a = job.assessment;
+    switch (job.phase) {
+      case 'search': {
+        const ids = a.results.map((h) => h.id);
+        // Evidence the answer leans on (a replacement or a conflicting note) counts as retrieved.
+        for (const extra of [a.supersededBy, ...a.conflicts]) if (extra && !ids.includes(extra)) ids.push(extra);
+        this.dispatch({ type: 'knowledge.search.completed', requestId: job.id, documentIds: ids.slice(0, MAX_RETRIEVED), sufficiency: a.sufficiency, freshness: a.freshness });
+        const gap = a.sufficiency === 'none' || a.sufficiency === 'insufficient';
+        job.phase = gap && this.canResearch ? 'shrug' : 'read';
+        job.at = s.now + (ids.length ? READ_MS : NOTHING_FOUND_MS);
+        if (gap && this.canResearch && ids.length) job.at = s.now + NOTHING_FOUND_MS;
+        return;
+      }
+      case 'shrug': {
+        // Local search came up short and research is permitted: reach outward.
+        this.dispatch({ type: 'research.started', requestId: job.id, reason: a.sufficiency === 'none' ? 'missing' : 'insufficient' });
+        job.phase = 'research';
+        job.at = s.now + SEARCH_SPIN_MS;
+        const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timed out')), RESEARCH_TIMEOUT_MS));
+        Promise.race([this.research!.lookup(job.query, this.clock()), timeout]).then(
+          (src) => {
+            job.found = src && validSource(src) && sourceRelevant(job.query, src) ? src : null;
+          },
+          (e: unknown) => {
+            job.found = null;
+            job.error = e instanceof Error ? e.message : 'failed';
+          },
+        );
+        return;
+      }
+      case 'research': {
+        if (job.found === undefined) return; // still looking (minimum spin already shown)
+        if (job.found) this.dispatch({ type: 'research.source.found', requestId: job.id, sourceId: job.found.id });
+        this.dispatch({ type: 'research.completed', requestId: job.id, status: job.error ? 'failed' : job.found ? 'found' : 'nothing' });
+        job.phase = 'read-external';
+        job.at = s.now + (job.found ? READ_MS : NOTHING_FOUND_MS);
+        return;
+      }
+      case 'read-external': {
+        this.job = null;
+        this.lastAssessed = { assessment: a, focus: 0 };
+        this.lastSearch = null;
+        if (!job.found) {
+          const message = job.error
+            ? `Your notes don't cover this, and the lookup failed (${job.error}). I won't guess.`
+            : "Your notes don't cover this, and I couldn't find a source that clearly answers it. I won't guess.";
+          this.finishWith(job.id, { tone: 'uncertain', caption: 'NOT FOUND', message, source: 'knowledge' });
+          return;
+        }
+        this.finishExternal(job.id, job.query, job.found, a);
+        return;
+      }
+      case 'read': {
+        this.job = null;
+        const result = this.answerer.answer(a, this.vault!.index, job.focus);
+        this.lastSearch = a.results.length ? { assessment: a, focus: job.focus } : null;
+        this.lastAssessed = { assessment: a, focus: job.focus };
+        this.finishWith(job.id, result, a.results.length - 1 - job.focus);
+      }
+    }
+  }
+
+  private get canResearch(): boolean {
+    return this.researchEnabled && this.research !== null;
+  }
+
+  /** Present an external answer, then draft (and maybe save) a provisional Inbox note. */
+  private finishExternal(id: string, query: string, src: ExternalSource, local: Assessment): void {
+    const links = [{ text: `${src.title} — Wikipedia`, href: src.url, license: src.license.name }];
+    const draft = draftInboxNote(query, src, isoDay(this.clock()));
+    const dup = this.vault ? findDuplicate(this.vault.index, draft) : null;
+    if (dup || !this.inbox) {
+      const note = dup ? ` You already have “${dup.title}” from this source, so I didn't draft another note.` : ' (No Inbox is available to save it to.)';
+      const r = externalAnswer(query, src, local);
+      this.finishWith(id, { ...r, message: (r.message + note).slice(0, 2000) }, 0, { links });
       return;
     }
-    this.job = null;
-    const result = this.answerer.answer(job.assessment, this.vault!.index, job.focus);
-    this.lastSearch = job.assessment.results.length ? { assessment: job.assessment, focus: job.focus } : null;
-    this.lastAssessed = { assessment: job.assessment, focus: job.focus };
-    this.finishWith(job.id, result, job.assessment.results.length - 1 - job.focus);
+    this.drafts.set(draft.id, { draft, status: 'proposed' });
+    this.dispatch({ type: 'knowledge.write.proposed', noteId: draft.id });
+    const proposal = { noteId: draft.id, path: draft.file.path, title: src.title, status: 'proposed' as ProposalStatus, store: this.inbox.label };
+    this.finishWith(id, externalAnswer(query, src, local), 0, { links, proposal });
+    if (this.autoSave) void this.saveProposal(draft.id);
+  }
+
+  /** Write a proposed draft to the Inbox. Reports success only after the store confirms it. */
+  async saveProposal(noteId: string): Promise<ProposalStatus> {
+    const d = this.drafts.get(noteId);
+    if (!d || !this.inbox || d.status !== 'proposed') return d?.status ?? 'failed';
+    let status: ProposalStatus;
+    try {
+      status = (await this.inbox.write(d.draft.file)) === 'saved' ? 'saved' : 'duplicate';
+    } catch {
+      status = 'failed';
+    }
+    d.status = status;
+    this.dispatch({ type: 'knowledge.write.completed', noteId, status });
+    if (status === 'saved' && this.vault) this.vault = this.addFiles(this.vault, [d.draft.file]);
+    this.setProposalStatus(noteId, status);
+    this.log({
+      role: 'character',
+      source: 'knowledge',
+      text:
+        status === 'saved'
+          ? `Saved “${d.draft.source.title}” to ${d.draft.file.path} (${this.inbox.label}) as a provisional note. I'll find it next time.`
+          : status === 'duplicate'
+            ? `Not saved: ${d.draft.file.path} already exists, and I never overwrite notes.`
+            : 'Saving failed. Nothing was written.',
+    });
+    return status;
+  }
+
+  discardProposal(noteId: string): void {
+    const d = this.drafts.get(noteId);
+    if (!d || d.status !== 'proposed') return;
+    d.status = 'rejected';
+    this.dispatch({ type: 'knowledge.write.completed', noteId, status: 'rejected' });
+    this.setProposalStatus(noteId, 'rejected');
+  }
+
+  /** Undo a save: remove the note Mote wrote, only if it is unchanged. */
+  async removeSaved(noteId: string): Promise<boolean> {
+    const d = this.drafts.get(noteId);
+    if (!d || d.status !== 'saved' || !this.inbox) return false;
+    const ok = await this.inbox.remove(d.draft.file.path, d.draft.file.text);
+    if (!ok) {
+      this.log({ role: 'character', source: 'knowledge', text: `I didn't remove ${d.draft.file.path}: it changed since I wrote it (or is gone).` });
+      return false;
+    }
+    d.status = 'removed';
+    this.dispatch({ type: 'knowledge.write.completed', noteId, status: 'removed' });
+    if (this.vault) this.vault = loadVault(this.vault.files.filter((f) => f.path !== d.draft.file.path), this.vault.label, this.vault.fixture, { lenient: this.vault.lenient });
+    this.setProposalStatus(noteId, 'removed');
+    return true;
+  }
+
+  private setProposalStatus(noteId: string, status: ProposalStatus): void {
+    for (const e of this.conversation) if (e.proposal?.noteId === noteId) e.proposal = { ...e.proposal, status };
+    this.conversationL.forEach((f) => f());
+  }
+
+  setResearchEnabled(on: boolean): void {
+    this.researchEnabled = on;
+    this.storage.setItem(RESEARCH_KEY, on ? 'on' : 'off');
+    this.changed();
+  }
+
+  setAutoSave(on: boolean): void {
+    this.autoSave = on;
+    this.storage.setItem(AUTOSAVE_KEY, on ? 'on' : 'off');
+    this.changed();
+  }
+
+  get researchAvailable(): boolean {
+    return this.research !== null;
+  }
+
+  get inboxLabel(): string | null {
+    return this.inbox?.label ?? null;
+  }
+
+  /** Switch the knowledge source (e.g. the owner's vault folder, or back to the fixture vault). */
+  setKnowledge(vault: LoadedVault, inbox: InboxStore | null): void {
+    if (this.job) this.cancelRequest();
+    this.inbox = inbox;
+    this.vault = inbox ? this.withInbox(vault) : vault;
+    this.lastSearch = null;
+    this.lastAssessed = null;
+    this.drafts.clear();
+    this.changed();
+  }
+
+  private withInbox(v: LoadedVault): LoadedVault {
+    const extra = this.inbox!.list().filter((f) => !v.files.some((x) => x.path === f.path));
+    if (!extra.length) return v;
+    return this.addFiles({ ...v, label: `${v.label} + ${this.inbox!.label}` }, extra);
+  }
+
+  private addFiles(v: LoadedVault, files: VaultFile[]): LoadedVault {
+    return loadVault([...v.files, ...files], v.label, v.fixture, { lenient: v.lenient });
   }
 
   /** Validate and present a knowledge result; log it with readable citations. */
-  private finishWith(id: string, raw: RequestResult, more = 0): void {
+  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal'> = {}): void {
     let result: RequestResult;
     try {
       result = parseRequestResult(raw);
@@ -701,6 +910,7 @@ export class World implements LabWorld {
       ...(result.caption ? { caption: result.caption } : {}),
       ...(citations.length ? { citations } : {}),
       ...(more > 0 ? { more } : {}),
+      ...extras,
     });
   }
 
