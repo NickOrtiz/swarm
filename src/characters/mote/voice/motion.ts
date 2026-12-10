@@ -23,6 +23,8 @@ export interface VoiceTrack {
 }
 
 const STEP_MS = 10;
+/** A buzzing pulse train (a fart, a burp) shakes the body, but not on every pulse. */
+const MIN_ONSET_GAP_MS = 90;
 
 export function voiceTrack(u: Utterance): VoiceTrack {
   const n = Math.max(1, Math.ceil(u.durationMs / STEP_MS) + 1);
@@ -71,7 +73,7 @@ export function voiceTrack(u: Utterance): VoiceTrack {
   for (let i = 1; i < n; i++) {
     const level = frames[i]!.level;
     const rise = level - frames[i - 1]!.level;
-    if (armed && rise > 0.08 && level > 0.3) {
+    if (armed && rise > 0.08 && level > 0.3 && i * STEP_MS - (onsets.at(-1) ?? -1e9) >= MIN_ONSET_GAP_MS) {
       onsets.push(i * STEP_MS);
       armed = false;
       peakSince = level;

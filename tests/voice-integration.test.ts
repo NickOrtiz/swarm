@@ -189,7 +189,8 @@ describe('World: voice in responses', () => {
     world.setVoiceEnabled(true);
     world.dispatch({ type: 'command.delight' });
     for (let i = 0; i < 12; i++) world.tick(16);
-    expect(played.map((u) => u.kind)).toEqual(['celebrate']);
+    expect(played).toHaveLength(1);
+    expect(['celebrate', 'wow']).toContain(played[0]!.kind);
     expect(world.body.vocalFrame.level).toBeGreaterThan(0);
   });
 

@@ -656,3 +656,59 @@ The vault is bundled read-only with `import.meta.glob`.
 - `CHARACTER.md` should record the approved signature once you pick one. Neither doc has been edited.
 
 **Limitations:** templates are still one per intent. The voice setting isn't remembered between sessions. Scenario replays make sound when the voice is on. Sound doesn't duck under music.
+
+### Voice, part 3 — little words and silly sounds (2026-12-09)
+
+**Director request:** WALL-E-style words here and there, plus farts and burps.
+
+**Words:** wow, ooh, ahh, yum, huh?, uh-oh, hmm.
+- **Formant synthesis.** A sawtooth "buzz" grain runs through three band-pass formant filters that glide between vowel targets: w→a→u for "wow", y→uh→m for "yum", an h breath then a rising uh for "huh?".
+- Formants are scaled ×1.12 for a small body. Words sit about 19 semitones below the chirps (≈250 Hz at the default home pitch), like a little robot's speaking voice.
+- Words are voiced by particle grains like everything else, so low cohesion makes them crackly, and the body moves with them.
+
+**Silly sounds:**
+- **Farts** are pulse trains of short, low sawtooth grains through a wet low filter, with an irregular pulse rate and a "pft" tail. Four variants: a tiny toot, a long brrrt, a squeaky one, a fluttery one.
+- **Burps** are the same pulses through vowel formants, sized for a bigger "throat": little, regular or big and rumbly.
+- Mood doesn't bend them, and their captions are plain: "Mote lets out a long brrrt."
+- Motion attacks are now at least 90 ms apart, so a fart shakes the body without kicking it on every pulse.
+
+**When they happen (`MoteVoiceChannel.flavor`; deterministic per request):**
+
+| Sound | When | How often |
+|---|---|---|
+| ooh / wow / yum | found a note | 30% |
+| hmm | nothing found | 30% |
+| wow | celebrate | 25% |
+| huh? | uncertain | 30% |
+| uh-oh | error | 50% |
+| ahh | answer | 25% |
+| ooh | notice | 15% |
+| hmm | think / search | 15% |
+
+- At most **one word per 25 s**. Words replace that moment's usual sound; they're never added on top.
+- **Farts** only on the zoomies, doze and escape habits.
+- **"yum…" then a burp:** now and then, when the word was "yum".
+- **Gated by the humor setting:**
+  - off → never
+  - low (default) → 25% of eligible moments, at most one every 3 min
+  - normal → 50%, at most one a minute
+- Never on warnings, greetings, owner gags (OOPS/REALLY?), errors or any quiet state. All the earlier cooldowns, gap, budget and quiet rules still apply.
+
+**Lab:** Voice Lab buttons are grouped as Intents, Words (here and there) and Silly (humor setting).
+
+**Verified:**
+- 213 tests. 12 are new in `tests/voice-words.test.ts`:
+  - formant words, captions, register, intonation
+  - farts and burps (low, pulse trains, 4 fart variants, mood-proof, spaced shake)
+  - formant bounds
+  - word rate (8–35%) and the 25 s spacing
+  - warnings and greetings stay clean
+  - humor off/low/normal fart rates and spacing
+  - gags keep their own sound; yum + burp only with humor on
+- Smoke: 81 checks, including a word and a burp played through Web Audio. No console errors.
+
+**Not verified:** whether the words are intelligible, and whether the farts and burps are funny. That needs your ears, and formant robot-speech is very sensitive to the source and filter tuning.
+
+**Character bible (needs your wording approval):** `CHARACTER.md` says "Nonverbal by default; never spontaneously switch to long spoken responses." Short vocables are within "never long", but "nonverbal" no longer quite fits. Proposed wording: "Nonverbal by default: sounds, signs and occasional single-word vocables (wow, ooh, huh?); never sentences or long spoken responses." Gross-out sounds should also be noted under the humor rules: "only with humor on; never in serious moments."
+
+**Limitations:** you can't yet ask for a sound ("pull my finger"). The words have no consonant bursts (no real "k" or "p"). The fart habits have no dedicated visuals beyond the shake.

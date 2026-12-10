@@ -20,6 +20,17 @@ export interface SoundGrain {
   wave: GrainWave;
   /** Band-pass resonance for noise grains. */
   q?: number;
+  /**
+   * Vocal-tract resonances (at most 3): the source is shaped through parallel
+   * band-pass filters, which is what makes a buzz sound like a vowel.
+   */
+  formants?: Formant[];
+}
+
+export interface Formant {
+  hz: number;
+  q: number;
+  gain: number;
 }
 
 export interface Utterance {
@@ -48,6 +59,15 @@ export function boundUtterance(u: Utterance): Utterance {
       gain: fin(g.gain, 0, 1, 0),
       pan: fin(g.pan, -1, 1, 0),
       q: g.q === undefined ? undefined : fin(g.q, 0.1, 40, 4),
+      ...(g.formants
+        ? {
+            formants: g.formants.slice(0, 3).map((f) => ({
+              hz: fin(f.hz, SOUND_LIMITS.minHz, SOUND_LIMITS.maxHz, 500),
+              q: fin(f.q, 0.1, 40, 5),
+              gain: fin(f.gain, 0, 2, 0),
+            })),
+          }
+        : {}),
     }));
   return { ...u, grains, durationMs: fin(u.durationMs, 0, SOUND_LIMITS.maxDurationMs, 0) };
 }

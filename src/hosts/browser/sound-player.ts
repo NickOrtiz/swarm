@@ -5,6 +5,9 @@ import { boundUtterance, type Utterance } from '../../communication/sound';
  * user gesture; one utterance at a time; stop() silences immediately. Plays
  * only what boundUtterance allows. No files, no network, nothing recorded.
  */
+/** Band-pass filtering removes most of a buzz's energy; bring vowels back up to level. */
+const FORMANT_MAKEUP = 3;
+
 export class SoundPlayer {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -90,15 +93,33 @@ export class SoundPlayer {
       const pan = ctx.createStereoPanner();
       pan.pan.value = g.pan;
       env.connect(pan).connect(bus);
+      // Vowel-like grains: the source runs through a small bank of formant filters.
+      let input: AudioNode = env;
+      if (g.formants?.length) {
+        const bank = ctx.createGain();
+        for (const f of g.formants) {
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = f.hz;
+          bp.Q.value = f.q;
+          const fg = ctx.createGain();
+          fg.gain.value = f.gain * FORMANT_MAKEUP;
+          bank.connect(bp).connect(fg).connect(env);
+        }
+        input = bank;
+      }
       let src: AudioScheduledSourceNode;
       if (g.wave === 'noise') {
         const n = ctx.createBufferSource();
         n.buffer = noise;
-        const bp = ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = g.hz;
-        bp.Q.value = g.q ?? 4;
-        n.connect(bp).connect(env);
+        if (g.formants?.length) n.connect(input);
+        else {
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = g.hz;
+          bp.Q.value = g.q ?? 4;
+          n.connect(bp).connect(env);
+        }
         n.start(start, (g.atMs * 7.3) % 0.9);
         src = n;
       } else {
@@ -106,7 +127,7 @@ export class SoundPlayer {
         o.type = g.wave;
         o.frequency.setValueAtTime(g.hz, start);
         if (g.toHz !== undefined) o.frequency.exponentialRampToValueAtTime(g.toHz, start + dur);
-        o.connect(env);
+        o.connect(input);
         o.start(start);
         src = o;
       }

@@ -65,19 +65,21 @@ export function mountVoiceLab(voice: LabVoice): { el: HTMLElement; cleanup: () =
     ),
     h('label', { class: 'row' }, soundBox, voice.supported ? ' Voice on (off by default; same as V)' : ' Web Audio unavailable'),
     h('div', { class: 'row' }, h('span', {}, 'Volume'), volume, btn('■ Stop sound', () => voice.stop())),
-    h('p', { class: 'sub' }, 'Intents (load their default feeling, then speak)'),
-    h(
-      'div',
-      { class: 'grid-buttons' },
-      ...voice.kinds.map((k) =>
-        btn(k, () => {
-          kind = k;
-          mood = voice.defaultMood(k);
-          moodSliders.refresh();
-          speak();
-        }),
+    ...voice.groups.flatMap((g) => [
+      h('p', { class: 'sub' }, `${g.label} — loads its default feeling, then speaks`),
+      h(
+        'div',
+        { class: 'grid-buttons' },
+        ...g.kinds.map((k) =>
+          btn(k, () => {
+            kind = k;
+            mood = voice.defaultMood(k);
+            moodSliders.refresh();
+            speak();
+          }),
+        ),
       ),
-    ),
+    ]),
     caption,
     plot,
     h('p', { class: 'sub' }, 'Feeling'),

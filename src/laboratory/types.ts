@@ -109,6 +109,8 @@ export interface LabKnowledgeStatus {
  */
 export interface LabVoice {
   readonly kinds: readonly string[];
+  /** Kinds grouped for display (e.g. intents, words, silly). */
+  readonly groups: ReadonlyArray<{ label: string; kinds: readonly string[] }>;
   readonly moodControls: ReadonlyArray<LabControl>;
   readonly signatureControls: ReadonlyArray<LabControl>;
   defaultMood(kind: string): Record<string, number>;

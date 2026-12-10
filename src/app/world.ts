@@ -314,6 +314,7 @@ export class World implements LabWorld {
       signature: () => this.voiceSig,
       quiet: () => this.voiceQuietReason(),
       enabled: () => this.voiceOn,
+      humor: () => runtime.snapshot().humor,
       emit: (u) => {
         this.body.vocalize(u);
         this.voiceOut?.play(u);

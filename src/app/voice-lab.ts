@@ -1,4 +1,4 @@
-import { DEFAULT_SIGNATURE, INTENT_MOODS, composeVoice, sanitizeMood, SIGNATURE_RANGES, VOICE_KINDS, type VoiceKind, type VoiceSignature } from '../characters/mote/voice/voice';
+import { DEFAULT_SIGNATURE, INTENT_MOODS, composeVoice, sanitizeMood, SIGNATURE_RANGES, VOICE_GROUPS, VOICE_KINDS, type VoiceKind, type VoiceSignature } from '../characters/mote/voice/voice';
 import type { VoiceDecision } from '../characters/mote/voice/channel';
 import type { Utterance } from '../communication/sound';
 import { SoundPlayer } from '../hosts/browser/sound-player';
@@ -30,6 +30,7 @@ export function createVoiceLab(world: VoiceWorld, player: SoundPlayer, setVoice:
   const asKind = (k: string): VoiceKind => ((VOICE_KINDS as readonly string[]).includes(k) ? (k as VoiceKind) : 'idle');
   return {
     kinds: VOICE_KINDS,
+    groups: VOICE_GROUPS,
     moodControls: MOOD_CONTROLS,
     signatureControls: (Object.keys(SIGNATURE_RANGES) as Array<keyof VoiceSignature>).map((key) => ({ key, ...SIGNATURE_RANGES[key] })),
     defaultMood: (k) => ({ ...INTENT_MOODS[asKind(k)] }),

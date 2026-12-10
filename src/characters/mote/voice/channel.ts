@@ -1,5 +1,5 @@
-import type { ExpressionIntent, FocusPoint, IntentSink } from '../../../core';
-import { composeVoice, INTENT_MOODS, type VoiceKind, type VoiceMood, type VoiceSignature, type VoiceUtterance } from './voice';
+import type { ExpressionIntent, FocusPoint, HumorFrequency, IntentSink } from '../../../core';
+import { chainVoices, composeVoice, INTENT_MOODS, type VoiceKind, type VoiceMood, type VoiceSignature, type VoiceUtterance, type WordKind } from './voice';
 
 /**
  * Mote's voice as a communication channel: it receives the same intents as the
@@ -74,6 +74,43 @@ export function voiceFor(intent: ExpressionIntent): VoiceChoice | null {
   }
 }
 
+/**
+ * A little word that may stand in for the usual sound, here and there.
+ * `roll` (0..1, deterministic per request) picks among options.
+ */
+export function wordFor(intent: ExpressionIntent, roll: number): { word: WordKind; chance: number } | null {
+  const v = intent.variant;
+  switch (intent.kind) {
+    case 'discover':
+      if (v === 'none') return { word: 'hmm', chance: 0.3 };
+      return { word: roll < 0.4 ? 'ooh' : roll < 0.75 ? 'wow' : 'yum', chance: 0.3 };
+    case 'celebrate':
+      return { word: 'wow', chance: 0.25 };
+    case 'uncertain':
+      return v === 'error' ? { word: 'uh-oh', chance: 0.5 } : { word: 'huh', chance: 0.3 };
+    case 'present':
+      return v === 'answer' ? { word: 'ahh', chance: 0.25 } : null;
+    case 'notice':
+      return { word: 'ooh', chance: 0.15 };
+    case 'think':
+    case 'search':
+      return { word: 'hmm', chance: 0.15 };
+    default:
+      return null;
+  }
+}
+
+/** Habits where a fart is the punchline (jet-propelled zoomies, a sleepy toot, the escape). */
+const FART_HABITS = new Set(['zoomies', 'doze', 'escape']);
+/** How likely a gross sound is at an eligible moment, and how rarely overall. */
+const GROSS: Record<HumorFrequency, { chance: number; cooldownMs: number }> = {
+  off: { chance: 0, cooldownMs: Infinity },
+  low: { chance: 0.25, cooldownMs: 180_000 },
+  normal: { chance: 0.5, cooldownMs: 60_000 },
+};
+/** Words stay occasional: at most one every 25 s. */
+export const WORD_COOLDOWN_MS = 25_000;
+
 export interface VoiceChannelOptions {
   seed: number;
   name: string;
@@ -91,12 +128,16 @@ export interface VoiceChannelOptions {
   minGapMs?: number;
   /** Ordinary sounds allowed per rolling minute. */
   perMinute?: number;
+  /** The director's humor setting; gross sounds need it on. */
+  humor?: () => HumorFrequency;
 }
 
 export class MoteVoiceChannel implements IntentSink {
   private readonly last = new Map<string, number>();
   private recent: number[] = [];
   private lastAny = -Infinity;
+  private lastWord = -Infinity;
+  private lastGross = -Infinity;
   private listeners = new Set<(d: VoiceDecision) => void>();
   lastDecision: VoiceDecision | null = null;
 
@@ -123,13 +164,42 @@ export class MoteVoiceChannel implements IntentSink {
       if (now - this.lastAny < (this.o.minGapMs ?? 900)) return this.decide({ voiced: false, intent, reason: 'too soon after the last sound' });
       if (this.recent.length >= (this.o.perMinute ?? 10)) return this.decide({ voiced: false, intent, reason: 'sound budget for this minute used' });
     }
-    const mood = { ...choice.mood, intensity: Math.min(1, choice.mood.intensity) };
-    const utterance = composeVoice(choice.kind, mood, this.o.signature(), hash(intent.requestId) ^ this.o.seed, this.o.name);
+    const seed = hash(intent.requestId) ^ this.o.seed;
+    const utterance = this.flavor(intent, choice, seed, now);
     this.last.set(choice.key, now);
     this.lastAny = now;
     this.recent.push(now);
     this.o.emit(utterance, intent);
     this.decide({ voiced: true, intent, utterance });
+  }
+
+  /** The usual sound, or now and then a word, or (humor permitting, rarely) something rude. */
+  private flavor(intent: ExpressionIntent, choice: VoiceChoice, seed: number, now: number): VoiceUtterance {
+    const sig = this.o.signature();
+    const name = this.o.name;
+    const roll = (salt: number) => ((Math.imul(seed ^ salt, 2654435761) >>> 0) % 10_000) / 10_000;
+    const humor = this.o.humor?.() ?? 'low';
+    const gross = GROSS[humor];
+    const grossOk = (r: number) => r < gross.chance && now - this.lastGross >= gross.cooldownMs;
+
+    if (intent.kind === 'play' && !intent.referenceId && FART_HABITS.has(intent.variant ?? '') && grossOk(roll(1))) {
+      this.lastGross = now;
+      return composeVoice('fart', INTENT_MOODS.fart, sig, seed, name);
+    }
+    const w = wordFor(intent, roll(2));
+    if (w && roll(3) < w.chance && now - this.lastWord >= WORD_COOLDOWN_MS) {
+      this.lastWord = now;
+      const mood = { ...INTENT_MOODS[w.word], intensity: Math.min(1, choice.mood.intensity) };
+      const word = composeVoice(w.word, mood, sig, seed, name);
+      // Found something tasty: now and then, a satisfied burp.
+      if (w.word === 'yum' && grossOk(roll(4))) {
+        this.lastGross = now;
+        const burp = composeVoice('burp', INTENT_MOODS.burp, sig, seed + 1, name);
+        return chainVoices(word, burp, 350, `${name} says “yum”, then ${burp.caption.slice(name.length + 1, -1)}.`);
+      }
+      return word;
+    }
+    return composeVoice(choice.kind, choice.mood, sig, seed, name);
   }
 
   cancel(_requestId: string): void {

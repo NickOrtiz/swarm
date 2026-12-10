@@ -36,7 +36,7 @@ describe('Mote voice (Voice Lab draft)', () => {
       expect(u.grains.length, k).toBeGreaterThan(0);
       expect(u.durationMs, k).toBeGreaterThan(50);
       expect(u.durationMs, k).toBeLessThanOrEqual(SOUND_LIMITS.maxDurationMs);
-      expect(u.caption, k).toMatch(/^Mote makes .+\(.+\)\.$/);
+      expect(u.caption, k).toMatch(/^Mote (makes|says|goes|farts|burps|lets out|does) .+\.$/);
     }
   });
 

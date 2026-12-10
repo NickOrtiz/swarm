@@ -300,6 +300,12 @@ if (process.env.SMOKE_NETWORK === '1') {
   const cap = await vcap();
   check('sound on → plays with caption', /climbing run/.test(cap) && !/\(sound is off|\(silent/.test(cap), cap);
   check('grain stats shown', /\d+ grains/.test(await vq(`return v.querySelector('.msg').textContent;`)));
+  await vbtn('wow');
+  check('word plays (formant voice)', /says “wow”/.test(await vcap()) && !/\(silent|sound is off/.test(await vcap()), await vcap());
+  await sleep(700);
+  await vbtn('burp');
+  check('burp plays', /Mote (burps|lets out a little burp|does a big, rumbly burp)\.$/.test(await vcap()), await vcap());
+  await sleep(900);
   await shot('voice-lab');
   await key('Escape', 'Escape');
   await vbtn('notice');
