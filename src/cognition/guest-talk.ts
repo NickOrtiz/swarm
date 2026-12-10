@@ -2,8 +2,8 @@ import type { AllowedAction } from './responder';
 import type { RequestResult } from '../core';
 
 /**
- * Requests for the swarm's status voice (a guest character): a status check,
- * a report on the last search, an introduction, or when it should speak up.
+ * Requests for the guest characters: Iris (a status check, a report on the last
+ * search, an introduction, or when it should speak up) and Void (an introduction).
  * The host character acknowledges briefly and hands over; the guest's words
  * are composed from real state by the app, never here.
  */
@@ -23,6 +23,10 @@ export function guestReply(p: string): { result: RequestResult; action: AllowedA
   }
   if (/\b(who is|who's|talk to|speak to|hi|hello|hey|meet|summon|call|bring out)\s+iris\b/.test(p) || /^iris[.!?]*$/.test(p)) {
     return hand('Handing over to Iris.', { type: 'guest.report', what: 'intro' });
+  }
+  // Void: only when addressed by name ("void" alone is a common word: void pointers, null and void).
+  if (/\b(who is|who's|talk to|speak to|hi|hello|hey|meet|summon|call|bring out)\s+(the\s+)?void\b/.test(p) || /^void[.!?]*$/.test(p)) {
+    return hand('Handing over to Void.', { type: 'guest.report', what: 'intro', guest: 'void' });
   }
   return null;
 }

@@ -20,8 +20,8 @@ export type AllowedAction =
   | { type: 'play.stop' }
   /** A touch performed for the owner who can't (or doesn't) use a pointer: keyboard and screen-reader parity. */
   | { type: 'play.touch'; touch: 'pet' | 'tickle' | 'squish' | 'throw' }
-  /** A guest character (Iris) takes the front to report: system status, the last search, or who it is. */
-  | { type: 'guest.report'; what: 'status' | 'search' | 'intro' }
+  /** A guest character takes the front: Iris reports system status or the last search; either guest can say who it is. */
+  | { type: 'guest.report'; what: 'status' | 'search' | 'intro'; guest?: 'iris' | 'void' }
   /** When Iris speaks up after searches. */
   | { type: 'guest.mode'; mode: 'off' | 'gaps' | 'all' };
 
@@ -37,7 +37,10 @@ export function isAllowedAction(a: AllowedAction | undefined): a is AllowedActio
   if (a.type === 'timer.start') {
     return (a.kind === 'focus' || a.kind === 'timer') && Number.isFinite(a.ms) && a.ms >= TIMER_LIMITS.minMs && a.ms <= TIMER_LIMITS.maxMs && (a.label === undefined || a.label === 'break');
   }
-  if (a.type === 'guest.report') return ['status', 'search', 'intro'].includes(a.what);
+  if (a.type === 'guest.report') {
+    const guest = a.guest ?? 'iris';
+    return (guest === 'iris' && ['status', 'search', 'intro'].includes(a.what)) || (guest === 'void' && a.what === 'intro');
+  }
   if (a.type === 'guest.mode') return ['off', 'gaps', 'all'].includes(a.mode);
   if (a.type === 'play.touch') return ['pet', 'tickle', 'squish', 'throw'].includes(a.touch);
   return a.type !== 'habit.trigger' || (ALLOWED_HABITS as readonly string[]).includes(a.habitId);

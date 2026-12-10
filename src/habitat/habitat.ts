@@ -295,7 +295,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       ...entries.slice(-12).map((e) =>
         h(
           'li',
-          { class: `${e.role}${e.speaker ? ' guest' : ''}` },
+          { class: `${e.role}${e.speaker ? ` guest guest-${e.speaker.toLowerCase().replace(/[^a-z]/g, '')}` : ''}` },
           h('span', { class: 'who' }, e.role === 'owner' ? (e.via === 'speech' ? 'You 🗣' : 'You') : (e.speaker ?? b.characterName)),
           e.caption ? h('span', { class: 'sign-chip' }, e.caption) : e.symbol ? h('span', { class: 'sign-chip' }, e.symbol) : null,
           h('span', { class: 'text' }, e.text),

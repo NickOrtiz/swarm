@@ -196,7 +196,14 @@ export function renderMote(
     const fv = body.formationVoice;
     const ar0 = u * zoom * (1.6 + fAmt * (0.6 + 0.35 * fv));
     const aura = ctx.createRadialGradient(sx(c.x), sy(c.y), 0, sx(c.x), sy(c.y), ar0);
-    aura.addColorStop(0, `rgba(${auraRgb.join(', ')}, ${((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b).toFixed(3)})`);
+    const auraA = `rgba(${auraRgb.join(', ')}, ${((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b).toFixed(3)})`;
+    // A figure built around an absence (a black hole) leaves its centre unlit.
+    const hole = Math.min(0.8, ((body.formationHole * u * zoom) / ar0) * fAmt);
+    if (hole > 0.01) {
+      aura.addColorStop(0, `rgba(${auraRgb.join(', ')}, 0)`);
+      aura.addColorStop(hole, `rgba(${auraRgb.join(', ')}, 0)`);
+      aura.addColorStop(Math.min(0.95, hole * 1.25), auraA);
+    } else aura.addColorStop(0, auraA);
     aura.addColorStop(1, `rgba(${auraRgb.join(', ')}, 0)`);
     ctx.fillStyle = aura;
     ctx.fillRect(sx(c.x) - ar0, sy(c.y) - ar0, ar0 * 2, ar0 * 2);

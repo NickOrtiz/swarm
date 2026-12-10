@@ -1,4 +1,4 @@
-import type { Formation, FormationSlot } from '../../core';
+import { hash01, type FigureFrame, type FigurePose, type Formation, type FormationSlot } from '../../core';
 
 /**
  * Iris's body: one eye. A cool metal bezel ring, a dark gap, then a red lens
@@ -39,4 +39,29 @@ export function eyeSlots(n: number): FormationSlot[] {
   return out;
 }
 
-export const EYE: Formation = { slots: eyeSlots, glow: [200, 30, 24] };
+/**
+ * A living eye, not a still image. The lens turns one way and the bezel the
+ * other; the whole eye breathes; each dot bobs on its own small orbit. The
+ * glow changes in phases (a slow swell, ripples from the core, a glint around
+ * the bezel), and while Iris speaks the voice outweighs those phases: the core
+ * opens and flares, the lens widens and brightens.
+ */
+export function eyeMotion(slot: FormationSlot, f: FigureFrame): FigurePose {
+  const { t, voice, motion: m, id } = f;
+  const r0 = Math.hypot(slot.x, slot.y);
+  const a0 = Math.atan2(slot.y, slot.x);
+  const ring = slot.pulse === 0; // bezel dots
+  const a = a0 + m * (ring ? -0.05 : 0.11) * t;
+  const breathe = (1 + m * 0.018 * Math.sin(t * 0.8)) * (ring ? 1 : 1 + 0.07 * voice) * (r0 < 0.22 ? 1 + 0.6 * voice : 1);
+  const bob = m * (ring ? 0.018 : 0.04) * (0.5 + 0.5 * slot.pulse);
+  const x = r0 * breathe * Math.cos(a) + bob * Math.sin(t * (0.7 + hash01(id, 31) * 0.6) + id * 1.7);
+  const y = r0 * breathe * Math.sin(a) + bob * Math.cos(t * (0.6 + hash01(id, 53) * 0.6) + id * 2.3);
+  const swell = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 5);
+  const ripple = Math.sin(t * 1.9 - r0 * 5.5);
+  const glint = Math.max(0, Math.cos(a0 - t * 0.7)) ** 14;
+  const idle = 1 - 0.6 * voice;
+  const live = ring ? 1 + 1.1 * glint + 0.12 * swell + 0.4 * voice : (0.82 + 0.3 * swell * idle) * (1 + 0.2 * ripple * slot.pulse * idle);
+  return { x, y, lum: slot.lum * live * (1 + 1.8 * voice * slot.pulse + 0.3 * voice) };
+}
+
+export const EYE: Formation = { slots: eyeSlots, glow: [200, 30, 24], animate: eyeMotion };

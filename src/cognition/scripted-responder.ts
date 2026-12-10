@@ -162,7 +162,7 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
         'Say hi or ask how I am. Ask for a joke, advice, or the word of the day. Ask me to dance, juggle, sneeze, fetch, do the zoomies, ' +
         'play catch, or start a focus session (“focus 25 minutes”), a break or a timer. Stroke me, tickle me, pick me up and throw me. ' +
         "build a snowman, go to sleep or wake up. I can tell you the time. Ask a question (or “search my notes for …”) and I'll look in the notes I can read, cite them, and say “next result” for more. I won't guess beyond them. " +
-        'Ask for a “status report” and Iris, the swarm’s status voice, will tell you what is on and what the last search found.',
+        'Ask for a “status report” and Iris, the swarm’s status voice, will tell you what is on and what the last search found. Say “talk to Void” to meet Void.',
     });
   }
   if (asking || QUESTION_START.test(p)) return { ...notYet(), knowledge: { kind: 'search', query: prompt.trim() } };

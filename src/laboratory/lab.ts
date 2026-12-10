@@ -342,6 +342,19 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
   };
   refreshIris();
   setTimeout(refreshIris, 1500); // voices load asynchronously in some browsers
+  // ── Void (guest character) ───────────────────────────────────────────────
+  const voidInfo = h('p', { class: 'sub mono' });
+  const voidSection = section(
+    'Void (guest)',
+    h('p', { class: 'sub' }, 'The swarm’s interpretive voice (proposed): the dots gather into a black hole, with an unlit centre, a bright ring and a tilted disk of light. Without an AI model it can only introduce itself. Speaks aloud only with Voice on, using an on-device voice.'),
+    h('div', { class: 'grid-buttons' }, h('button', { type: 'button', onclick: () => world.voidIntro() }, 'Introduce')),
+    voidInfo,
+  );
+  const refreshVoid = () => {
+    voidInfo.textContent = `voice: ${world.voidVoice ?? 'no on-device voice found (text only)'}`;
+  };
+  refreshVoid();
+  setTimeout(refreshVoid, 1500);
 
   const refreshKnowledge = () => {
     const k = world.knowledgeStatus();
@@ -466,6 +479,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     tuning,
     knowledge,
     iris,
+    voidSection,
     seasons,
     proposals,
     audio,

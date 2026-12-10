@@ -28,6 +28,38 @@ export interface Formation {
   slots(n: number): FormationSlot[];
   /** Soft light behind the figure. */
   glow: readonly [number, number, number];
+  /**
+   * Radius (body units) at the centre that the light behind the figure leaves
+   * unlit: a figure built around an absence, such as a black hole. Default 0.
+   */
+  hole?: number;
+  /**
+   * How a slot lives over time: where it is and how bright, given the clock,
+   * the guest's voice level and the motion scale. Pure and deterministic,
+   * written in the guest's own (director-owned) module, never by a model.
+   * The host body still decides how its particles travel to the result.
+   * Absent = the slot stays still and brightens with the voice by its `pulse`.
+   */
+  animate?(slot: FormationSlot, frame: FigureFrame): FigurePose;
+}
+
+/** What a formation's animation is told each frame. */
+export interface FigureFrame {
+  /** Seconds since the host body started. */
+  t: number;
+  /** 0..1: the guest's activity level (its predicted speech loudness). */
+  voice: number;
+  /** Motion scale: 1 normally, much smaller with reduced motion. Light may still change. */
+  motion: number;
+  /** A stable per-particle id, for deterministic per-dot variation. */
+  id: number;
+}
+
+export interface FigurePose {
+  x: number;
+  y: number;
+  /** Brightness multiplier. */
+  lum: number;
 }
 
 export interface FormationSlot {

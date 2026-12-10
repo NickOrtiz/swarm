@@ -37,6 +37,7 @@ import type { WeatherReading } from '../perception/weather';
 import { Play, type SurfacePointer } from './play';
 import { GuestStage, type GuestPack } from './guest';
 import { EYE, introduction, IRIS, IRIS_SPEECH, onlineChirp, searchReport, signOff, systemReport } from '../characters/iris';
+import { arrival, BLACK_HOLE, introduction as voidIntroduction, release, VOID, VOID_SPEECH } from '../characters/void';
 import { isGap, type ReportMode, type SearchOutcome, type SystemStatus } from '../cognition/status';
 import type { SpeechOutput } from '../communication/speech-out';
 import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
@@ -107,6 +108,7 @@ const NOTHING_FOUND_MS = 1500;
 const RESEARCH_KEY = 'swarm.research.v1';
 const IRIS_MODE_KEY = 'swarm.guest.iris.v1';
 const IRIS_PACK: GuestPack = { definition: IRIS, formation: EYE, speech: IRIS_SPEECH, online: onlineChirp, offline: signOff };
+const VOID_PACK: GuestPack = { definition: VOID, formation: BLACK_HOLE, speech: VOID_SPEECH, online: arrival, offline: release };
 const AUTOSAVE_KEY = 'swarm.inbox.autosave.v1';
 /** Give up on an external lookup after this long (the request then reports failure honestly). */
 const RESEARCH_TIMEOUT_MS = 12_000;
@@ -357,6 +359,16 @@ export class World implements LabWorld {
     return this.speechOut?.voiceFor(IRIS_SPEECH) ?? null;
   }
 
+  /** The on-device voice Void would use (null = none available, text only). */
+  get voidVoice(): string | null {
+    return this.speechOut?.voiceFor(VOID_SPEECH) ?? null;
+  }
+
+  /** Void takes the front. Without an AI model, all it can honestly do is introduce itself. */
+  voidIntro(): void {
+    this.guest.report(voidIntroduction(), VOID_PACK);
+  }
+
   /** What's on and off right now, as facts for a status check. */
   systemStatus(): SystemStatus {
     const v = this.vault;
@@ -418,7 +430,7 @@ export class World implements LabWorld {
     this.text?.dispose();
     this.seed = seed;
     this.guest?.reset();
-    this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS] });
+    this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID] });
     this.body = new MoteBody(seed, this.tuning);
     this.body.setViewport(this.viewport.w, this.viewport.h);
     this.text = new TextEmbodiment(MOTE.displayName);
@@ -959,7 +971,8 @@ export class World implements LabWorld {
         this.play.scriptedTouch(action.touch);
         return;
       case 'guest.report':
-        this.irisReport(action.what);
+        if (action.guest === 'void') this.voidIntro();
+        else this.irisReport(action.what);
         return;
       case 'guest.mode':
         this.setIrisMode(action.mode);

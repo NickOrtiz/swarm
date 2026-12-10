@@ -85,6 +85,9 @@ export interface LabWorld {
   setIrisMode(mode: 'off' | 'gaps' | 'all'): void;
   irisReport(what: 'status' | 'search' | 'intro'): void;
   readonly irisVoice: string | null;
+  /** Void, the interpretive guest (introduction only until a model is connected). */
+  voidIntro(): void;
+  readonly voidVoice: string | null;
   readonly dailyWord: boolean;
   setDailyWord(on: boolean): void;
   /** Loaded knowledge source and the last real search (M5). */

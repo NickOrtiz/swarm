@@ -41,10 +41,10 @@ const QUEUE_TTL_MS = 20_000;
 const RETURN_MS = 1500;
 
 type Job =
-  | { phase: 'queued'; text: string; since: number }
-  | { phase: 'forming'; text: string; at: number }
-  | { phase: 'speaking'; text: string; heard: boolean; follow: SpeechFollower; done: boolean; endBy: number }
-  | { phase: 'returning'; until: number };
+  | { phase: 'queued'; pack: GuestPack; text: string; since: number }
+  | { phase: 'forming'; pack: GuestPack; text: string; at: number }
+  | { phase: 'speaking'; pack: GuestPack; text: string; heard: boolean; follow: SpeechFollower; done: boolean; endBy: number }
+  | { phase: 'returning'; pack: GuestPack; until: number };
 
 /**
  * Stages a guest character's turn at the front: queue → the swarm circles up
@@ -58,6 +58,7 @@ export class GuestStage {
 
   constructor(
     private readonly host: GuestHost,
+    /** The default guest (Iris, for status reports). */
     readonly pack: GuestPack,
   ) {}
 
@@ -65,11 +66,16 @@ export class GuestStage {
     return this.job !== null && this.job.phase !== 'returning';
   }
 
-  /** Queue a turn. A newer report replaces one that hasn't started yet. */
-  report(text: string): void {
+  /** The guest at the front, or arriving or leaving (null = none). */
+  get current(): GuestPack | null {
+    return this.job?.pack ?? null;
+  }
+
+  /** Queue a turn (by default for the first guest). A newer turn replaces one that hasn't started yet. */
+  report(text: string, pack: GuestPack = this.pack): void {
     if (this.host.replaying()) return;
     if (this.job && this.job.phase !== 'queued' && this.job.phase !== 'returning') this.end(false);
-    this.job = { phase: 'queued', text, since: this.host.snapshot().now };
+    this.job = { phase: 'queued', pack, text, since: this.host.snapshot().now };
   }
 
   tick(): void {
@@ -85,21 +91,21 @@ export class GuestStage {
         }
         const ready = CAN_FRONT.has(s.state) || (s.state === 'presenting' && now - s.stateSince >= AFTER_PRESENTING_MS);
         if (!ready) return;
-        this.host.body()!.setFormation(this.pack.formation);
-        this.host.dispatch({ type: 'guest.front', guest: this.pack.definition.id });
+        this.host.body()!.setFormation(job.pack.formation);
+        this.host.dispatch({ type: 'guest.front', guest: job.pack.definition.id });
         if (this.host.snapshot().state !== 'guest') {
           this.host.body()!.setFormation(null);
           return; // not now; try again next frame until the queue expires
         }
-        if (this.host.voiceAllowed()) this.host.playSound(this.pack.online());
-        this.host.say(job.text, this.pack.definition.displayName);
-        this.job = { phase: 'forming', text: job.text, at: now + FORM_MS };
+        if (this.host.voiceAllowed()) this.host.playSound(job.pack.online());
+        this.host.say(job.text, job.pack.definition.displayName);
+        this.job = { phase: 'forming', pack: job.pack, text: job.text, at: now + FORM_MS };
         return;
       }
       case 'forming':
         if (s.state !== 'guest') return this.interrupted();
         if (now < job.at) return;
-        this.startSpeaking(job.text, now);
+        this.startSpeaking(job.pack, job.text, now);
         return;
       case 'speaking': {
         if (s.state !== 'guest') return this.interrupted();
@@ -127,12 +133,12 @@ export class GuestStage {
     this.job = null;
   }
 
-  private startSpeaking(text: string, now: number): void {
-    const plan = planSpeech(text, this.pack.speech.rate);
-    const job: Extract<Job, { phase: 'speaking' }> = { phase: 'speaking', text, heard: false, follow: new SpeechFollower(plan, now), done: false, endBy: now + plan.durationMs + TAIL_MS };
+  private startSpeaking(pack: GuestPack, text: string, now: number): void {
+    const plan = planSpeech(text, pack.speech.rate);
+    const job: Extract<Job, { phase: 'speaking' }> = { phase: 'speaking', pack, text, heard: false, follow: new SpeechFollower(plan, now), done: false, endBy: now + plan.durationMs + TAIL_MS };
     this.job = job;
     if (this.host.voiceAllowed() && this.host.speech) {
-      job.heard = this.host.speech.speak(text, this.pack.speech, {
+      job.heard = this.host.speech.speak(text, pack.speech, {
         onWord: (charIndex) => {
           if (this.job === job) job.follow.wordAt(charIndex, this.host.snapshot().now);
         },
@@ -145,16 +151,18 @@ export class GuestStage {
   }
 
   private end(signOff: boolean): void {
+    const pack = this.job?.pack ?? this.pack;
     this.host.speech?.stop();
     this.host.body()?.setFormationLevel(0);
     if (this.host.snapshot().state === 'guest') this.host.dispatch({ type: 'guest.release' });
-    if (signOff && this.host.voiceAllowed()) this.host.playSound(this.pack.offline());
-    this.job = { phase: 'returning', until: this.host.snapshot().now + RETURN_MS };
+    if (signOff && this.host.voiceAllowed()) this.host.playSound(pack.offline());
+    this.job = { phase: 'returning', pack, until: this.host.snapshot().now + RETURN_MS };
   }
 
   private interrupted(): void {
+    const pack = this.job?.pack ?? this.pack;
     this.host.speech?.stop();
     this.host.body()?.setFormationLevel(0);
-    this.job = { phase: 'returning', until: this.host.snapshot().now + RETURN_MS };
+    this.job = { phase: 'returning', pack, until: this.host.snapshot().now + RETURN_MS };
   }
 }

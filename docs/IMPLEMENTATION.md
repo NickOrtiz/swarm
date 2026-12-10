@@ -934,3 +934,39 @@ Everything here is local and offline. Nothing is sent anywhere, and no new permi
 ## Docs: character bibles moved (2026-12-10)
 
 Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next to `IRIS.md`. Each character now has one bible in `docs/characters/`. Earlier entries in this log still say `CHARACTER.md`, because that was the file's name at the time.
+
+## Guest characters, part 2 — Void, and the character bible v0.2 (owner request, 2026-12-10)
+
+**What was asked for:** the owner brought a character bible v0.2 (drafted with ChatGPT) covering Mote, Iris and a new character, **Void**, to be shown as a black hole. Iris and Void become full personalities; Iris's current retrieval report is interim and may be redone later (to be planned).
+
+**Docs (all proposed, pending director review):**
+- New `docs/characters/VOID.md`: the interpreter; black-hole body; honest offline introduction.
+- New `docs/characters/ENSEMBLE.md`: differentiation table, how Iris and Void complement each other, shared vs per-character memory, transitions, co-host mode, consistency rules.
+- `IRIS.md`: now the analyst and skeptic (traits, register, example lines, failure modes, aperture ideas); the status voice is marked interim.
+- `MOTE.md`: role line ("Mote discovers"), failure modes, guests and co-host notes. Traits and invariants unchanged (v0.2 dropped Stubbornness and Nervousness; ours are kept).
+- `ARCHITECTURE.md`: the current conversation carries across a character switch; private character memory still doesn't.
+- Not adopted from v0.2: the "formerly Null" alias (that name was never used here), and the owner's name in docs (they say "the owner").
+
+**Why the architecture changed.**
+- Iris's living motion (lens and bezel turning, glow phases, voice response) was hard-coded inside Mote's body, so a second guest couldn't move differently.
+- **Change:** `Formation` gains an optional pure `animate(slot, frame) → { x, y, lum }` and an optional `hole` radius. The motion code moved verbatim into `characters/iris/eye.ts`. `hash01` moved to core so guests can use it without importing Mote.
+- `GuestStage` now carries the guest with each turn (`report(text, pack)`), so Iris and Void share one stage. `guest.report` takes an optional `guest: 'iris' | 'void'`; Void allows only `intro`.
+
+**Void (`src/characters/void/`):**
+- **Figure:** an unlit centre (no dots, and the aura leaves it dark), a thin warm-white ring, a tilted gold-to-lavender disk with faster inner orbits (∝ r^-1.5), the near side brighter, the far side hidden behind the shadow, and a few dots spiralling inward. Speaking swells the disk and sends light waves outward. Built from black-hole physics, deliberately not the *Interstellar* image.
+- **Sounds:** an original inward hush settling into a warm fifth; a rising release.
+- **Voice:** on-device only, normal pitch, warm voices that don't overlap Iris's list.
+- **Requests:** "talk to Void", "hi Void", "meet the Void", or "Void" alone. "void pointer" and "null and void" don't summon it. Laboratory: **Void (guest)** → Introduce.
+- **Conversation:** lines labelled **Void** with a warm gold marker (Iris keeps red).
+
+**Verified:**
+- **Iris unchanged:** a seeded 400-frame trace of every particle's position, brightness and visibility (normal and reduced motion, with a voice burst) was byte-identical before and after moving the motion code.
+- **12 new unit tests (`tests/void.test.ts`):** geometry for 60, 220 and 400 dots; inner orbits faster; far side hidden and near side in front; inward drift fading at the ring; speech swell, reduced motion and determinism; Mote's body forming and releasing the figure; text alternative; prompt matching, including the ordinary-word cases; action validation; honest intro; World flows (voice on → Void's style, hand-back; Iris still works after Void).
+- `pnpm check`: typecheck plus all tests pass.
+- `pnpm smoke`: 6 new headless-Chrome checks (Void fronts, is labelled, figure formed with unlit centre, swells on speech, steps back, Mote restored). No console errors. A screenshot confirms the shadow, ring, tilted disk and beaming.
+
+**Not verified / limitations:**
+- **Not heard:** the spoken voice wasn't checked in a real browser (the smoke run keeps the voice off).
+- **No conversation:** Void can only introduce itself until a model is connected; v0.2's "diffusion and recombination" and "coherence during concentration" need that.
+- **No direct Iris ↔ Void transformation:** each guest returns to Mote first.
+- **Not in recordings:** scenario recordings don't capture guest turns, as with Iris.

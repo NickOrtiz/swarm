@@ -414,6 +414,20 @@ await shot('iris-quiet');
 check('Iris steps back afterwards', Boolean(await until('swarm.snapshot().state !== "guest"', 40000)), await state());
 check('…and Mote is Mote again', Boolean(await until('swarm.body.formationAmount === 0', 4000)));
 
+// Void: the swarm becomes a black hole and introduces itself honestly.
+await ev('swarm.submitPrompt("talk to void")');
+check('“talk to void” → the swarm becomes Void', Boolean(await until('swarm.snapshot().state === "guest" && swarm.snapshot().guest === "void"', 6000)), await state());
+check('Void’s introduction is in the conversation, labelled Void', Boolean(await until(`[...document.querySelectorAll('.convo-list li.guest')].some((li) => /^Void/.test(li.querySelector('.who').textContent) && /no AI model connected/.test(li.textContent))`, 2000)));
+await sleep(1800);
+check('the dots formed the black hole, centre unlit', (await ev('swarm.body.formationAmount')) > 0.9 && (await ev('swarm.body.formationHole')) > 0.3, String(await ev('swarm.body.formationAmount')));
+await shot('void-disk');
+check('the disk swells on a loud syllable', Boolean(await until('swarm.body.formationVoice > 0.6', 6000)));
+await shot('void-loud');
+await sleep(2500);
+await shot('void-later');
+check('Void steps back afterwards', Boolean(await until('swarm.snapshot().state !== "guest"', 40000)), await state());
+check('…and Mote is Mote again (after Void)', Boolean(await until('swarm.body.formationAmount === 0', 4000)));
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');
