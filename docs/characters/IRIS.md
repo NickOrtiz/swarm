@@ -29,6 +29,10 @@ The archetype is the composed ship's computer: an unblinking light, a level voic
 | Background light | Soft red aura |
 
 - Meaning never depends on colour alone: the text line says "The swarm circles up and becomes Iris", and the conversation labels its lines **Iris**.
+- **Alive while fronting (director feedback, 2026-12-10: "looks a bit stiff"):**
+  - **Motion:** the lens turns slowly one way and the bezel the other. The whole eye breathes. Each dot bobs on its own small orbit.
+  - **Glow in phases:** a slow swell about every 5 s, ripples running out from the core, and a glint travelling around the bezel.
+  - **Reduced motion:** the movement drops to about a fifth, and the light phases stay.
 - **Entrance:** the dots swirl, circle up and settle (~1.3 s), with an original rising digital chirp.
 - **Exit:** a soft two-tone sign-off, and the dots travel home.
 

@@ -722,10 +722,29 @@ export class MoteBody implements Embodiment, AudioReactive {
         const slot = roles.get(p.id);
         const fa = this.formationAmt;
         if (slot) {
-          // A slow "alive" shimmer in the lens, and a flare with each spoken word.
-          const live = 1 + 0.06 * Math.sin(this.time * 1.3 + slot.x * 2) * slot.pulse;
-          tx2 = lerp(tx2, c.x + slot.x, fa);
-          ty2 = lerp(ty2, c.y + slot.y, fa);
+          // A living figure, not a still image. Motion is gentle and much smaller with reduced motion;
+          // the glow phases (light, not movement) stay.
+          const t = this.time;
+          const m = reduced ? 0.2 : 1;
+          const r0 = Math.hypot(slot.x, slot.y);
+          const a0 = Math.atan2(slot.y, slot.x);
+          const ring = slot.pulse === 0; // bezel dots
+          // Slow drift: the lens turns one way, the bezel the other; the whole figure breathes.
+          const a = a0 + m * (ring ? -0.05 : 0.11) * t;
+          const breathe = 1 + m * 0.018 * Math.sin(t * 0.8);
+          // Each dot also bobs on its own small orbit, so the figure never looks pinned.
+          const bob = m * (ring ? 0.018 : 0.04) * (0.5 + 0.5 * slot.pulse);
+          const px = r0 * breathe * Math.cos(a) + bob * Math.sin(t * (0.7 + hash01(p.id, 31) * 0.6) + p.id * 1.7);
+          const py = r0 * breathe * Math.sin(a) + bob * Math.cos(t * (0.6 + hash01(p.id, 53) * 0.6) + p.id * 2.3);
+          // Glow in phases: a slow overall swell (~5 s), ripples running out from the core,
+          // and a glint travelling around the bezel.
+          const swell = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 5);
+          const ripple = Math.sin(t * 1.9 - r0 * 5.5);
+          const glint = Math.max(0, Math.cos(a0 - t * 0.7)) ** 14;
+          const live = ring ? 1 + 1.1 * glint + 0.12 * swell : (0.82 + 0.3 * swell) * (1 + 0.2 * ripple * slot.pulse);
+          tx2 = lerp(tx2, c.x + px, fa);
+          ty2 = lerp(ty2, c.y + py, fa);
+          // And a flare with each spoken word.
           lumTarget = lerp(lumTarget, slot.lum * live * (1 + 0.9 * this.formationLevel * slot.pulse), fa);
         } else {
           visTarget = 1 - fa;

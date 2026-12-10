@@ -407,6 +407,8 @@ check('Iris’s report is in the conversation, labelled Iris', Boolean(await unt
 await sleep(1600);
 check('the dots formed the eye', (await ev('swarm.body.formationAmount')) > 0.9, String(await ev('swarm.body.formationAmount')));
 await shot('iris-eye');
+await sleep(2400);
+await shot('iris-eye-later');
 check('Iris steps back afterwards', Boolean(await until('swarm.snapshot().state !== "guest"', 40000)), await state());
 check('…and Mote is Mote again', Boolean(await until('swarm.body.formationAmount === 0', 4000)));
 

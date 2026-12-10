@@ -224,7 +224,7 @@ describe('Iris in the World', () => {
     expect(w.snapshot().state).not.toBe('guest');
     run(2000);
     expect(w.body.formationAmount).toBe(0);
-  });
+  }, 20_000); // simulates ~40 s of the world
 
   it('with the voice on, Iris speaks in its own style and steps back when the speech ends', async () => {
     const speech = new FakeSpeech();
@@ -287,5 +287,27 @@ describe('character boundaries', () => {
         expect(rel.split('/')[0], `${relative(root, f)} imports ${m[1]}`).toBe(own);
       }
     }
+  });
+});
+
+describe('Iris stays alive while fronting', () => {
+  it('the dots keep drifting and the glow changes in phases, gently', () => {
+    const body = new MoteBody(3, DEFAULT_TUNING);
+    body.setFormation(EYE);
+    body.perform({ requestId: 'g', kind: 'guest', intensity: 0.6, variant: 'iris', speaker: 'Iris' });
+    for (let i = 0; i < 160; i++) body.step(16);
+    const snap = () => body.particles.map((p) => ({ x: p.x, y: p.y, lum: p.lum }));
+    const a = snap();
+    for (let i = 0; i < 90; i++) body.step(16); // ~1.5 s later
+    const b = snap();
+    const moved = a.map((p, i) => Math.hypot(p.x - b[i]!.x, p.y - b[i]!.y));
+    const mean = moved.reduce((s, d) => s + d, 0) / moved.length;
+    expect(mean).toBeGreaterThan(0.03); // visibly moving…
+    expect(Math.max(...moved)).toBeLessThan(0.5); // …but gently
+    const glowChanged = a.filter((p, i) => Math.abs(p.lum - b[i]!.lum) > 0.05).length;
+    expect(glowChanged).toBeGreaterThan(a.length / 4);
+    const c = body.center;
+    const far = body.particles.filter((p) => p.vis > 0.5).map((p) => Math.hypot(p.x - c.x, p.y - c.y));
+    expect(Math.max(...far)).toBeLessThan(EYE_RADIUS.bezel + 0.25); // still an eye
   });
 });
