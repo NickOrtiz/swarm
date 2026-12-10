@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CharacterRuntime, parseInputEvent, parseRequestResult, runHeadless, SYMBOLS, type SymbolId } from '../src/core';
+import { CharacterRuntime, isFaceSymbol, parseInputEvent, parseRequestResult, runHeadless, SYMBOLS, type SymbolId } from '../src/core';
 import { DEFAULT_TUNING, MOTE, MoteBody } from '../src/characters/mote';
 import { symbolPoints } from '../src/characters/mote/embodiment/symbols';
 import { respondTo } from '../src/cognition/scripted-responder';
@@ -151,7 +151,7 @@ describe('Mote figures', () => {
   it('every symbol is drawable (or a body formation) and forms from existing dots', () => {
     for (const id of SYMBOLS) {
       const pts = symbolPoints(id as SymbolId);
-      if (id === 'smile') {
+      if (isFaceSymbol(id)) {
         expect(pts).toEqual([]);
         continue;
       }

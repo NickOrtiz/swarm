@@ -24,8 +24,21 @@ export const SYMBOLS = [
   'cloud',
   'raindrop',
   'note',
+  // Faces: expressions, not claims of feeling. Embodiments perform them their own way.
+  'sad',
+  'angry',
+  'embarrassed',
+  'goofy',
+  'cringe',
 ] as const;
 export type SymbolId = (typeof SYMBOLS)[number];
+
+/** Symbols that are faces (a body with a face forms them on itself rather than drawing a figure). */
+export const FACE_SYMBOLS = ['smile', 'sad', 'angry', 'embarrassed', 'goofy', 'cringe'] as const satisfies readonly SymbolId[];
+export type FaceSymbol = (typeof FACE_SYMBOLS)[number];
+export function isFaceSymbol(id: string | undefined): id is FaceSymbol {
+  return (FACE_SYMBOLS as readonly string[]).includes(id ?? '');
+}
 
 /** Short sign text: uppercase letters, spaces and ? ! . — at most 12 characters. */
 export const SIGN_TEXT = /^[A-Z?!. ]{1,12}$/;

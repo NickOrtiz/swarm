@@ -68,6 +68,12 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
       ),
       btn('Dismiss gag (X)', send({ type: 'gag.dismiss' })),
     ),
+    h('p', { class: 'sub' }, 'Faces (or type an emoji: 😢 😡 😳 🤪 😬 🙂)'),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      ...(['smile', 'sad', 'angry', 'embarrassed', 'goofy', 'cringe'] as const).map((f) => btn(f, () => void world.submitPrompt(`make a ${f === 'smile' ? 'happy' : f} face`))),
+    ),
     h('p', { class: 'sub' }, 'Everyday habits (spontaneous while idle)'),
     h(
       'div',

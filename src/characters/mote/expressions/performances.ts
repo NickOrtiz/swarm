@@ -1,4 +1,4 @@
-import { hash01, type ExpressionIntent } from '../../../core';
+import { hash01, isFaceSymbol, type ExpressionIntent, type FaceSymbol } from '../../../core';
 import type { AudioFeatures } from '../../../perception/audio';
 
 /**
@@ -29,8 +29,9 @@ export interface Pose {
   /** 0..1 — how fully the sign text is formed. */
   sign: number;
   signText: string;
-  /** 0..1 — temporary smile formation. */
+  /** 0..1 — a temporary face forms on the body (which face: `face`). */
   smile: number;
+  face: FaceSymbol;
   /** 0..1 — how far scouts venture toward the focus. */
   scout: number;
   /** 0..1 — how far the stray particle has wandered. */
@@ -72,6 +73,7 @@ export const NEUTRAL: Pose = {
   sign: 0,
   signText: '',
   smile: 0,
+  face: 'smile',
   scout: 0,
   stray: 0,
   puff: 0,
@@ -671,7 +673,7 @@ function discoverPose(ctx: PerformanceContext): Pose {
 /** The figure to form for an intent: its sign text, else "#<symbol>" (smile is handled as a body formation). */
 function figureKey(intent: ExpressionIntent): string | null {
   if (intent.caption) return intent.caption;
-  if (intent.symbol && intent.symbol !== 'smile') return `#${intent.symbol}`;
+  if (intent.symbol && !isFaceSymbol(intent.symbol)) return `#${intent.symbol}`;
   return null;
 }
 
@@ -693,8 +695,33 @@ function presentPose(ctx: PerformanceContext): Pose {
     NEUTRAL,
   );
   const fig = figureKey(ctx.intent);
-  const smile = ctx.intent.symbol === 'smile' ? envelope(p, 0.1, 0.2, 0.85, 0.97) : 0;
-  return { ...pose, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '', smile };
+  const sym = ctx.intent.symbol;
+  if (isFaceSymbol(sym)) {
+    const amt = envelope(p, 0.1, 0.2, 0.85, 0.97);
+    return facePosture({ ...pose, smile: amt, face: sym }, sym, ctx.elapsed, amt);
+  }
+  return { ...pose, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '' };
+}
+
+/**
+ * Body language that goes with each face, scaled by how fully the face is
+ * formed. Readable from the silhouette alone, so the face isn't the only cue.
+ */
+function facePosture(pose: Pose, face: FaceSymbol, t: number, k: number): Pose {
+  switch (face) {
+    case 'smile':
+      return pose;
+    case 'sad': // slumps, dims, breathes slowly
+      return { ...pose, sy: pose.sy - 0.08 * k, sx: pose.sx - 0.03 * k, oy: pose.oy + 0.1 * k, brightness: pose.brightness - 0.18 * k, liveliness: pose.liveliness - 0.5 * k, breathPeriod: 6 };
+    case 'angry': // puffs up, shakes, little puffs of steam rise
+      return { ...pose, sx: pose.sx + 0.06 * k, sy: pose.sy + 0.04 * k, tilt: 0.05 * k * Math.sin(t * 22), jitter: 0.35 * k, puff: k, brightness: pose.brightness + 0.1 * k };
+    case 'embarrassed': // shrinks and turns a little away
+      return { ...pose, sx: pose.sx - 0.08 * k, sy: pose.sy - 0.08 * k, tilt: -0.16 * k + 0.03 * k * Math.sin(t * 3), ox: pose.ox - 0.12 * k, oy: pose.oy + 0.06 * k, liveliness: pose.liveliness - 0.3 * k };
+    case 'goofy': // wobbles side to side
+      return { ...pose, tilt: 0.2 * k * Math.sin(t * 5), sx: pose.sx + 0.06 * k * Math.sin(t * 10), sy: pose.sy - 0.06 * k * Math.sin(t * 10), liveliness: pose.liveliness + 0.4 * k };
+    case 'cringe': // recoils: squeezes narrow, leans back, shudders
+      return { ...pose, sx: pose.sx - 0.14 * k, sy: pose.sy + 0.06 * k, ox: pose.ox - 0.18 * k, tilt: -0.1 * k, jitter: 0.25 * k };
+  }
 }
 
 /**
@@ -1173,6 +1200,8 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
+  // A face fades out of the old pose rather than switching to another mid-fade.
+  if (a.smile > 0 && b.smile === 0) out.face = a.face;
   // Signs fade out of the old pose rather than snapping.
   if (a.sign > 0 && b.sign === 0) {
     out.sign = a.sign * (1 - t);

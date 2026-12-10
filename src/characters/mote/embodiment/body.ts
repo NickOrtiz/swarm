@@ -4,7 +4,8 @@ import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
 import { textDots, type Point } from './font';
 import { isFigureId, symbolPoints } from './symbols';
-import { SYMBOLS, type SymbolId } from '../../../core';
+import { SYMBOLS, type FaceSymbol, type SymbolId } from '../../../core';
+import { FACES } from './faces';
 import type { Utterance } from '../../../communication/sound';
 import { sampleTrack, voiceTrack, type VoiceFrame, type VoiceTrack } from '../voice/motion';
 import { hourglassLayout, sandAbove, sandSlot, streamPoint, STREAM_DOTS, type HourglassLayout } from './hourglass';
@@ -74,16 +75,10 @@ const SIGN_Y = -0.35;
 const SCOUT_COUNT = 4;
 const PUFF_COUNT = 3;
 const TAU = Math.PI * 2;
-const SMILE_SPOTS: Point[] = [
-  ...Array.from({ length: 11 }, (_, i) => {
-    const x = -0.42 + (0.84 * i) / 10;
-    return { x, y: 0.18 + 0.2 * (1 - (x / 0.42) ** 2) };
-  }),
-  { x: -0.3, y: -0.28 },
-  { x: -0.34, y: -0.22 },
-  { x: 0.3, y: -0.28 },
-  { x: 0.34, y: -0.22 },
-];
+
+/** While a face shows, other dots clear out of this radius (body units) into a band out to FACE_RIM. */
+const FACE_CLEAR = 0.72;
+const FACE_RIM = 1.04;
 
 /** Pixel size of one world unit for a surface. Shared with the renderer. */
 export function unitPx(widthPx: number, heightPx: number): number {
@@ -253,7 +248,8 @@ export class MoteBody implements Embodiment, AudioReactive {
   private view = { w: 16, h: 10 };
   private accumulator = 0;
   private signCache: { text: string; assign: Map<number, Point>; hidden: Map<number, Point>; pitch: number } | null = null;
-  private smileAssign: Map<number, Point> = new Map();
+  /** Which dots form each face (assigned on first use, per body). */
+  private faceAssign = new Map<FaceSymbol, Map<number, Point>>();
   private puffIds: number[] = [];
   /** Per-particle radial factor from the Spread control (indexed by id). */
   private spreadFactor: Float64Array = new Float64Array(0);
@@ -397,6 +393,15 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   get formationGlow(): readonly [number, number, number] | null {
     return this.formation && this.formationAmt > 0.01 ? this.formation.glow : null;
+  }
+
+  private faceSpots(id: FaceSymbol): Map<number, Point> {
+    let m = this.faceAssign.get(id);
+    if (!m) {
+      m = nearestAssignment(this.particles, FACES[id]);
+      this.faceAssign.set(id, m);
+    }
+    return m;
   }
 
   private formationSlots(): Map<number, FormationSlot> | null {
@@ -609,6 +614,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     if (glass) this.figureAmount = Math.max(this.figureAmount, glassAmt);
     this.figureAmount += ((sign ? pose.sign : 0) - this.figureAmount) * Math.min(1, dt * 8);
     const smileAmt = pose.smile * (reduced ? 0.6 : 1);
+    const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
     const n = this.particles.length;
     // Camera: zoom toward the highlighted result dot (much gentler with reduced motion).
@@ -634,11 +640,24 @@ export class MoteBody implements Embodiment, AudioReactive {
         ly *= vScale * vSy;
       }
 
-      if (smileAmt > 0) {
-        const spot = this.smileAssign.get(p.id);
+      // A face: its feature dots gather and brighten; the other dots clear out of the face
+      // towards a soft rim (a round head) and dim a little, so the features read against open space.
+      let faceRole = 0;
+      if (face) {
+        const spot = face.get(p.id);
         if (spot) {
           lx = lerp(lx, spot.x, smileAmt);
           ly = lerp(ly, spot.y, smileAmt);
+          faceRole = 1;
+        } else {
+          faceRole = -1;
+          const r = Math.hypot(lx, ly);
+          if (r < FACE_CLEAR && r > 1e-6) {
+            const to = FACE_CLEAR + (FACE_RIM - FACE_CLEAR) * (r / FACE_CLEAR);
+            const k2 = lerp(1, to / r, smileAmt);
+            lx *= k2;
+            ly *= k2;
+          }
         }
       }
 
@@ -740,6 +759,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
+      if (faceRole === 1) lumTarget *= 1 + 0.8 * smileAmt;
+      else if (faceRole === -1) lumTarget *= 1 - 0.4 * smileAmt;
       if (roles) {
         const slot = roles.get(p.id);
         const fa = this.formationAmt;
@@ -967,7 +988,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
     this.particles = parts;
     this.signCache = null;
-    this.smileAssign = nearestAssignment(parts, SMILE_SPOTS);
+    this.faceAssign.clear();
     this.puffIds = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(0, PUFF_COUNT).map((p) => p.id);
     // The ball is an accent dot near the top (a stable choice per body).
     const topDots = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(PUFF_COUNT, PUFF_COUNT + 12);

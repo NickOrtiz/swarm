@@ -6,6 +6,7 @@ import { wordOfTheDay } from './content/words';
 import { outdoorReply, outdoorTopic } from './outdoors';
 import { playReply } from './play-talk';
 import { guestReply } from './guest-talk';
+import { faceReply } from './face-talk';
 
 /**
  * Deterministic, local, honest stand-in until knowledge and models arrive.
@@ -58,6 +59,10 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
       message: "I'm sorry. I can't fix it, but I'm here. Maybe some water, a few slow breaths, a short walk, or a message to someone you trust?",
     });
   }
+
+  // Faces: a mirrored emoji, or "make a sad face".
+  const faced = faceReply(prompt, p);
+  if (faced) return say(faced);
 
   // Iris, the swarm's status voice.
   const guest = guestReply(p);
@@ -149,7 +154,7 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
   }
   if (has(/\b(thanks|thank you|thx|ty|cheers)\b/)) return say({ tone: 'acknowledge', symbol: 'smile', message: "You're welcome." });
   if (has(/\b(good job|good mote|nice|well done|great job|awesome|love you|cute|good boy|good girl)\b/)) return say({ tone: 'acknowledge', symbol: 'heart', message: '(glows a little)' });
-  if (has(/\b(bad mote|stop it|no mote|naughty)\b/)) return say({ tone: 'acknowledge', symbol: 'ellipsis', message: 'Sorry. I’ll settle down.' });
+  if (has(/\b(bad mote|stop it|no mote|naughty)\b/)) return say({ tone: 'acknowledge', symbol: 'sad', message: 'Sorry. I’ll settle down.' });
 
   // Things it can know locally.
   if (has(/\bwhat time\b|\btime is it\b/)) return say({ tone: 'answer', symbol: 'hourglass', message: `It's ${clock(ctx.now)}.` });

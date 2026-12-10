@@ -414,6 +414,16 @@ await shot('iris-quiet');
 check('Iris steps back afterwards', Boolean(await until('swarm.snapshot().state !== "guest"', 40000)), await state());
 check('…and Mote is Mote again', Boolean(await until('swarm.body.formationAmount === 0', 4000)));
 
+// Faces: a typed emoji is mirrored; each face forms on the body with its own body language.
+for (const [prompt, face] of [['😢', 'sad'], ['make an angry face', 'angry'], ['😳', 'embarrassed'], ['🤪', 'goofy'], ['😬', 'cringe'], ['🙂', 'smile']]) {
+  await until('swarm.snapshot().state === "idle"', 8000);
+  await ev(`swarm.submitPrompt(${JSON.stringify(prompt)})`);
+  const ok = Boolean(await until(`swarm.snapshot().state === "presenting" && swarm.snapshot().current?.symbol === ${JSON.stringify(face)}`, 4000));
+  check(`${prompt} → Mote makes the ${face} face`, ok, await state());
+  await sleep(900);
+  await shot(`face-${face}`);
+}
+
 // Void: the swarm becomes a black hole and introduces itself honestly.
 await ev('swarm.submitPrompt("talk to void")');
 check('“talk to void” → the swarm becomes Void', Boolean(await until('swarm.snapshot().state === "guest" && swarm.snapshot().guest === "void"', 6000)), await state());

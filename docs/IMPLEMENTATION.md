@@ -970,3 +970,25 @@ Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next t
 - **No conversation:** Void can only introduce itself until a model is connected; v0.2's "diffusion and recombination" and "coherence during concentration" need that.
 - **No direct Iris ↔ Void transformation:** each guest returns to Mote first.
 - **Not in recordings:** scenario recordings don't capture guest turns, as with Iris.
+
+## Displays, part 1 — faces (owner request, 2026-12-10)
+
+**What was asked for:** more physical forms. The owner likes the smile and wants more emotes (embarrassed, sad, angry, goofy), 3D objects, meme-style reactions in dots, "6-7" jokes, occasional cringe, and weather or richer information shown with the dots. A library to pick from, growing over time. "Nothing needs to be immediately made". So: a plan (`docs/DISPLAYS.md`) and a first basic slice.
+
+**Built:**
+- **Faces:** `smile`, `sad`, `angry`, `embarrassed`, `goofy` and `cringe` are shared semantic symbols (`FACE_SYMBOLS`, `isFaceSymbol` in core). Mote draws them as faces on its body (`characters/mote/embodiment/faces.ts`). The original smile's dot layout is unchanged.
+- **Readable faces:** while a face shows, the other dots clear out of the middle into a round rim and dim by 40%, and the feature dots brighten. Before this, even the smile was hard to see at the default density. Screenshots confirm all six read.
+- **Body language:** sad slumps and dims; angry puffs up, shakes, and steam puffs rise; embarrassed shrinks and turns away; goofy wobbles; cringe recoils narrow.
+- **Requests (`cognition/face-talk.ts`):** a typed emoji is mirrored (😢 😡 😳 🤪 😬 🙂). "make a sad face", "be shy", "look grumpy" and "that's so cringe" also work. Care comes first: "I'm sad" still gets the caring reply. "bad mote" now shows a sad face instead of "…".
+- **Text alternative:** "Mote makes a sad face and slumps a little." and similar.
+- **Laboratory:** Triggers → **Faces** row.
+
+**Verified:**
+- `pnpm check`: 8 new tests in `tests/faces.test.ts`: geometry, the smile unchanged, body language differs measurably per face, faces never detach as a figure, validation and text, emoji and phrase matching, ordinary sentences left alone, care first.
+- `pnpm smoke`: 6 new headless-Chrome checks (each emoji or phrase leads to the right face) with screenshots, and no console errors.
+
+**Not verified / limitations:**
+- **Feel is unreviewed:** the faces' timing and charm need the director's eye. The rim-clearing also changes how the smile looks (more legible, a "round head").
+- **Blush is shape-only:** embarrassed's blush is drawn as /// hatching, because Mote's own dots have no per-dot tint (meaning shouldn't depend on colour anyway).
+- **Not voiced:** no faces have their own sounds yet.
+- **Not built:** 3D, bits (6-7 and others), data displays and the library registry or gallery are planned in `DISPLAYS.md`.

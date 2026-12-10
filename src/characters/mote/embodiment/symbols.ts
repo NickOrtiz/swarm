@@ -1,4 +1,4 @@
-import type { SymbolId } from '../../../core';
+import { isFaceSymbol, type FaceSymbol, type SymbolId } from '../../../core';
 import { textDots, type Point } from './font';
 
 /**
@@ -42,7 +42,7 @@ function polygon(n: number, r: number, rot: number): Stroke {
 
 const glyph = (ch: string, pitch = 0.26): Point[] => textDots(ch).map((p) => ({ x: p.x * pitch, y: p.y * pitch }));
 
-const SHAPES: Record<Exclude<SymbolId, 'smile'>, () => Point[]> = {
+const SHAPES: Record<Exclude<SymbolId, FaceSymbol>, () => Point[]> = {
   question: () => glyph('?'),
   exclamation: () => glyph('!'),
   check: () => sample([[[-0.8, 0], [-0.25, 0.6], [0.85, -0.7]]]),
@@ -157,13 +157,13 @@ const MOTE_SHAPES = {
 export type MoteShape = keyof typeof MOTE_SHAPES;
 export const MOTE_SHAPE_IDS = Object.keys(MOTE_SHAPES) as MoteShape[];
 
-/** Dot positions for a symbol or Mote shape, or [] for things expressed another way (smile). */
+/** Dot positions for a symbol or Mote shape, or [] for things expressed another way (faces form on the body). */
 export function symbolPoints(id: SymbolId | MoteShape): Point[] {
-  if (id === 'smile') return [];
+  if (isFaceSymbol(id)) return [];
   if (id in MOTE_SHAPES) return MOTE_SHAPES[id as MoteShape]();
-  return SHAPES[id as Exclude<SymbolId, 'smile'>]();
+  return SHAPES[id as Exclude<SymbolId, FaceSymbol>]();
 }
 
 export function isFigureId(id: string): id is SymbolId | MoteShape {
-  return id in SHAPES || id in MOTE_SHAPES || id === 'smile';
+  return id in SHAPES || id in MOTE_SHAPES || isFaceSymbol(id);
 }

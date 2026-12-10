@@ -67,6 +67,10 @@ A compact organic resting silhouette with subtle breathing, slight internal moti
 
 The visual design is minimal, atmospheric, technical, cinematic and approachable. Exact particle count, palette and resting shape are to be determined in the laboratory. Avoid constant sparkle, excessive bloom and aggressive motion.
 
+## Faces and displays
+
+Mote may briefly form a face and dissolve back. The faces are smile, sad, angry (a comic huff, never hostile), embarrassed, goofy and cringe (a wince, at itself, never at a person). It draws from a growing, director-approved library of displays: faces, figures, signs, 3D objects, bits and data displays. See `docs/DISPLAYS.md` (proposed 2026-12-10).
+
 ## Signature rituals
 
 - **Wake-up stretch:** gather, expand, shake loose, settle.

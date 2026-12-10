@@ -77,6 +77,7 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
       if (intent.variant === 'drumroll') return `${name} does a drumroll and reveals:${caption}${intent.message ? ` ${intent.message}` : ''}`;
       if (intent.variant === 'oracle') return `${name} swirls into a glowing orb, then offers:${intent.message ? ` ${intent.message}` : ''}`;
       if (intent.variant === 'joke') return `${name} tells a joke:${intent.message ? ` ${intent.message}` : ''} (ba-dum-tss)`;
+      if (!intent.caption && intent.symbol && FACE_TEXT[intent.symbol]) return `${name} ${FACE_TEXT[intent.symbol]}.${intent.message ? ` ${intent.message}` : ''}`;
       const shown = intent.caption ? `“${intent.caption}”` : intent.symbol ? `a ${intent.symbol} symbol` : 'its answer';
       return `${name} shows ${shown}.${intent.message ? ` ${intent.message}` : ''}`;
     }
@@ -167,3 +168,13 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
     }
   }
 }
+
+/** Readable text for faces (the text alternative; not claims of feeling). */
+const FACE_TEXT: Partial<Record<string, string>> = {
+  smile: 'smiles',
+  sad: 'makes a sad face and slumps a little',
+  angry: 'makes a grumpy face and huffs, puffing up',
+  embarrassed: 'blushes and shrinks a little, looking away',
+  goofy: 'pulls a goofy face, tongue out, wobbling',
+  cringe: 'winces and recoils',
+};
