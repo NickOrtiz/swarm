@@ -306,6 +306,9 @@ if (process.env.SMOKE_NETWORK === '1') {
   await vbtn('burp');
   check('burp plays', /Mote (burps|lets out a little burp|does a big, rumbly burp)\.$/.test(await vcap()), await vcap());
   await sleep(900);
+  await vbtn('purr');
+  check('purr plays, body hums along', /Mote purrs/.test(await vcap()) && Boolean(await until('swarm.body.vocalFrame.level > 0.1', 800)), await vcap());
+  await sleep(2500);
   await shot('voice-lab');
   await key('Escape', 'Escape');
   await vbtn('notice');

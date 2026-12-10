@@ -108,14 +108,16 @@ describe('here and there, not all the time', () => {
     expect(new Set(words.map((x) => x.u.kind))).toEqual(new Set(['ooh', 'wow', 'yum']));
   });
 
-  it('warnings and greetings never become words or jokes', () => {
+  it('warnings and greetings never become words or jokes (a greeting may get a friendly mrrp)', () => {
     const c = channel('normal');
     for (let i = 0; i < 100; i++) {
       c.ch.perform(intent('warn'));
+      c.advance(5_000);
       c.ch.perform(intent('present', { variant: 'greeting' }));
       c.advance(30_000);
     }
-    expect(c.out.every((x) => x.u.kind === 'warn' || x.u.kind === 'attend')).toBe(true);
+    expect(c.out.filter((x) => x.u.kind !== 'warn').length).toBe(100);
+    expect(c.out.every((x) => ['warn', 'attend', 'mrrp'].includes(x.u.kind))).toBe(true);
   });
 
   const farts = (humor: HumorFrequency) => {
@@ -160,5 +162,61 @@ describe('here and there, not all the time', () => {
       off.advance(30_000);
     }
     expect(off.out.some((x) => /then/.test(x.u.caption))).toBe(false);
+  });
+});
+
+describe('affection: purrs and mrrps', () => {
+  it('a purr is a soft, low, breathing rumble that hums the body rather than kicking it', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const u = composeVoice('purr', INTENT_MOODS.purr, sig, seed);
+      expect(meanHz(u)).toBeLessThan(160);
+      expect(u.durationMs).toBeGreaterThan(1000);
+      expect(u.caption).toMatch(/^Mote purrs( softly| contentedly)? \(content\)\.$/);
+      // The body follows its breaths (≤ 2 per breath), never its ~26 pulses a second.
+      const breaths = u.durationMs > 1500 ? 2 : 1;
+      expect(voiceTrack(u).onsets.length, `seed ${seed}`).toBeLessThanOrEqual(2 * breaths);
+      const fart = composeVoice('fart', INTENT_MOODS.fart, sig, seed);
+      expect(Math.max(...u.grains.map((g) => g.gain))).toBeLessThan(Math.max(...fart.grains.map((g) => g.gain)));
+    }
+  });
+
+  it('a mrrp is a short rising trill', () => {
+    const s = composeSyllables('mrrp', INTENT_MOODS.mrrp, sig, 1)[0]!;
+    expect(s.type).toBe('flap');
+    expect(s.pitch.at(-1)![1]).toBeGreaterThan(s.pitch[0]![1]);
+    expect(composeVoice('mrrp', INTENT_MOODS.mrrp, sig, 1).durationMs).toBeLessThan(700);
+  });
+
+  let rid = 0;
+  const intent = (kind: ExpressionIntent['kind'], extra: Partial<ExpressionIntent> = {}): ExpressionIntent => ({ requestId: `a-${++rid}`, kind, intensity: 0.9, ...extra });
+  function run(humor: HumorFrequency, make: () => ExpressionIntent, n = 200, every = 20_000) {
+    let now = 0;
+    const out: Array<{ kind: string; at: number }> = [];
+    const ch = new MoteVoiceChannel({
+      seed: 3, name: 'Mote', now: () => now, signature: () => sig, quiet: () => null, enabled: () => true,
+      emit: (u) => out.push({ kind: u.kind, at: now }), silence: () => undefined, humor: () => humor, perMinute: 1000,
+    });
+    for (let i = 0; i < n; i++) {
+      ch.perform(make());
+      now += every;
+    }
+    return out;
+  }
+  const affectionate = (o: Array<{ kind: string }>) => o.filter((x) => x.kind === 'purr' || x.kind === 'mrrp');
+
+  it('booping Mote sometimes gets a purr or mrrp, at most one every 40 s, even with humor off', () => {
+    const out = run('off', () => intent('celebrate', { reason: 'poked' }));
+    const a = out.filter((x) => x.kind === 'purr' || x.kind === 'mrrp');
+    expect(a.length / out.length).toBeGreaterThan(0.1);
+    expect(a.length / out.length).toBeLessThan(0.4);
+    for (let i = 1; i < a.length; i++) expect(a[i]!.at - a[i - 1]!.at).toBeGreaterThanOrEqual(40_000);
+    expect(new Set(a.map((x) => x.kind))).toEqual(new Set(['purr', 'mrrp']));
+  });
+
+  it('only affectionate moments: ordinary celebrations and warnings never purr', () => {
+    expect(affectionate(run('normal', () => intent('celebrate', { reason: 'delight command' })))).toEqual([]);
+    expect(affectionate(run('normal', () => intent('warn')))).toEqual([]);
+    expect(affectionate(run('normal', () => intent('rest', { variant: 'sleep' }), 100, 60_000)).every((x) => x.kind === 'purr')).toBe(true);
+    expect(affectionate(run('normal', () => intent('rest', { variant: 'sleep' }), 100, 60_000)).length).toBeGreaterThan(0);
   });
 });

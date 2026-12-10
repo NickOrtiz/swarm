@@ -100,6 +100,20 @@ export function wordFor(intent: ExpressionIntent, roll: number): { word: WordKin
   }
 }
 
+/**
+ * Affection, here and there: a purr when booped or drifting off to sleep, a
+ * little "mrrp" when greeted or called over. Warmth, so not humor-gated.
+ */
+export function affectionFor(intent: ExpressionIntent, roll: number): { kind: 'purr' | 'mrrp'; chance: number } | null {
+  if (intent.kind === 'celebrate' && intent.reason === 'poked') return { kind: roll < 0.6 ? 'purr' : 'mrrp', chance: 0.4 };
+  if (intent.kind === 'present' && intent.variant === 'greeting') return { kind: 'mrrp', chance: 0.3 };
+  if (intent.kind === 'attend' && intent.reason === 'attention requested') return { kind: 'mrrp', chance: 0.2 };
+  if (intent.kind === 'rest' && intent.variant === 'sleep') return { kind: 'purr', chance: 0.35 };
+  return null;
+}
+/** Affection stays special: at most one every 40 s. */
+export const AFFECTION_COOLDOWN_MS = 40_000;
+
 /** Habits where a fart is the punchline (jet-propelled zoomies, a sleepy toot, the escape). */
 const FART_HABITS = new Set(['zoomies', 'doze', 'escape']);
 /** How likely a gross sound is at an eligible moment, and how rarely overall. */
@@ -138,6 +152,7 @@ export class MoteVoiceChannel implements IntentSink {
   private lastAny = -Infinity;
   private lastWord = -Infinity;
   private lastGross = -Infinity;
+  private lastAffection = -Infinity;
   private listeners = new Set<(d: VoiceDecision) => void>();
   lastDecision: VoiceDecision | null = null;
 
@@ -185,6 +200,11 @@ export class MoteVoiceChannel implements IntentSink {
     if (intent.kind === 'play' && !intent.referenceId && FART_HABITS.has(intent.variant ?? '') && grossOk(roll(1))) {
       this.lastGross = now;
       return composeVoice('fart', INTENT_MOODS.fart, sig, seed, name);
+    }
+    const a = affectionFor(intent, roll(5));
+    if (a && roll(6) < a.chance && now - this.lastAffection >= AFFECTION_COOLDOWN_MS) {
+      this.lastAffection = now;
+      return composeVoice(a.kind, INTENT_MOODS[a.kind], sig, seed, name);
     }
     const w = wordFor(intent, roll(2));
     if (w && roll(3) < w.chance && now - this.lastWord >= WORD_COOLDOWN_MS) {

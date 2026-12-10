@@ -30,12 +30,15 @@ export const INTENT_SOUNDS = [
 export const WORD_SOUNDS = ['wow', 'ooh', 'ahh', 'yum', 'huh', 'uh-oh', 'hmm'] as const;
 /** Gross-out comedy. Gated by the humor setting; never in serious moments. */
 export const SILLY_SOUNDS = ['fart', 'burp'] as const;
-export const VOICE_KINDS = [...INTENT_SOUNDS, ...WORD_SOUNDS, ...SILLY_SOUNDS] as const;
+/** Affection: a purr and a little greeting trill. Warmth, not comedy (not humor-gated). */
+export const AFFECTION_SOUNDS = ['purr', 'mrrp'] as const;
+export const VOICE_KINDS = [...INTENT_SOUNDS, ...WORD_SOUNDS, ...AFFECTION_SOUNDS, ...SILLY_SOUNDS] as const;
 export type VoiceKind = (typeof VOICE_KINDS)[number];
 export type WordKind = (typeof WORD_SOUNDS)[number];
 export const VOICE_GROUPS: ReadonlyArray<{ label: string; kinds: readonly VoiceKind[] }> = [
   { label: 'Intents', kinds: INTENT_SOUNDS },
   { label: 'Words (here and there)', kinds: WORD_SOUNDS },
+  { label: 'Affection', kinds: AFFECTION_SOUNDS },
   { label: 'Silly (humor setting)', kinds: SILLY_SOUNDS },
 ];
 const isSilly = (k: VoiceKind) => (SILLY_SOUNDS as readonly string[]).includes(k);
@@ -98,8 +101,8 @@ export interface Syllable {
   amp?: Array<[number, number]>;
   /** Breath (h) share of the sound, [position, 0..1]. */
   breath?: Array<[number, number]>;
-  /** flap: pulse rate over time, [position, pulses/s], and irregularity 0..1. */
-  pulse?: { hz: Array<[number, number]>; jitter: number };
+  /** flap: pulse rate over time, [position, pulses/s], timing irregularity 0..1, loudness roughness 0..1 (default 0.45) and pulse width as a share of the gap (default 0.8: separate flaps; >1 overlaps into a continuous flutter). */
+  pulse?: { hz: Array<[number, number]>; jitter: number; roughness?: number; width?: number };
 }
 
 export interface VoiceUtterance extends Utterance {
@@ -126,6 +129,8 @@ export const INTENT_MOODS: Record<VoiceKind, VoiceMood> = {
   huh: { valence: -0.1, arousal: 0.5, intensity: 0.55, cohesion: 0.8 },
   'uh-oh': { valence: -0.5, arousal: 0.45, intensity: 0.6, cohesion: 0.8 },
   hmm: { valence: 0, arousal: 0.25, intensity: 0.45, cohesion: 0.85 },
+  purr: { valence: 0.7, arousal: 0.1, intensity: 0.5, cohesion: 0.9 },
+  mrrp: { valence: 0.7, arousal: 0.5, intensity: 0.55, cohesion: 0.85 },
   fart: { valence: 0.3, arousal: 0.6, intensity: 0.7, cohesion: 0.6 },
   burp: { valence: 0.3, arousal: 0.4, intensity: 0.7, cohesion: 0.6 },
   wake: { valence: 0.4, arousal: 0.35, intensity: 0.6, cohesion: 0.7 },
@@ -161,6 +166,8 @@ const DESCRIPTIONS: Record<VoiceKind, string> = {
   huh: 'says “huh?”',
   'uh-oh': 'says “uh-oh”',
   hmm: 'goes “hmm”',
+  purr: 'purrs',
+  mrrp: 'gives a little “mrrp”',
   fart: 'farts',
   burp: 'burps',
 };
@@ -178,7 +185,7 @@ interface AddOpts {
   tract?: number;
   amp?: Array<[number, number]>;
   breath?: Array<[number, number]>;
-  pulse?: { hz: Array<[number, number]>; jitter: number };
+  pulse?: { hz: Array<[number, number]>; jitter: number; roughness?: number; width?: number };
 }
 type Add = (type: SyllableType, durMs: number, pitch: Array<[number, number]>, opts?: AddOpts) => void;
 /** A template may return a more specific description (e.g. which kind of fart). */
@@ -248,6 +255,47 @@ const TEMPLATES: Record<VoiceKind, Template> = {
       formants: [f(0, V.m), f(1, V.m)],
       amp: [[0, 0.4], [0.15, 0.75], [0.85, 0.75], [1, 0.3]],
     }),
+  purr: (add, _gap, r, _m, st) => {
+    // A soft closed-mouth rumble pulsing ~26 times a second: louder on the
+    // "exhale", a touch quicker and higher on the "inhale".
+    const v = r.int(3);
+    const breaths = v === 0 ? 1 : 2;
+    const dur = v === 0 ? 1100 : v === 1 ? 1800 : 2400;
+    const half = 1 / breaths;
+    const amp: Array<[number, number]> = [[0, 0.15]];
+    const pitch: Array<[number, number]> = [];
+    const rate: Array<[number, number]> = [];
+    for (let b = 0; b < breaths; b++) {
+      const o = b * half;
+      amp.push([o + half * 0.15, 0.9], [o + half * 0.55, 0.8], [o + half * 0.62, 0.3], [o + half * 0.72, 0.6], [o + half * 0.95, 0.5]);
+      pitch.push([o, st(110)], [o + half * 0.6, st(100)], [o + half * 0.65, st(118)], [o + half, st(112)]);
+      rate.push([o, 26], [o + half * 0.6, 25], [o + half * 0.65, 30], [o + half, 29]);
+    }
+    amp.push([1, 0.05]);
+    add('flap', dur, pitch, { fixed: true, gain: 0.55, pulse: { hz: rate, jitter: 0.12, roughness: 0.08, width: 1.3 }, formants: [f(0, V.m), f(1, V.m)], amp });
+    return v === 0 ? 'purrs softly' : v === 1 ? 'purrs' : 'purrs contentedly';
+  },
+  mrrp: (add, gap, r, _m, st) => {
+    // A rolled, rising little trill: the cat's "hello".
+    add('flap', 260, [[0, st(220)], [0.6, st(300)], [1, st(340)]], {
+      fixed: true,
+      gain: 0.7,
+      pulse: { hz: [[0, 38], [1, 46]], jitter: 0.15 },
+      formants: [f(0, V.m), f(0.35, V.uh), f(1, V.o)],
+      amp: [[0, 0.3], [0.2, 1], [0.85, 0.9], [1, 0.2]],
+    });
+    if (r.next() < 0.35) {
+      gap(70);
+      add('flap', 170, [[0, st(280)], [1, st(360)]], {
+        fixed: true,
+        gain: 0.55,
+        pulse: { hz: [[0, 44], [1, 48]], jitter: 0.15 },
+        formants: [f(0, V.m), f(1, V.uh)],
+        amp: [[0, 0.3], [0.25, 1], [1, 0.3]],
+      });
+      return 'gives a little “mrrp-mrrp”';
+    }
+  },
   fart: (add, gap, r, _m, st) => {
     const pfft = () => add('click', 40, [[0, st(1400)], [1, st(1400)]], { gain: 0.35, fixed: true });
     const v = r.int(4);
@@ -404,7 +452,7 @@ function composePhrase(kind: VoiceKind, moodIn: VoiceMood, sigIn: VoiceSignature
   const description = TEMPLATES[kind](add, gap, r, sig.motif, st) ?? undefined;
   // Endings carry the feeling: unhappy phrases sag, happy ones lift. Warnings stay level.
   const last = out.at(-1);
-  if (last && last.type !== 'click' && kind !== 'warn' && !isSilly(kind)) {
+  if (last && last.type !== 'click' && last.type !== 'flap' && kind !== 'warn' && !isSilly(kind)) {
     const end = last.pitch.at(-1)!;
     end[1] += mood.valence < 0 ? 3 * mood.valence : 1.5 * mood.valence;
   }
@@ -513,7 +561,8 @@ function flapGrains(s: Syllable, sig: VoiceSignature, r: Rng, scatter: number): 
     const rate = Math.max(8, contour(pulse.hz, u) * (1 + (r.next() - 0.5) * pulse.jitter * (1 + scatter)));
     const interval = 1000 / rate;
     const hz = sig.homeHz * 2 ** (contour(s.pitch, u) / 12);
-    const a = contour(s.amp ?? [[0, 1]], u) * r.range(0.55, 1) * s.gain;
+    const rough = pulse.roughness ?? 0.45;
+    const a = contour(s.amp ?? [[0, 1]], u) * r.range(1 - rough, 1) * s.gain;
     const fm = s.formants
       ? formantsAt(s, u, s.tract ?? SMALL)
       : [
@@ -521,7 +570,8 @@ function flapGrains(s: Syllable, sig: VoiceSignature, r: Rng, scatter: number): 
           { hz: 420, q: 2, gain: 0.5 },
         ];
     const pan = (r.next() - 0.5) * (0.1 + 0.6 * scatter);
-    out.push({ atMs: s.startMs + t, durMs: Math.min(interval * 0.8, 30), hz, toHz: hz * 0.92, gain: a * 0.9, pan, wave: 'sawtooth', formants: fm });
+    const width = pulse.width ?? 0.8;
+    out.push({ atMs: s.startMs + t, durMs: width > 1 ? interval * width : Math.min(interval * width, 30), hz, toHz: hz * 0.92, gain: a * 0.9, pan, wave: 'sawtooth', formants: fm });
     if (r.next() < 0.5) out.push({ atMs: s.startMs + t, durMs: Math.min(interval, 30), hz: s.formants ? fm[0]!.hz : 300, gain: a * 0.35, pan, wave: 'noise', q: 1 });
     t += interval;
   }

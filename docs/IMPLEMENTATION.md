@@ -712,3 +712,38 @@ The vault is bundled read-only with `import.meta.glob`.
 **Character bible (needs your wording approval):** `CHARACTER.md` says "Nonverbal by default; never spontaneously switch to long spoken responses." Short vocables are within "never long", but "nonverbal" no longer quite fits. Proposed wording: "Nonverbal by default: sounds, signs and occasional single-word vocables (wow, ooh, huh?); never sentences or long spoken responses." Gross-out sounds should also be noted under the humor rules: "only with humor on; never in serious moments."
 
 **Limitations:** you can't yet ask for a sound ("pull my finger"). The words have no consonant bursts (no real "k" or "p"). The fart habits have no dedicated visuals beyond the shake.
+
+### Voice, part 4 — affection: purr and mrrp (2026-12-09)
+
+**Director request:** purring-type affectionate sounds, to make Mote feel friendly. This closes out the audio work for now.
+
+**Sounds** (a new "Affection" group in the Voice Lab):
+- **Purr:** a soft, closed-mouth rumble ("m" formants) pulsing about 26 times a second, around 100–118 Hz.
+  - It breathes: louder on the "exhale", slightly quicker and higher on the "inhale". There are 1–2 breaths, 1.1–2.4 s in all.
+  - Captions: "purrs softly", "purrs", "purrs contentedly".
+  - Its pulses are steady (roughness 0.08 vs 0.45 for a fart) and overlap (width 1.3), so it flutters rather than flaps. Its peak loudness stays below a fart's.
+- **Mrrp:** a short rolled, rising trill, m→uh→o. Sometimes it's a double "mrrp-mrrp".
+
+**When:**
+- booped (celebrate after a poke): 40%, purr or mrrp
+- greeting: 30%, mrrp
+- called over (holding Space): 20%, mrrp
+- falling asleep: 35%, purr
+- At most one affectionate sound every 40 s. They're checked before words, and they replace that moment's usual sound.
+- **Not humor-gated:** warmth isn't comedy. Never on warnings or plain celebrations, and all quiet rules apply.
+- Distress replies (the heart acknowledgements) deliberately do **not** purr. A sound there could read as trivializing; that's for the director to decide.
+
+**Motion:**
+- Attacks are now detected on a 30 ms average of the loudness. The body follows syllables and breaths (a purr gives ≤2 kicks per breath) instead of every pulse.
+- The frame-level ripple still reaches the body, so it hums gently while purring.
+- Celebrate's quick chirps still register as separate attacks (tested).
+
+**Bible:** `BEHAVIORS.md` voice section now includes affection (director-requested).
+
+**Verified:**
+- 217 tests. 4 are new: purr shape, register, loudness and breath-only kicks; mrrp rises and is short; poke affection rate, 40 s spacing, and works with humor off; no purring on plain celebrations or warnings; sleep gives purr.
+- Smoke: 82 checks, including the purr playing with the body humming along. No console errors.
+
+**Not verified:** whether the purr reads as a purr and not a motor. That's the most source-and-filter-sensitive sound so far, and needs your ears.
+
+**Limitations:** there's no real "petting" gesture yet (a slow hover over the body would be a natural one); a click/boop stands in. The voice-on setting is still per-session.

@@ -68,11 +68,18 @@ export function voiceTrack(u: Utterance): VoiceTrack {
   }
   const onsets: number[] = [];
   // An attack is a sharp rise after a dip, so quick back-to-back syllables each count.
+  // Read it from a 30 ms average: syllables, not the ripple of a purr's pulses.
+  const avg = frames.map((_, i) => {
+    let sum = 0;
+    let k = 0;
+    for (let j = Math.max(0, i - 2); j <= i; j++, k++) sum += frames[j]!.level;
+    return sum / k;
+  });
   let armed = true;
   let peakSince = 0;
   for (let i = 1; i < n; i++) {
-    const level = frames[i]!.level;
-    const rise = level - frames[i - 1]!.level;
+    const level = avg[i]!;
+    const rise = level - avg[i - 1]!;
     if (armed && rise > 0.08 && level > 0.3 && i * STEP_MS - (onsets.at(-1) ?? -1e9) >= MIN_ONSET_GAP_MS) {
       onsets.push(i * STEP_MS);
       armed = false;
