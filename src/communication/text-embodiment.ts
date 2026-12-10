@@ -136,6 +136,8 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
         default:
           return `${name} is being handled.`;
       }
+    case 'tune':
+      return `${name} listens closely and shows the note you play, leaning left when it's flat and right when it's sharp.`;
     case 'focus':
       return `${name} becomes a quiet hourglass and keeps you company while you focus${intent.timerMs ? ` (${Math.round(intent.timerMs / 60_000)} minutes)` : ''}.`;
     case 'game': {

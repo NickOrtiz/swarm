@@ -26,7 +26,8 @@ export type IntentKind =
   | 'think'
   | 'touch' // being stroked, tickled, held, squeezed or thrown by the owner (variant says which)
   | 'focus' // keeping quiet company while the owner focuses (a timer is running)
-  | 'game'; // playing a game with the owner (variant: the current game moment)
+  | 'game' // playing a game with the owner (variant: the current game moment)
+  | 'tune'; // helping the owner tune an instrument (the note itself flows continuously from the host)
 
 /** A point of attention in normalized surface coordinates (0..1). */
 export interface FocusPoint {

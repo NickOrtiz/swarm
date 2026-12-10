@@ -391,7 +391,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
   const audio = section(
     'Audio',
     h('p', { class: 'sub' }, 'Manual music mode. Analysis is local; nothing is recorded. The mic is opened from the Habitat bar.'),
-    h('div', { class: 'grid-buttons' }, synthBtn, btn('Stop audio', () => world.stopAudio())),
+    h('div', { class: 'grid-buttons' }, synthBtn, btn('Stop audio', () => world.stopAudio()), btn('🎸 Synthetic string (mock tuner)', () => world.startSyntheticTuner())),
     h('label', { class: 'row' }, 'Band style ', styleSel),
     audioInfo,
     moodInfo,

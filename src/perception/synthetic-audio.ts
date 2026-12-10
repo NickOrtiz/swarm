@@ -128,3 +128,51 @@ function styledFrame(t: number, o: SyntheticOptions): AudioFrame {
   const rms = Math.sqrt(bass + mid + high) * 0.9;
   return { rms, bass, mid, high };
 }
+
+/**
+ * A synthetic guitar string for the tuner (mock): plucks one open string after
+ * another, starting a little out of tune and drifting into tune, so the
+ * Laboratory and tests can exercise the tuner without a microphone. It
+ * produces a pitch directly (no samples).
+ */
+export class SyntheticStringSource implements AudioSource {
+  readonly kind = 'synthetic' as const;
+  readonly purpose = 'tuner' as const;
+  readonly label = 'Synthetic guitar string (mock)';
+  readonly mock = true;
+  ended = false;
+  private t = 0;
+  /** Open strings, low to high (Hz), and how far out of tune each starts (cents). */
+  private static readonly STRINGS: Array<[number, number]> = [
+    [82.41, -30],
+    [110.0, 22],
+    [146.83, -12],
+    [196.0, 18],
+    [246.94, -25],
+    [329.63, 9],
+  ];
+
+  read(dtMs: number): AudioFrame | null {
+    if (this.ended) return null;
+    this.t += dtMs / 1000;
+    const per = 6;
+    const k = Math.floor(this.t / per) % SyntheticStringSource.STRINGS.length;
+    const u = (this.t % per) / per;
+    const [hz, startCents] = SyntheticStringSource.STRINGS[k]!;
+    // Tuning peg turned over the first 70% of each string, then held in tune.
+    const cents = startCents * Math.max(0, 1 - u / 0.7);
+    const ringing = u < 0.95;
+    const level = ringing ? 0.2 * (1 - 0.5 * u) : 0.0005;
+    return {
+      rms: level,
+      bass: level * level * 0.6,
+      mid: level * level * 0.3,
+      high: level * level * 0.1,
+      pitch: ringing ? { hz: hz * 2 ** (cents / 1200), clarity: 0.95 } : null,
+    };
+  }
+
+  stop(): void {
+    this.ended = true;
+  }
+}

@@ -38,6 +38,17 @@ const outOfRange = (): PlayReply => ({ result: { tone: 'uncertain', symbol: 'hou
 export function playReply(p: string, ctx: ResponderContext): PlayReply | null {
   const timer = ctx.timer ?? null;
 
+  // The tuner needs the microphone, which only the owner's button opens: point to it.
+  if (/\b(tune|tuning|tuner)\b.*\b(guitar|bass|ukulele|uke|string|instrument)s?\b|^(guitar )?tuner\b|\bin tune\b.*\?$/.test(p)) {
+    return {
+      result: {
+        tone: 'answer',
+        symbol: 'note',
+        message: 'Press “🎸 Tuner” and play one string at a time. I show the note, lean left when it’s flat and right when it’s sharp, and glow when it’s in tune. Standard tuning is E A D G B E. The mic stays on this device; Esc stops it.',
+      },
+    };
+  }
+
   // Stop / status first, so "stop the timer" never starts one.
   if (/\b(stop|cancel|end|quit|finish) (the |my |this )?(focus( session)?|timer|pomodoro|session|break)\b|^stop focusing\b/.test(p)) {
     if (!timer) return { result: { tone: 'acknowledge', symbol: 'hourglass', message: "There's no timer running." } };

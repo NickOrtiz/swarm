@@ -34,6 +34,7 @@ import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 import { SoundPlayer } from './hosts/browser/sound-player';
 import { createVoiceLab } from './app/voice-lab';
+import { describeReading } from './perception/pitch';
 
 /**
  * Composition root. Wires browser host ↔ World (runtime + Mote + text double)
@@ -56,7 +57,7 @@ const world = new World({
   seed,
   tuning,
   storage,
-  openMicrophone: (deviceId) => MicrophoneSource.open(deviceId),
+  openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
   openSpeech: onDeviceSpeech(),
   // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
   knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
@@ -194,6 +195,7 @@ const habitat = mountHabitat(habitatEl, {
       const a = world.audioStatus;
       return {
         source: a.source,
+        purpose: a.source ? (world.tunerStatus ? 'tuner' : a.purpose ?? 'music') : null,
         label: a.label,
         mock: a.mock,
         level: a.features?.level ?? 0,
@@ -203,6 +205,11 @@ const habitat = mountHabitat(habitatEl, {
       };
     },
     startMicrophone: (id) => world.startMicrophone(id),
+    startTuner: (id) => world.startTuner(id),
+    tuner: () => {
+      const r = world.tunerStatus;
+      return r ? { line: describeReading(r), note: r.active && r.note ? `${r.note.name}${r.note.octave}` : null, inTune: r.inTune } : null;
+    },
     stop: () => world.stopAudio(),
     listInputs: listAudioInputs,
   },

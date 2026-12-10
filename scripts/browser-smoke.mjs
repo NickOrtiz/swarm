@@ -351,8 +351,9 @@ await until('swarm.snapshot().state === "idle"', 5000);
 await mouse('mousePressed', box.x, box.y, { button: 'left', clickCount: 1 });
 for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', box.x + i * 25, box.y - i * 18, { button: 'left' }); await sleep(16); }
 check('press and drag on the body picks Mote up', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'hold');
-await mouse('mouseMoved', box.x + 155, box.y - 112, { button: 'left' });
-await mouse('mouseReleased', box.x + 160, box.y - 115, { button: 'left', clickCount: 1 });
+// The flick itself: a quick burst of moves and an immediate release (the check above took time).
+for (let i = 1; i <= 4; i++) await mouse('mouseMoved', box.x + 150 + i * 12, box.y - 108 - i * 9, { button: 'left' });
+await mouse('mouseReleased', box.x + 200, box.y - 144, { button: 'left', clickCount: 1 });
 check('a flick throws it', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'flung', await ev('JSON.stringify(swarm.snapshot().current)'));
 await sleep(300);
 await shot('touch-flung');
@@ -380,6 +381,24 @@ check('Mote catches the lob back (streak 2)', Boolean(await until('swarm.play.ga
 check('streak chip shows it', (await ev(`[...document.querySelectorAll('.chip')].some((c) => !c.hidden && /streak 2/.test(c.textContent))`)) === true);
 await key('c', 'KeyC');
 check('C again ends the game', Boolean(await until('swarm.snapshot().state !== "game" && !swarm.play.gameRunning', 2000)));
+
+// Tuner: the mock string through the whole pipeline, then the real (fake-device) mic via the button.
+await ev('swarm.startSyntheticTuner()');
+check('mock string → tuning state', Boolean(await until('swarm.snapshot().state === "tuning"', 2000)), await state());
+check('tuner reads a flat low E', Boolean(await until('swarm.tunerStatus && swarm.tunerStatus.note && swarm.tunerStatus.note.name === "E" && swarm.tunerStatus.note.cents < -10', 2000)), await ev('JSON.stringify(swarm.tunerStatus)'));
+check('tuner line shows it for reading', Boolean(await until(`(() => { const c = document.querySelector('.tuner-line'); return !!c && !c.hidden && /E2 · \\d+ cents flat/.test(c.textContent); })()`, 1500)), await ev(`document.querySelector('.tuner-line') && document.querySelector('.tuner-line').textContent`));
+await sleep(600);
+await shot('tuner-flat');
+check('then in tune', Boolean(await until('swarm.tunerStatus && swarm.tunerStatus.inTune', 6000)));
+await shot('tuner-in-tune');
+await ev('swarm.stopAudio()');
+check('stopping leaves tuning', Boolean(await until('swarm.snapshot().state !== "tuning" && !swarm.tunerStatus', 2000)), await state());
+const tunerBtn = await ev(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '🎸 Tuner' && !x.hidden); if (!b) return null; b.click(); return true; })()`);
+check('Tuner button opens the mic for tuning', tunerBtn === true && Boolean(await until('swarm.snapshot().tunerMode && swarm.audioStatus.source === "microphone"', 4000)), await ev('JSON.stringify([swarm.audioStatus.source, swarm.snapshot().tunerMode, swarm.audioStatus.error])'));
+await key('Escape', 'Escape');
+check('Esc closes the tuner mic', Boolean(await until('!swarm.audioStatus.source && !swarm.snapshot().tunerMode', 2000)));
+await key('p', 'KeyP');
+await until('swarm.snapshot().state !== "stopped"', 2000);
 
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {

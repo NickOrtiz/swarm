@@ -278,7 +278,7 @@ export function renderMote(
   // Dots: additive glow sprite, then a crisp core.
   const [ar, ag, ab] = palette.accent;
   const hl = body.highlightAmount;
-  const ballId = body.ballParticle;
+  const ballId = body.ballParticle >= 0 ? body.ballParticle : body.needleParticle;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const p of parts) {

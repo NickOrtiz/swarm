@@ -33,7 +33,8 @@ export type RuntimeState =
   | 'presenting' // showing a request's result
   | 'touched' // being handled by the owner (stroked, tickled, held, squeezed, thrown)
   | 'focus' // a focus session is running: quiet company, no habits or gags
-  | 'game'; // playing a game with the owner
+  | 'game' // playing a game with the owner
+  | 'tuning'; // the owner opened the tuner: showing the note being played
 
 export type TraceEntry =
   | { t: number; type: 'event'; event: InputEvent }
@@ -50,6 +51,8 @@ export interface RuntimeSnapshot {
   humor: HumorFrequency;
   /** Manual music mode is on (the owner enabled an audio input for music). */
   musicMode: boolean;
+  /** The tuner is on (the owner opened an audio input for tuning). */
+  tunerMode: boolean;
   /** Perception reports sustained sound. */
   soundActive: boolean;
   /** Ambient context last reported by the host. */
@@ -138,6 +141,7 @@ export class CharacterRuntime {
 
   private humor: HumorFrequency;
   private musicMode = false;
+  private tunerMode = false;
   private soundActive = false;
   private context: AmbientContext = EMPTY_CONTEXT;
   private musicMood: MusicMood | null = null;
@@ -184,6 +188,7 @@ export class CharacterRuntime {
       current: this.current,
       humor: this.humor,
       musicMode: this.musicMode,
+      tunerMode: this.tunerMode,
       soundActive: this.soundActive,
       context: this.context,
       musicMood: this.musicMood,
@@ -391,6 +396,21 @@ export class CharacterRuntime {
         if (this.state === 'thinking') return this.settle('request cancelled');
         return;
       case 'audio.mode':
+        if (event.mode === 'tuner') {
+          this.tunerMode = true;
+          this.musicMode = false;
+          this.soundActive = false;
+          this.musicMood = null;
+          this.markActivity();
+          if (['idle', 'curious', 'music', 'playing', 'celebrating', 'touched'].includes(this.state)) return this.enter('tuning', 'tuner on');
+          return;
+        }
+        if (this.tunerMode) {
+          this.tunerMode = false;
+          this.musicMode = event.mode === 'music';
+          if (this.state === 'tuning') return this.settle('tuner off');
+          return;
+        }
         this.musicMode = event.mode === 'music';
         if (!this.musicMode) {
           this.soundActive = false;
@@ -471,6 +491,7 @@ export class CharacterRuntime {
         return;
       case 'audio.presence':
         this.soundActive = event.active;
+        if (this.tunerMode) this.markActivity();
         if (!this.musicMode) return this.drop(event.type, 'music mode off');
         if (event.active) {
           this.markActivity();
@@ -575,6 +596,7 @@ export class CharacterRuntime {
   private settle(reason: string): void {
     if (this.game) return this.enter('game', reason, { moment: { variant: 'play' } });
     if (this.focusMs !== null) return this.enter('focus', reason);
+    if (this.tunerMode) return this.enter('tuning', reason);
     this.enter(this.musicMode && this.soundActive ? 'music' : 'idle', reason);
   }
 
@@ -598,6 +620,7 @@ export class CharacterRuntime {
     if (to === 'stopped' || to === 'dormant') {
       // Hosts stop capture on privacy stop and sleep; music mode must be re-enabled by the owner.
       this.musicMode = false;
+      this.tunerMode = false;
       this.soundActive = false;
       this.musicMood = null;
       // Sleep and privacy stop end focus sessions and games too (hosts stop their timers).
@@ -684,6 +707,8 @@ export class CharacterRuntime {
       }
       case 'focus':
         return { ...base('focus', 0.2), variant: 'hourglass', timerMs: this.focusMs ?? 0 };
+      case 'tuning':
+        return base('tune', 0.5);
       case 'game': {
         const m = extra.moment ?? { variant: 'play' };
         return {

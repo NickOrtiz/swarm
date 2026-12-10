@@ -38,8 +38,8 @@ export type InputEvent =
   | { type: 'privacy.stop' }
   | { type: 'privacy.resume' }
   | { type: 'settings.humor'; frequency: HumorFrequency }
-  /** The owner switched an audio input on for music, or off. */
-  | { type: 'audio.mode'; mode: 'off' | 'music' }
+  /** The owner switched an audio input on for music or for the tuner, or off. */
+  | { type: 'audio.mode'; mode: 'off' | 'music' | 'tuner' }
   /**
    * Perception's coarse, hysteresis-filtered "sustained sound" signal. Continuous
    * features (bands, onsets) go straight to the embodiment, never through here.

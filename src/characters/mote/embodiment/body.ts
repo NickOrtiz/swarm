@@ -337,9 +337,21 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.ball = b === null || b === 'carried' ? b : this.toWorld(b);
   }
 
+  /** The tuner's needle dot (for renderers and tests), or -1. */
+  get needleParticle(): number {
+    return this.tuner && this.perf.intent.kind === 'tune' ? this.ballId : -1;
+  }
+
   /** The particle playing the ball (for renderers and tests), or -1. */
   get ballParticle(): number {
     return this.ball ? this.ballId : -1;
+  }
+
+  private tuner: { label: string; cents: number; inTune: boolean } | null = null;
+
+  /** The tuner's current note (from the host's pitch tracking), or null when nothing is heard. */
+  setTuner(t: { label: string; cents: number; inTune: boolean } | null): void {
+    this.tuner = t;
   }
 
   /** Focus-session progress (0 = just started, 1 = done), from the host's clock. */
@@ -736,7 +748,15 @@ export class MoteBody implements Embodiment, AudioReactive {
       }
 
       let isBall = false;
-      if (this.ball && p.id === this.ballId) {
+      if (this.tuner && p.id === this.ballId && this.perf.intent.kind === 'tune') {
+        // The tuner's needle: one bright dot above the note, left when flat, right when sharp.
+        const lean = Math.max(-1, Math.min(1, this.tuner.cents / 50));
+        tx2 = lean * 1.7;
+        ty2 = SIGN_Y - 1.75 + 0.25 * lean * lean;
+        isBall = true;
+        p.vis += (1 - p.vis) * Math.min(1, dt * 10);
+        p.lum += ((this.tuner.inTune ? 3.2 : 2.2) - p.lum) * Math.min(1, dt * 8);
+      } else if (this.ball && p.id === this.ballId) {
         const b = this.ball === 'carried' ? { x: c.x, y: c.y - 1.25 } : this.ball;
         tx2 = b.x;
         ty2 = b.y;
@@ -787,6 +807,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       activity: this.tuning.reducedMotion ? this.tuning.activity * 0.4 : this.tuning.activity,
       audio: this.audio,
       beats: this.beats,
+      tuner: this.tuner,
     });
     return blendPose(this.perf.from, pose, smooth(elapsed / CROSSFADE_S));
   }
@@ -924,7 +945,13 @@ export class MoteBody implements Embodiment, AudioReactive {
     if (this.signCache?.text === key) return this.signCache;
     const id = key.startsWith('#') ? key.slice(1) : null;
     const symbol = id && isFigureId(id) ? id : null;
-    let dots = symbol ? symbolPoints(symbol) : textDots(key);
+    // "big:" signs (the tuner's note) are drawn at double size, each font dot a 2×2 cluster.
+    const big = key.startsWith('big:');
+    let dots = symbol
+      ? symbolPoints(symbol)
+      : big
+        ? textDots(key.slice(4)).flatMap((d) => [0, 1].flatMap((ix) => [0, 1].map((iy) => ({ x: d.x * 2 + ix - 0.5, y: d.y * 2 + iy - 0.5 }))))
+        : textDots(key);
     const budget = Math.floor(this.particles.length * 0.8);
     if (dots.length > budget) dots = dots.filter((_, i) => i % Math.ceil(dots.length / budget) === 0);
     // Sweep assignment: particles ordered left→right take dots ordered left→right,

@@ -103,6 +103,8 @@ export interface PerformanceContext {
   audio: AudioFeatures | null;
   /** Count of detected beats (onsets) so far; parity drives dance sways. */
   beats: number;
+  /** Tuner: the note being heard (e.g. "A#"), how far off it is, and whether it's in tune. */
+  tuner?: { label: string; cents: number; inTune: boolean } | null;
 }
 
 // ── easing & keyframes ─────────────────────────────────────────────────────
@@ -471,6 +473,14 @@ export function performPose(ctx: PerformanceContext): Pose {
       return { ...NEUTRAL, hourglass: seg(ctx.elapsed, 0.1, 1.2), brightness: 0.72, liveliness: 0.15, breathe: 0.25, breathPeriod: 6 };
     case 'game':
       return gamePose(ctx);
+    case 'tune': {
+      // The note in big dots; Mote leans flat (left) or sharp (right) and glows when it's in tune.
+      const tn = ctx.tuner;
+      const t = ctx.elapsed;
+      if (!tn) return { ...NEUTRAL, sx: 1.06, sy: 0.96, oy: -0.04, tilt: 0.05 * Math.sin(t * 0.9), breathe: 0.5, liveliness: 0.5, brightness: 0.85 };
+      const lean = Math.max(-1, Math.min(1, tn.cents / 50));
+      return { ...NEUTRAL, sign: 1, signText: `big:${tn.label}`, tilt: tn.inTune ? 0 : lean * 0.28, brightness: tn.inTune ? 1 : 0.85, liveliness: 0.3 };
+    }
     case 'think': {
       // Controlled internal circulation with a thoughtful sway.
       const t = ctx.elapsed;

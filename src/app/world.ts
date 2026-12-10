@@ -27,7 +27,8 @@ import {
 } from '../characters/mote';
 import type { LabAudioStatus, LabWorld, TuningValues, LabKnowledgeStatus } from '../laboratory/types';
 import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../perception/audio';
-import { SyntheticMusicSource, type SyntheticStyle } from '../perception/synthetic-audio';
+import { SyntheticMusicSource, SyntheticStringSource, type SyntheticStyle } from '../perception/synthetic-audio';
+import { TunerTracker, type TunerReading } from '../perception/pitch';
 import { MoodTracker } from '../perception/music-mood';
 import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
@@ -178,7 +179,9 @@ export class World implements LabWorld {
   private readonly mood = new MoodTracker();
   private reportedMood: MusicMood | null = null;
   private audioError: string | null = null;
-  private readonly openMicrophone: ((deviceId?: string) => Promise<AudioSource>) | null;
+  private readonly openMicrophone: ((deviceId?: string, purpose?: 'music' | 'tuner') => Promise<AudioSource>) | null;
+  private readonly tuner = new TunerTracker();
+  private tunerReading: TunerReading | null = null;
   private readonly openSpeech: OpenSpeech | null;
   private readonly responder: Responder;
   private requestCounter = 0;
@@ -252,7 +255,7 @@ export class World implements LabWorld {
     tuning: MoteTuning;
     storage: KeyValueStore;
     /** Host adapter for an opt-in microphone; absent where unsupported. */
-    openMicrophone?: (deviceId?: string) => Promise<AudioSource>;
+    openMicrophone?: (deviceId?: string, purpose?: 'music' | 'tuner') => Promise<AudioSource>;
     /** Host adapter for on-device push-to-talk; absent where unsupported. */
     openSpeech?: OpenSpeech;
     responder?: Responder;
@@ -559,6 +562,7 @@ export class World implements LabWorld {
     const s = this.audio?.source;
     return {
       source: s ? s.kind : this.scenarioAudio ? 'synthetic' : null,
+      purpose: s?.purpose ?? 'music',
       label: s?.label ?? (this.scenarioAudio ? 'Synthetic band (mock, scenario)' : ''),
       mock: s ? s.mock : Boolean(this.scenarioAudio),
       features: this.features,
@@ -567,8 +571,26 @@ export class World implements LabWorld {
     };
   }
 
-  /** Owner-initiated only: opens the microphone and turns on music mode. */
-  async startMicrophone(deviceId?: string): Promise<void> {
+  /** Owner-initiated only: opens the microphone for the tuner. */
+  startTuner(deviceId?: string): Promise<void> {
+    return this.startMicrophone(deviceId, 'tuner');
+  }
+
+  /** Mock tuner input (Laboratory, tests and demos without a guitar). */
+  startSyntheticTuner(): void {
+    this.audioError = null;
+    if (this.player || this.runtime.snapshot().state === 'stopped') return;
+    if (this.play.gameRunning) this.play.stopGame();
+    this.useAudio(new SyntheticStringSource());
+  }
+
+  /** What the tuner hears right now (null when the tuner is off). */
+  get tunerStatus(): TunerReading | null {
+    return this.audio?.source.purpose === 'tuner' ? this.tunerReading : null;
+  }
+
+  /** Owner-initiated only: opens the microphone and turns on music mode (or the tuner). */
+  async startMicrophone(deviceId?: string, purpose: 'music' | 'tuner' = 'music'): Promise<void> {
     this.audioError = null;
     if (!this.openMicrophone) {
       this.audioError = 'Microphone input is not available here.';
@@ -583,12 +605,13 @@ export class World implements LabWorld {
       return this.changed();
     }
     try {
-      const source = await this.openMicrophone(deviceId);
+      const source = await this.openMicrophone(deviceId, purpose);
       // The owner may have pressed privacy stop while the permission prompt was open.
       if (this.runtime.snapshot().state === 'stopped' || this.player) {
         source.stop();
         return this.changed();
       }
+      if (purpose === 'tuner' && this.play.gameRunning) this.play.stopGame();
       this.useAudio(source);
     } catch (e) {
       const err = e as Error;
@@ -608,8 +631,10 @@ export class World implements LabWorld {
   private useAudio(source: AudioSource): void {
     this.stopAudio('switching source');
     this.audio = { source, extractor: new AudioFeatureExtractor() };
+    this.tuner.reset();
+    this.tunerReading = null;
     if (this.runtime.snapshot().state === 'dormant') this.dispatch({ type: 'command.wake' });
-    this.dispatch({ type: 'audio.mode', mode: 'music' });
+    this.dispatch({ type: 'audio.mode', mode: source.purpose === 'tuner' ? 'tuner' : 'music' });
   }
 
   stopAudio(_reason = 'stopped'): void {
@@ -621,9 +646,12 @@ export class World implements LabWorld {
     this.mood.reset();
     this.reportedMood = null;
     this.body?.setAudioFeatures(null);
+    this.body?.setTuner(null);
+    this.tuner.reset();
+    this.tunerReading = null;
     const state = this.runtime?.snapshot().state;
     // On privacy stop / sleep the runtime already cleared music mode.
-    if (state && state !== 'stopped' && state !== 'dormant' && this.runtime.snapshot().musicMode) {
+    if (state && state !== 'stopped' && state !== 'dormant' && (this.runtime.snapshot().musicMode || this.runtime.snapshot().tunerMode)) {
       this.runtime.dispatch({ type: 'audio.mode', mode: 'off' });
     }
     this.changed();
@@ -648,6 +676,13 @@ export class World implements LabWorld {
     if (!frame) return;
     const { features, presence } = active.extractor.push(frame, dtMs);
     this.features = features;
+    if (active.source.purpose === 'tuner') {
+      // Tuner: the note, not the groove. No dancing features, no mood.
+      const r = this.tuner.push(frame.pitch ?? null, dtMs);
+      this.tunerReading = r;
+      this.body.setTuner(r.active && r.note ? { label: r.note.name, cents: r.note.cents, inTune: r.inTune } : null);
+      return;
+    }
     this.body.setAudioFeatures(features);
     if (presence !== undefined && active === this.audio) this.dispatch({ type: 'audio.presence', active: presence });
     // Mood: from live audio only (scenario visuals are mock and replay their own events).

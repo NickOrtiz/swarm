@@ -60,8 +60,11 @@ export interface HabitatBindings {
     turnOff(): void;
   };
   audio: {
-    status(): { source: 'microphone' | 'synthetic' | null; label: string; mock: boolean; level: number; active: boolean; error: string | null; available: boolean };
+    status(): { source: 'microphone' | 'synthetic' | null; purpose: 'music' | 'tuner' | null; label: string; mock: boolean; level: number; active: boolean; error: string | null; available: boolean };
     startMicrophone(deviceId?: string): Promise<void>;
+    startTuner(deviceId?: string): Promise<void>;
+    /** What the tuner hears: a short readable line ("E2 · 12 cents flat"), and the note for announcements. */
+    tuner(): { line: string; note: string | null; inTune: boolean } | null;
     stop(): void;
     listInputs(): Promise<Array<{ deviceId: string; label: string }>>;
   };
@@ -508,6 +511,19 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     inputSel.replaceChildren(...inputs.map((i) => h('option', { value: i.deviceId }, i.label)));
     if (inputs.some((i) => i.deviceId === current)) inputSel.value = current;
   };
+  const tunerBtn = h('button', { type: 'button', class: 'mic', 'aria-pressed': 'false', title: 'Guitar tuner: opens the microphone; pitch is analysed locally, nothing is recorded.' }, '🎸 Tuner');
+  const tunerLine = h('span', { class: 'chip tuner-line', hidden: true });
+  // Announce only note changes and "in tune" (not every cent), so screen readers aren't flooded.
+  const tunerSay = h('span', { class: 'visually-hidden', 'aria-live': 'polite' });
+  let tunerSaid = '';
+  tunerBtn.addEventListener('click', async () => {
+    if (b.audio.status().purpose === 'tuner') return b.audio.stop();
+    tunerBtn.disabled = true;
+    await b.audio.startTuner(inputSel.hidden ? undefined : inputSel.value || undefined);
+    tunerBtn.disabled = false;
+    void refreshInputs();
+    refresh();
+  });
   micBtn.addEventListener('click', async () => {
     if (b.audio.status().source) return b.audio.stop();
     micBtn.disabled = true;
@@ -589,7 +605,10 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         { class: 'controls' },
         stateChip,
         micBtn,
+        tunerBtn,
         inputSel,
+        tunerLine,
+        tunerSay,
         micChip,
         meter,
         netChip,
@@ -632,16 +651,34 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     document.body.classList.toggle('privacy-stopped', stopped);
 
     const a = b.audio.status();
-    micBtn.hidden = !a.available;
+    micBtn.hidden = !a.available || a.purpose === 'tuner';
     micBtn.textContent = a.source === 'microphone' ? 'Stop mic' : '🎸 Music mode (mic)';
     micBtn.setAttribute('aria-pressed', String(a.source === 'microphone'));
+    tunerBtn.hidden = !a.available || (a.source !== null && a.purpose !== 'tuner');
+    tunerBtn.textContent = a.purpose === 'tuner' ? 'Stop tuner' : '🎸 Tuner';
+    tunerBtn.setAttribute('aria-pressed', String(a.purpose === 'tuner'));
+    const tn = b.audio.tuner();
+    tunerLine.hidden = !tn;
+    if (tn) {
+      tunerLine.textContent = `♪ ${tn.line}`;
+      tunerLine.classList.toggle('in-tune', tn.inTune);
+      const say = tn.note ? `${tn.note}${tn.inTune ? ', in tune' : ''}` : '';
+      if (say && say !== tunerSaid) tunerSay.textContent = say;
+      tunerSaid = say;
+    }
     micChip.className = `chip mic-chip ${a.source === 'microphone' ? 'live' : a.source ? 'mock' : ''}`;
     micChip.textContent =
       a.source === 'microphone' ? `● MIC LIVE${a.active ? ' · hearing music' : ''}` : a.source ? `♪ ${a.label}` : '🎙 off';
     micChip.title = a.source === 'microphone' ? `${a.label} — analyzed locally, not recorded or sent anywhere` : '';
     meter.hidden = !a.source;
     (meter.firstElementChild as HTMLElement).style.width = `${Math.round(a.level * 100)}%`;
-    audioMsg.textContent = a.error ?? (a.source === 'microphone' ? 'Listening locally for music only. Nothing is recorded or sent. Esc stops instantly.' : '');
+    audioMsg.textContent =
+      a.error ??
+      (a.source === 'microphone'
+        ? a.purpose === 'tuner'
+          ? 'Tuner: play one string at a time. Pitch is worked out locally; nothing is recorded or sent. Esc stops instantly.'
+          : 'Listening locally for music only. Nothing is recorded or sent. Esc stops instantly.'
+        : '');
     renderPlay();
     speechBox.checked = b.speech.isEnabled();
     const heard = b.speech.interim();

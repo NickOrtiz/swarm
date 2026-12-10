@@ -59,7 +59,7 @@ export function parseInputEvent(raw: unknown): InputEvent {
       }
       return { type, habitId: raw.habitId };
     case 'audio.mode':
-      if (raw.mode !== 'off' && raw.mode !== 'music') throw new ValidationError('audio.mode must be off or music');
+      if (raw.mode !== 'off' && raw.mode !== 'music' && raw.mode !== 'tuner') throw new ValidationError('audio.mode must be off, music or tuner');
       return { type, mode: raw.mode };
     case 'audio.presence':
       if (typeof raw.active !== 'boolean') throw new ValidationError('audio.presence needs active: boolean');

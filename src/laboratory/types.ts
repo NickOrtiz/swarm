@@ -25,6 +25,8 @@ export interface LabPreset {
 
 export interface LabAudioStatus {
   source: 'microphone' | 'synthetic' | null;
+  /** What the source is for. */
+  purpose?: 'music' | 'tuner';
   label: string;
   mock: boolean;
   features: { level: number; bass: number; mid: number; high: number; onset: number; active: boolean } | null;
@@ -72,6 +74,8 @@ export interface LabWorld {
 
   readonly audioStatus: LabAudioStatus;
   startSynthetic(style?: 'groove' | 'heavy' | 'chill' | 'upbeat' | 'bright'): void;
+  /** Mock tuner input: plucks the six open strings, each drifting into tune. */
+  startSyntheticTuner(): void;
   readonly moodStatus: { mood: string | null; beatsPerSecond: number; tiltDb: number };
   previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
   previewNextResult(): boolean;

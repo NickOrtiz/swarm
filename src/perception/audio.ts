@@ -3,8 +3,9 @@
  * later a native adapter) supplies raw frames; this module turns them into
  * smoothed, normalized features and a hysteresis-filtered presence signal.
  *
- * Privacy: only band energies and RMS are handled here, never samples. Nothing
- * is stored, and nothing in this module touches the network or a model.
+ * Privacy: only band energies, RMS and (in tuner mode) a detected pitch are
+ * handled here, never samples. Nothing is stored, and nothing in this module
+ * touches the network or a model.
  */
 
 /** One analysis frame. Band values are linear power (any consistent scale). */
@@ -13,6 +14,8 @@ export interface AudioFrame {
   bass: number;
   mid: number;
   high: number;
+  /** Tuner mode only: the detected pitch of this frame (null = none heard). */
+  pitch?: { hz: number; clarity: number } | null;
 }
 
 /** Normalized features for continuous expression (0..1 unless noted). */
@@ -32,6 +35,8 @@ export interface AudioFeatures {
 /** A source of frames, e.g. a microphone or a synthetic generator. */
 export interface AudioSource {
   readonly kind: 'microphone' | 'synthetic';
+  /** What the source was opened for: music (bands, onsets) or the tuner (also pitch). */
+  readonly purpose?: 'music' | 'tuner';
   readonly label: string;
   /** True for generated (mock) audio. */
   readonly mock: boolean;

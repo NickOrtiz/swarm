@@ -818,3 +818,46 @@ Everything here is local and offline. Nothing is sent anywhere, and no new permi
 - Pet and tickle need a mouse or pen. On touch screens only press gestures work: tap, drag, throw and squish.
 - Scenario recordings capture touch events but not drag paths or ball positions, so replays won't reproduce a drag or a rally.
 - Only one game so far. Simon-style "repeat after me" would be the natural second, reusing shapes and the voice.
+
+
+## Play and utilities, part 3 — guitar tuner (owner request, 2026-12-10)
+
+**What it does.**
+- **Starting it:** press **🎸 Tuner** in the Habitat bar. This opens the microphone with a clear indicator, and Esc or **Stop tuner** closes it instantly. Typing "help me tune my guitar" explains the button. The microphone never opens from typed text.
+- **What Mote shows:**
+  - The **note it hears in big dots** (the font gained a `#` glyph for sharps)
+  - **One bright needle dot** above it that leans left when flat and right when sharp
+  - Mote stands straight and brightens once the note is in tune
+- **Readable line:** a chip reads "♪ E2 · 26 cents flat" or "A2 · in tune". A polite live region announces only note changes and "in tune", not every cent.
+- **Mote stays quiet** throughout: no voice, no dancing, no mood, no gags or habits.
+- **Lab mock:** **Synthetic string (mock tuner)** plucks the six open strings, each drifting into tune. It's labelled mock.
+
+**How it works.**
+- **Detection:** `perception/pitch.ts` runs pure YIN pitch detection on the latest ~90 ms analyser window. It decimates 48 kHz to 24 kHz and covers 60–1400 Hz.
+- **Steadying:** `TunerTracker` takes a median of the last 5 clear readings. A jump of more than a semitone restarts the window, which avoids octave slips. It holds a decaying note for 0.7 s. It reports "in tune" only after ±5 cents has held for 0.4 s, and tracks the nearest open string in standard tuning.
+- **Core:** a new `audio.mode: 'tuner'` event, a `tuning` state and a `tune` intent. While tuning, music presence never triggers dancing. Sleep and privacy stop end the tuner.
+- **Data flow:** the note and cents go straight to the body as continuous data (like audio features), not through intents.
+
+**Privacy.**
+- Same as music mode: the stream feeds an analyser only. It is never played back, recorded, stored or sent.
+- Only a frequency leaves the perception layer; the sample window is overwritten every frame.
+
+**Verified:**
+- 19 unit tests:
+  - YIN within 2 cents on E2 through B5 at 48 kHz, with no octave error when the second harmonic is strong
+  - Tolerance to noise; null for silence and for noise
+  - Note naming
+  - Tracker smoothing, hold and the in-tune delay
+  - Runtime arbitration and validation
+  - Needle direction and silence
+  - The typed reply never opens the mic
+  - World flows: the mock string goes from flat to in tune; a fake mic opens on request; privacy stop closes it
+- `pnpm smoke` adds 7 headless-Chrome checks:
+  - The mock string reads a flat E2 in the line, then in tune
+  - The **Tuner** button opens the (fake-device) microphone in tuner mode
+  - Esc closes it
+
+**Not verified / limitations:**
+- **Not tried with a real guitar or a real room yet.** The thresholds (clarity 0.8, the 0.7 s hold, ±5 cents) are textbook defaults and need your ears. Low E through a laptop mic is the hardest case.
+- **Tuning:** standard tuning only, with A4 = 440 Hz. No alternate tunings and no reference-pitch setting.
+- **The in-tune moment is subtle:** a centred needle and slightly brighter dots. It may want a stronger cue, such as a soft pulse. (A sound is deliberately avoided: it would feed back into the mic.)

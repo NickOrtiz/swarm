@@ -157,3 +157,7 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .voice-caption { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
 .voice-plot { display: block; width: 100%; height: 90px; border-radius: 8px; margin-bottom: 6px; }
 .voice-line { margin: 0; color: var(--muted); font-size: 12px; }
+
+.tuner-line { font-variant-numeric: tabular-nums; min-width: 13ch; }
+.tuner-line.in-tune { color: var(--accent); border-color: var(--accent); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
