@@ -13,6 +13,9 @@ import {
   WEATHER,
 } from '../core';
 import { TextEmbodiment } from '../communication/text-embodiment';
+import type { Utterance } from '../communication/sound';
+import { MoteVoiceChannel, type VoiceDecision } from '../characters/mote/voice/channel';
+import { DEFAULT_SIGNATURE, sanitizeSignature, type VoiceSignature } from '../characters/mote/voice/voice';
 import {
   MOTE,
   MOTE_TUNING_CONTROLS,
@@ -147,8 +150,14 @@ export class World implements LabWorld {
   runtime!: CharacterRuntime;
   body!: MoteBody;
   text!: TextEmbodiment;
+  voiceChannel!: MoteVoiceChannel;
 
   private tuning: MoteTuning;
+  /** Nonverbal voice: off until the owner turns it on (each session). */
+  private voiceOn = false;
+  private voiceSig: VoiceSignature = DEFAULT_SIGNATURE;
+  private readonly voiceOut: { play(u: Utterance): boolean; stop(): void } | null;
+  private readonly voiceL = new Set<(d: VoiceDecision) => void>();
   private player: ScenarioPlayer | null = null;
   private recordingEvents: TimedEvent[] | null = null;
   private recordStart = 0;
@@ -252,7 +261,11 @@ export class World implements LabWorld {
     };
     /** Local clock for seasons and time of day (injectable for tests). */
     clock?: () => Date;
+    /** Host sound output for Mote's nonverbal voice; absent = silent (the body still moves). */
+    voiceOutput?: { play(u: Utterance): boolean; stop(): void };
   }) {
+    this.voiceOut = options.voiceOutput ?? null;
+    this.voiceSig = sanitizeSignature(parseStored(options.storage.getItem(VOICE_KEY)) ?? DEFAULT_SIGNATURE);
     this.clock = options.clock ?? (() => new Date());
     this.vault = options.knowledge?.vault ?? null;
     this.inbox = options.knowledge?.inbox ?? null;
@@ -293,11 +306,28 @@ export class World implements LabWorld {
     this.body.setViewport(this.viewport.w, this.viewport.h);
     this.text = new TextEmbodiment(MOTE.displayName);
     this.text.onLine((l) => this.textL.forEach((f) => f(l.text, l.kind)));
+    const runtime = this.runtime;
+    this.voiceChannel = new MoteVoiceChannel({
+      seed,
+      name: MOTE.displayName,
+      now: () => runtime.snapshot().now,
+      signature: () => this.voiceSig,
+      quiet: () => this.voiceQuietReason(),
+      enabled: () => this.voiceOn,
+      emit: (u) => {
+        this.body.vocalize(u);
+        this.voiceOut?.play(u);
+      },
+      silence: () => this.silenceVoice(),
+    });
     this.detach = [
       this.runtime.attach(this.body),
       this.runtime.attach(this.text),
+      this.runtime.attach(this.voiceChannel),
+      this.voiceChannel.onDecision((d) => this.voiceL.forEach((f) => f(d))),
       this.runtime.onTrace((e) => {
         // Privacy stop and sleep end capture immediately, inside the same dispatch.
+        if (e.type === 'transition' && e.to === 'stopped') this.silenceVoice();
         if (e.type === 'transition' && (e.to === 'stopped' || e.to === 'dormant')) {
           this.stopAudio(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.abortSpeech();
@@ -445,6 +475,51 @@ export class World implements LabWorld {
       this.syncContext();
     }
     this.changed();
+  }
+
+  // ── voice (opt-in nonverbal sounds; the body moves with them) ───────────
+
+  get voiceEnabled(): boolean {
+    return this.voiceOn;
+  }
+
+  setVoiceEnabled(on: boolean): void {
+    this.voiceOn = on;
+    if (!on) this.silenceVoice();
+    this.changed();
+  }
+
+  /** Why Mote must be silent now, or null. Never while the mic is open: it must not hear itself. */
+  voiceQuietReason(): string | null {
+    const s = this.runtime.snapshot().state;
+    if (s === 'stopped') return 'privacy stop is on';
+    if (this.audio?.source.kind === 'microphone') return 'the microphone is on, so Mote stays quiet and never hears itself';
+    if (s === 'listening') return 'Mote is listening';
+    return null;
+  }
+
+  get voiceSignature(): VoiceSignature {
+    return { ...this.voiceSig };
+  }
+
+  setVoiceSignature(sig: unknown, save = false): void {
+    this.voiceSig = sanitizeSignature(sig);
+    if (save) this.storage.setItem(VOICE_KEY, JSON.stringify(this.voiceSig));
+  }
+
+  /** Lab audition: the body moves with a sound composed outside the runtime. */
+  vocalize(u: Utterance | null): void {
+    this.body.vocalize(u);
+  }
+
+  onVoice(l: (d: VoiceDecision) => void): () => void {
+    this.voiceL.add(l);
+    return () => this.voiceL.delete(l);
+  }
+
+  private silenceVoice(): void {
+    this.voiceOut?.stop();
+    this.body?.vocalize(null);
   }
 
   // ── audio (opt-in, local analysis only) ─────────────────────────────────
@@ -1483,5 +1558,15 @@ export class World implements LabWorld {
 
   private changed(): void {
     this.changeL.forEach((f) => f());
+  }
+}
+
+export const VOICE_KEY = 'swarm.mote.voice.signature.v1';
+
+function parseStored(s: string | null): unknown {
+  try {
+    return s ? JSON.parse(s) : null;
+  } catch {
+    return null;
   }
 }

@@ -285,6 +285,41 @@ if (process.env.SMOKE_NETWORK === '1') {
   await ev('swarm.setTopicalEnabled(false)');
 }
 
+// Voice Lab (proposal): off by default, captioned, silent under privacy stop
+{
+  const vq = (js) => ev(`(() => { const v = document.querySelector('.voice-lab'); if (!v) return 'missing'; ${js} })()`);
+  const vbtn = (label) => vq(`const b = [...v.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)}); if (!b) return 'missing'; b.click(); return 'ok';`);
+  const vcap = () => vq(`return v.querySelector('.voice-caption').textContent;`);
+  await until('!["stopped", "dormant"].includes(swarm.snapshot().state)', 5000);
+  check('Voice Lab present, sound off by default', (await vq(`return v.querySelector('input[type=checkbox]').checked;`)) === false);
+  await vbtn('celebrate');
+  check('intent with sound off → caption only', /delighted.*\(sound is off\)/.test(await vcap()), await vcap());
+  await vq(`v.querySelector('input[type=checkbox]').click(); return 'ok';`);
+  await sleep(300);
+  await vbtn('discover');
+  const cap = await vcap();
+  check('sound on → plays with caption', /climbing run/.test(cap) && !/\(sound is off|\(silent/.test(cap), cap);
+  check('grain stats shown', /\d+ grains/.test(await vq(`return v.querySelector('.msg').textContent;`)));
+  await shot('voice-lab');
+  await key('Escape', 'Escape');
+  await vbtn('notice');
+  check('privacy stop → Mote stays silent', /silent: privacy stop/.test(await vcap()), await vcap());
+  await key('p', 'KeyP');
+  await vq(`v.querySelector('input[type=checkbox]').click(); return 'ok';`);
+  check('voice off again', (await ev('swarm.voiceEnabled')) === false);
+  // Voice in responses: V toggles; delight sounds, the body moves, a caption shows.
+  await until('swarm.snapshot().state === "idle"', 8000);
+  await key('v', 'KeyV');
+  check('V turns the voice on', Boolean(await until('swarm.voiceEnabled', 2000)));
+  await key('d', 'KeyD');
+  check('delight → body moves with the sound', Boolean(await until('swarm.body.vocalFrame.level > 0.2', 1500)), String(await ev('swarm.body.vocalFrame.level')));
+  check('habitat captions the sound', /♪ Mote makes a bouncing arpeggio/.test(await ev(`document.querySelector('.voice-line').textContent`)), await ev(`document.querySelector('.voice-line').textContent`));
+  check('Lab logs the runtime decision', /celebrate → celebrate/.test(await vq(`return v.querySelector('ol').textContent;`)));
+  await shot('voice-response');
+  await key('v', 'KeyV');
+  check('V turns it off', (await until('!swarm.voiceEnabled', 2000)) !== undefined && (await ev('swarm.voiceEnabled')) === false);
+}
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');

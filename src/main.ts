@@ -32,6 +32,8 @@ import {
 } from './hosts/browser/vault-folder';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
+import { SoundPlayer } from './hosts/browser/sound-player';
+import { createVoiceLab } from './app/voice-lab';
 
 /**
  * Composition root. Wires browser host ↔ World (runtime + Mote + text double)
@@ -47,7 +49,10 @@ const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').mat
 const saved = sanitizeTuning(parseJson(storage.getItem(TUNING_KEY)), DEFAULT_TUNING);
 const tuning = prefersReduced ? { ...saved, reducedMotion: true } : saved;
 
+// Mote's nonverbal voice: synthesized locally, off until the owner turns it on (V or the Voice button).
+const voicePlayer = new SoundPlayer();
 const world = new World({
+  voiceOutput: voicePlayer,
   seed,
   tuning,
   storage,
@@ -156,7 +161,24 @@ const setLab = (open: boolean) => {
   labEl.hidden = !open;
 };
 
+const voiceL = new Set<(c: string) => void>();
+world.onVoice((d) => d.voiced && voiceL.forEach((l) => l(d.utterance.caption)));
+async function setVoice(on: boolean): Promise<void> {
+  if (on) await voicePlayer.enable();
+  else await voicePlayer.disable();
+  world.setVoiceEnabled(on);
+}
+
 const habitat = mountHabitat(habitatEl, {
+  voice: {
+    supported: SoundPlayer.supported(),
+    isEnabled: () => world.voiceEnabled,
+    setEnabled: setVoice,
+    onCaption: (l) => {
+      voiceL.add(l);
+      return () => voiceL.delete(l);
+    },
+  },
   characterName: world.characterName,
   snapshot: () => world.snapshot(),
   onText: (l) => world.onText(l),
@@ -218,7 +240,7 @@ const habitat = mountHabitat(habitatEl, {
     interim: () => world.speechInterim,
   },
 });
-mountLaboratory(labEl, world);
+mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoice) });
 setLab(labOpen);
 
 const surface = new CanvasSurface(habitat.canvas, (w, h) => world.setViewport(w, h));
@@ -249,6 +271,7 @@ bindShortcuts({
   // Esc privacy stop also ends audio capture (via the runtime transition).
   '.': { label: 'pause', down: () => world.setPaused(!world.paused) },
   l: { label: 'laboratory', down: () => setLab(!labOpen) },
+  v: { label: 'voice', down: () => void setVoice(!world.voiceEnabled) },
 });
 
 // Persist the working tuning (not a preset) so reloads keep the director's place.

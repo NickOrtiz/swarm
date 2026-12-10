@@ -96,6 +96,14 @@ export interface HabitatBindings {
     submit(text: string): string | null;
     clear(): void;
   };
+  /** Nonverbal voice: off by default; captions every sound it makes. */
+  voice: {
+    supported: boolean;
+    isEnabled(): boolean;
+    setEnabled(v: boolean): Promise<void>;
+    /** Caption of each sound actually made (readable equivalent). */
+    onCaption(l: (caption: string) => void): () => void;
+  };
   speech: {
     /** 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported' */
     status(): Promise<string>;
@@ -387,6 +395,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   const privacyBtn = h('button', { type: 'button', class: 'privacy' });
   const reducedBtn = h('button', { type: 'button', 'aria-pressed': 'false' }, 'Reduced motion');
   const labBtn = h('button', { type: 'button', 'aria-pressed': 'false' }, 'Laboratory (L)');
+  const voiceBtn = h('button', { type: 'button', 'aria-pressed': 'false', hidden: !b.voice.supported, title: 'Mote’s nonverbal sounds. Synthesized locally; silent while the mic is on. V toggles.' }, 'Voice (V)');
+  const voiceCaption = h('p', { class: 'voice-line', 'aria-live': 'polite' });
+  let voiceFade = 0;
   // ── weather (opt-in, Open-Meteo) ────────────────────────────────────────
   const ICON: Record<string, string> = { clear: '☀', clouds: '☁', rain: '🌧', snow: '❄', storm: '⛈', fog: '🌫', wind: '🌬' };
   const weatherBtn = h('button', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'weather-panel' }, 'Weather');
@@ -497,13 +508,19 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   privacyBtn.addEventListener('click', () => (b.snapshot().state === 'stopped' ? b.privacyResume() : b.privacyStop()));
   reducedBtn.addEventListener('click', () => b.setReducedMotion(!b.isReducedMotion()));
   labBtn.addEventListener('click', () => b.toggleLab());
+  voiceBtn.addEventListener('click', () => void b.voice.setEnabled(!b.voice.isEnabled()));
+  const offVoice = b.voice.onCaption((c) => {
+    voiceCaption.textContent = `♪ ${c}`;
+    clearTimeout(voiceFade);
+    voiceFade = window.setTimeout(() => (voiceCaption.textContent = ''), 4000);
+  });
 
   root.replaceChildren(
     stage,
     h(
       'div',
       { class: 'habitat-bar' },
-      h('div', { class: 'readout' }, sign, readable),
+      h('div', { class: 'readout' }, sign, readable, voiceCaption),
       h('div', { class: 'controls' }, promptForm, knowledgeChip, promptMsg),
       h(
         'div',
@@ -518,12 +535,13 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         weatherChip,
         privacyBtn,
         reducedBtn,
+        voiceBtn,
         labBtn,
       ),
       h(
         'p',
         { class: 'hints' },
-        'Click to poke · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · Esc privacy stop · P resume',
+        'Click to poke · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · V voice · Esc privacy stop · P resume',
       ),
       audioMsg,
       weatherPanel,
@@ -542,6 +560,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     sign.textContent = s.current?.caption ?? '';
     reducedBtn.setAttribute('aria-pressed', String(b.isReducedMotion()));
     labBtn.setAttribute('aria-pressed', String(b.isLabOpen()));
+    voiceBtn.setAttribute('aria-pressed', String(b.voice.isEnabled()));
+    voiceBtn.textContent = b.voice.isEnabled() ? '🔊 Voice on (V)' : 'Voice off (V)';
     document.body.classList.toggle('privacy-stopped', stopped);
 
     const a = b.audio.status();
@@ -577,6 +597,8 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     canvas,
     dispose: () => {
       offText();
+      offVoice();
+      clearTimeout(voiceFade);
       offChange();
       offConvo();
       offWeather();

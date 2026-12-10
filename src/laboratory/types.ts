@@ -102,3 +102,31 @@ export interface LabKnowledgeStatus {
   skipped: ReadonlyArray<{ path: string; reason: string }>;
   last: { query: string; sufficiency: string; freshness: string; results: string[]; focus: number; staleReasons: string[]; conflicts: string[] } | null;
 }
+
+/**
+ * Voice Lab (proposal): a character's nonverbal voice, auditioned in isolation.
+ * Not connected to runtime behaviour. Wired by the composition root.
+ */
+export interface LabVoice {
+  readonly kinds: readonly string[];
+  readonly moodControls: ReadonlyArray<LabControl>;
+  readonly signatureControls: ReadonlyArray<LabControl>;
+  defaultMood(kind: string): Record<string, number>;
+  getSignature(): Record<string, number>;
+  setSignature(s: Record<string, number>): void;
+  resetSignature(): void;
+  saveSignature(): void;
+  exportJson(): string;
+  compose(kind: string, mood: Record<string, number>, seed: number): import('../communication/sound').Utterance;
+  readonly supported: boolean;
+  readonly enabled: boolean;
+  enable(): Promise<void>;
+  disable(): Promise<void>;
+  setVolume(v: number): void;
+  play(u: import('../communication/sound').Utterance): boolean;
+  stop(): void;
+  /** Why the character must stay quiet right now (mic on, listening, privacy stop), or null. */
+  quietReason(): string | null;
+  /** Live voice decisions from the runtime (what was voiced, and why others stayed silent). */
+  onRuntime(l: (line: string) => void): () => void;
+}

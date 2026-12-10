@@ -152,3 +152,8 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .idea p { margin: 4px 0; }
 .idea.accepted { border-color: rgba(115, 234, 197, 0.5); }
 .idea.dismissed { opacity: 0.55; }
+
+/* Voice Lab (proposal) */
+.voice-caption { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.voice-plot { display: block; width: 100%; height: 90px; border-radius: 8px; margin-bottom: 6px; }
+.voice-line { margin: 0; color: var(--muted); font-size: 12px; }

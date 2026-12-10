@@ -5,6 +5,12 @@ import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
 import { textDots, type Point } from './font';
 import { isFigureId, symbolPoints } from './symbols';
 import { SYMBOLS, type SymbolId } from '../../../core';
+import type { Utterance } from '../../../communication/sound';
+import { sampleTrack, voiceTrack, type VoiceFrame, type VoiceTrack } from '../voice/motion';
+
+/** Sound starts ~30 ms after it is scheduled; the body waits the same. */
+const VOICE_LATENCY_S = 0.03;
+const NO_VOICE: VoiceFrame = { level: 0, pitch: 0, fizz: 0 };
 
 /**
  * Mote's particle body. Headless (no DOM/Canvas) so it can be stepped in
@@ -242,6 +248,9 @@ export class MoteBody implements Embodiment, AudioReactive {
   private spreadFactor: Float64Array = new Float64Array(0);
   private audio: AudioFeatures | null = null;
   private beats = 0;
+  /** The utterance Mote is voicing right now; the body moves with it. */
+  private voice: { track: VoiceTrack; start: number; nextOnset: number } | null = null;
+  private vocal: VoiceFrame = NO_VOICE;
   private disposed = false;
 
   constructor(seed: number, tuning: MoteTuning = DEFAULT_TUNING) {
@@ -269,6 +278,17 @@ export class MoteBody implements Embodiment, AudioReactive {
   setAudioFeatures(features: AudioFeatures | null): void {
     if (features?.beat) this.beats++;
     this.audio = features;
+  }
+
+  /** Move with a sound: puff on loudness, stretch up with pitch, shiver with fizz, kick on attacks. */
+  vocalize(u: Utterance | null): void {
+    this.voice = u && u.grains.length ? { track: voiceTrack(u), start: this.time + VOICE_LATENCY_S, nextOnset: 0 } : null;
+    if (!this.voice) this.vocal = NO_VOICE;
+  }
+
+  /** Current vocal envelope (0 when silent); for tests and the Lab. */
+  get vocalFrame(): VoiceFrame {
+    return this.vocal;
   }
 
   setFocus(focus: FocusPoint | null): void {
@@ -329,13 +349,31 @@ export class MoteBody implements Embodiment, AudioReactive {
     const reduced = tune.reducedMotion;
     const pose = this.currentPose();
     this.lastPose = pose;
+    let onset = false;
+    if (this.voice) {
+      const ms = (this.time - this.voice.start) * 1000;
+      this.vocal = sampleTrack(this.voice.track, ms);
+      const ons = this.voice.track.onsets;
+      while (this.voice.nextOnset < ons.length && ons[this.voice.nextOnset]! <= ms) {
+        onset = true;
+        this.voice.nextOnset++;
+      }
+      if (ms > this.voice.track.durationMs + 80) this.vocalize(null);
+    }
+    const vf = this.vocal;
+    const vm = reduced ? 0.2 : 1;
+    const vScale = 1 + 0.14 * vf.level * vm;
+    const vSx = 1 - 0.06 * vf.pitch * vf.level * vm;
+    const vSy = 1 + 0.12 * vf.pitch * vf.level * vm;
+    const vFizz = reduced ? 0 : vf.fizz * vf.level;
 
     // Center of mass: a spring toward the pose offset. Inertia lowers its frequency.
     const motionScale = reduced ? 0.25 : 1;
     const wc = lerp(11, 3.2, tune.inertia) * (reduced ? 0.8 : 1);
     const zc = reduced ? 1 : lerp(0.9, 0.42, tune.elasticity);
     const tx = pose.ox * motionScale;
-    const ty = pose.oy * motionScale;
+    // A high note lifts the body a little; a low one settles it.
+    const ty = pose.oy * motionScale - 0.22 * vf.pitch * vf.level * vm;
     const c = this.center;
     c.vx += (wc * wc * (tx - c.x) - 2 * zc * wc * c.vx) * dt;
     c.vy += (wc * wc * (ty - c.y) - 2 * zc * wc * c.vy) * dt;
@@ -400,6 +438,10 @@ export class MoteBody implements Embodiment, AudioReactive {
       p.depth = -p.hx * spinSin + p.hz * spinCos;
       let lx = rx * k * pose.sx * breath + wob * Math.sin(this.time * p.freq + p.phase);
       let ly = p.hy * k * pose.sy * breath + wob * Math.cos(this.time * p.freq * 0.8 + p.phase * 1.3);
+      if (vf.level > 0) {
+        lx *= vScale * vSx;
+        ly *= vScale * vSy;
+      }
 
       if (smileAmt > 0) {
         const spot = this.smileAssign.get(p.id);
@@ -489,6 +531,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       } else if (pose.dim > 0) {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
+      if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
       p.lum += (lumTarget - p.lum) * Math.min(1, dt * 8);
 
       if (pose.puff > 0) {
@@ -570,6 +613,19 @@ export class MoteBody implements Embodiment, AudioReactive {
       if (jitter > 0) {
         p.vx += (this.rng.next() - 0.5) * jitter * 40 * dt;
         p.vy += (this.rng.next() - 0.5) * jitter * 40 * dt;
+      }
+      if (vFizz > 0.01) {
+        p.vx += (this.rng.next() - 0.5) * vFizz * 70 * dt;
+        p.vy += (this.rng.next() - 0.5) * vFizz * 70 * dt;
+      }
+      if (onset && !reduced) {
+        // Each syllable's attack pushes the swarm outward a touch.
+        const dx = p.x - c.x;
+        const dy = p.y - c.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const kick = 0.9 * (0.4 + vf.level);
+        p.vx += (dx / d) * kick;
+        p.vy += (dy / d) * kick;
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;

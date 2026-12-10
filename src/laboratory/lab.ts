@@ -1,14 +1,17 @@
 import { parseScenario, parseTimedEvents, type HumorFrequency, type InputEvent, type Scenario, type TraceEntry } from '../core';
 import { downloadText, h } from '../hosts/browser/dom';
-import type { LabWorld, TuningValues } from './types';
+import type { LabVoice, LabWorld, TuningValues } from './types';
+import { mountVoiceLab } from './voice-lab';
 
 /**
  * Developer-facing Laboratory: triggers, tuning, presets, seeded scenario
  * replay, recording and a timeline. Character-independent: everything
  * character-specific arrives through LabWorld.
  */
-export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void {
+export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { voice?: LabVoice } = {}): () => void {
   const cleanups: Array<() => void> = [];
+  const voiceLab = extras.voice ? mountVoiceLab(extras.voice) : null;
+  if (voiceLab) cleanups.push(voiceLab.cleanup);
   const name = world.characterName;
 
   // ── status ───────────────────────────────────────────────────────────────
@@ -441,6 +444,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld): () => void 
     seasons,
     proposals,
     audio,
+    voiceLab?.el ?? '',
     presets,
     scenarios,
     logs,

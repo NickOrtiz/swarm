@@ -576,3 +576,83 @@ The vault is bundled read-only with `import.meta.glob`.
 - Topics come only from `watch:` lists. Interest-based discovery isn't built.
 - Mote doesn't yet have a newspaper-like prop formation for discoveries. It uses the star symbol and a "NEW!" sign.
 - Public mode doesn't redact answer text.
+
+
+## Voice Lab spike — nonverbal voice proposal (2026-12-09)
+
+**Status:** a proposal for the character director, auditioned in the Laboratory only. It is **not connected to runtime behaviour**, and `CHARACTER.md`/`BEHAVIORS.md` are unchanged ("default silent" still holds). Adopting a voice needs director approval.
+
+**Approach:** procedural synthesis, no audio files.
+- `src/characters/mote/voice/voice.ts` (pure, seeded, headless) composes an **utterance**: a phrase of syllables (chirp, whistle, blip, warble, click, buzz, coo), each with a pitch contour, rhythm and envelope.
+  - Each intent kind has a template and a default feeling.
+  - **Valence** makes endings sag or lift. **Arousal** sets tempo, pitch range and register. **Intensity** sets loudness.
+  - Warnings stay level and comedy-free.
+- **Particle-grain voice:** every syllable is sung by many tiny overlapping grains. **Cohesion** controls the swarm:
+  - cohesive → a clean tone
+  - scattered → pitch and timing spread, wider stereo, and noise "sparkle" grains (fizzy, percussive)
+- **Signature** (what stays the same): home pitch, brightness, grain size, density and a two-note motif interval (used by wake/attend). It is saved locally as a draft and can be exported as JSON.
+- `src/communication/sound.ts` is a character-neutral grain render list with hard bounds (≤900 grains, ≤4 s, 40 Hz–12 kHz, gain 0–1). `boundUtterance` drops or clamps anything out of bounds.
+- `src/hosts/browser/sound-player.ts` schedules grains on Web Audio (windowed oscillator/noise grains → compressor). One utterance at a time; Stop silences immediately.
+
+**Privacy and accessibility:**
+- Sound is **off by default**. Enabling it is a user gesture, and nothing is recorded or fetched.
+- Mote stays **silent while the microphone is on**, while listening, and under privacy stop. Esc also cuts any sound in progress.
+- Every utterance shows a readable caption ("Mote makes a rising, questioning chirp (steady).") and a time/pitch grain plot, so the voice can be reviewed without sound.
+
+**Verified:**
+- 10 unit tests in `tests/voice.test.ts`: determinism, contours (questions rise, rest falls), emotion mapping, cohesion → fizz, serious warnings, motif, bounds at extreme settings, malformed input, captions.
+- 187 tests pass in total. The boundary tests still pass: the Lab doesn't import the character, and Mote's modules are headless.
+- Smoke: 5 new checks (off by default, captions with sound off, plays when on, silent under privacy stop). 73 checks in total, no console errors.
+
+**Not verified:** how it actually sounds. Charm and timing need your ears. The headless run confirms scheduling, not audio quality.
+
+**Limitations and next:**
+- The templates are hand-written, one per intent.
+- The particle body doesn't yet move with the sound, and the runtime doesn't trigger the voice.
+- There is no audio ducking against music mode (the voice simply refuses while the mic is open).
+- The smallest next step after you approve a signature: a "voice" communication channel that voices performed intents, with cooldowns and a habitat mute.
+
+### Voice, part 2 — body motion and voice in responses (2026-12-09)
+
+**Director note applied:** celebrate was too shrill. Its arpeggio is now 0-2-4-5-7 (was up to +16 semitones) with a softer trill. Its peak dropped from about 4 kHz to under 2.3 kHz at default settings (tested across 20 seeds).
+
+**The body moves with the sound:**
+- `src/characters/mote/voice/motion.ts` turns any utterance's **grains** into a 10 ms envelope: loudness, pitch relative to the phrase, fizz (noise share) and attacks. Because it reads the grains, the motion follows the exact sound played, whatever composed it.
+- `MoteBody.vocalize(u)` starts the envelope after the same ~30 ms the player waits before the sound starts. The body then:
+  - puffs out with loudness (up to +14%)
+  - stretches taller and lifts slightly on high notes
+  - shivers with fizz
+  - gives an outward kick on each syllable attack
+  - glows slightly
+- Reduced motion scales this to 20% with no kicks or shivers.
+
+**Voice in responses (opt-in):**
+- `MoteVoiceChannel` is a third listener on the runtime, beside the body and the text double. `voiceFor(intent)` maps intents to sounds:
+  - greeting → a bright "yes?"
+  - answer → a soft hum
+  - found / nothing found → discover / uncertain
+  - error → a glum uncertain
+  - joke → play; drumroll → ticking; oracle → discover
+  - wake, notice, attend, celebrate, warn and sleep → their own sounds
+  - owner gags → play; ambient habits → rarely
+- Idle, music, listening and privacy stop are never voiced.
+- **Restraint:** each kind has its own cooldown (notice 10 s, think 6 s, habit 45 s…). There's a 0.9 s minimum gap and **10 sounds per rolling minute**. Warnings skip the gap and budget, but never forced quiet.
+- **Quiet rules:** silent while the mic is open (Mote never hears itself), while listening, and under privacy stop. Privacy stop and listening also cut any sound in progress, even when the voice is off.
+- **Controls:** the Habitat **Voice (V)** button is off by default and not persisted, so it's off each session. The Lab's "Voice on" checkbox is the same switch.
+- Each sound gets a `♪` caption beside the readable line, and the Lab logs every runtime decision ("notice · silent (cooldown (notice))").
+
+**Verified:**
+- 201 tests. 14 are new in `tests/voice-integration.test.ts`:
+  - channel mapping, cooldowns, gap, budget, warnings, quiet, determinism
+  - track pitch and onsets
+  - the body puffs while vocalizing, settles after, and stays small with reduced motion
+  - World: off by default; delight sounds and moves the body; privacy stop silences; silent with the mic open
+- Smoke: 79 checks including V → D → the body moves (level 0.58), Habitat caption and Lab log. No console errors.
+
+**Not verified:** how sound and motion feel together, and the actual audio-to-motion sync on real hardware (it's an estimated 30 ms latency, not measured).
+
+**Proposed bible change (needs approval):**
+- `BEHAVIORS.md` says chirps are "optional later; default silent". That still holds, but the doc should record the opt-in voice channel and its restraint rules.
+- `CHARACTER.md` should record the approved signature once you pick one. Neither doc has been edited.
+
+**Limitations:** templates are still one per intent. The voice setting isn't remembered between sessions. Scenario replays make sound when the voice is on. Sound doesn't duck under music.
