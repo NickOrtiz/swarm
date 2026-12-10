@@ -929,3 +929,8 @@ Everything here is local and offline. Nothing is sent anywhere, and no new permi
   - How well it lines up with a real voice by ear.
   - Whether the browser fires word boundary events for the chosen voice. Chrome on macOS does for local voices. Without them the curve runs self-timed and can drift from the voice over long sentences.
 - **Note:** the full test suite is CPU-sensitive. With other heavy apps running, a few long simulations can exceed their timeouts. `--maxWorkers=3` passes cleanly, and timing matched the previous commit, so this change didn't cause it.
+
+
+## Docs: character bibles moved (2026-12-10)
+
+Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next to `IRIS.md`. Each character now has one bible in `docs/characters/`. Earlier entries in this log still say `CHARACTER.md`, because that was the file's name at the time.

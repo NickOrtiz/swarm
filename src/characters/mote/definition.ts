@@ -1,7 +1,7 @@
 import type { AmbientHabit, CharacterDefinition, HabitWhen } from '../../core';
 
 /**
- * Mote — working name, pending owner approval. See docs/CHARACTER.md.
+ * Mote — working name, pending owner approval. See docs/characters/MOTE.md.
  * This is director-owned, versioned configuration. Changes to identity,
  * rituals or boundaries require explicit owner approval.
  */

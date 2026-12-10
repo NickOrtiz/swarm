@@ -38,7 +38,7 @@ Read AGENTS.md, this README and all docs before scaffolding. Use KICKOFF.md as t
 | AGENTS.md | Development constraints and definition of done |
 | KICKOFF.md | Initial coding-agent instructions |
 | docs/VISION.md | Platform/product scope and representative experiences |
-| docs/CHARACTER.md | Mote-specific character bible |
+| docs/characters/ | Character bibles, one per character: MOTE.md (Mote), IRIS.md (Iris, proposed) |
 | docs/BEHAVIORS.md | Behavioral grammar, state arbitration, audio and laboratory |
 | docs/ARCHITECTURE.md | Shared core, character/embodiment boundaries, capability contracts |
 | docs/KNOWLEDGE.md | Second-brain retrieval, research, retention and curation |
