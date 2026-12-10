@@ -33,6 +33,10 @@ The archetype is the composed ship's computer: an unblinking light, a level voic
   - **Motion:** the lens turns slowly one way and the bezel the other. The whole eye breathes. Each dot bobs on its own small orbit.
   - **Glow in phases:** a slow swell about every 5 s, ripples running out from the core, and a glint travelling around the bezel.
   - **Reduced motion:** the movement drops to about a fifth, and the light phases stay.
+- **Speaks visibly (director feedback, 2026-12-10: "I don't feel like the representation is speaking to me"):**
+  - **The response:** the eye follows the loudness of its words like a level meter. On each syllable the core opens and flares, the lens brightens and widens slightly, the bezel lifts and the red aura swells. In pauses (between words, longer at commas and full stops) it settles back. While Iris speaks, the voice outweighs the idle glow phases.
+  - **Where the loudness comes from:** browsers don't expose the audio of synthesized speech, so loudness is *predicted* from the text (`communication/speech-envelope.ts`): syllables, stress, punctuation pauses and sentence trail-off.
+  - **Staying in sync:** when the voice reports which word it has reached, the curve re-anchors to that word, so it stays in step with what you hear. With the voice off, the same curve runs at speaking pace while the text is shown.
 - **Entrance:** the dots swirl, circle up and settle (~1.3 s), with an original rising digital chirp.
 - **Exit:** a soft two-tone sign-off, and the dots travel home.
 

@@ -916,3 +916,16 @@ Everything here is local and offline. Nothing is sent anywhere, and no new permi
 - **Report scope:** it covers knowledge searches and system status only. Weather, timer and play answers don't trigger Iris.
 - **No conversation without a model:** "talk to Iris" says so honestly.
 - **Not in recordings:** scenario recordings don't capture guest turns.
+
+
+**Follow-up (2026-12-10): Iris's light follows its voice.**
+- **Loudness curve:** `communication/speech-envelope.ts` (pure, character-neutral) plans a loudness curve from the text: syllables from vowel groups, a fast rise and slower fall per syllable, the first syllable stressed, function words softer, pauses at punctuation, sentences trailing off.
+- **Sync:** `SpeechFollower` runs the curve on its own clock and re-anchors whenever the speech engine reports a word boundary (`onWord(charIndex)`).
+- **Body:** `setFormationLevel()` follows the curve like a level meter (fast attack, slower release). Louder means a brighter core and lens, slight dilation, a brighter bezel and a bigger, brighter aura.
+- **Verified:**
+  - 4 new tests: syllables and pauses; the curve rises, falls, is silent in pauses and re-anchors; in the World the eye's level swings frame to frame with peaks above 0.7 and real quiet gaps.
+  - Smoke screenshots of a loud syllable and a pause show the difference.
+- **Not verified:**
+  - How well it lines up with a real voice by ear.
+  - Whether the browser fires word boundary events for the chosen voice. Chrome on macOS does for local voices. Without them the curve runs self-timed and can drift from the voice over long sentences.
+- **Note:** the full test suite is CPU-sensitive. With other heavy apps running, a few long simulations can exceed their timeouts. `--maxWorkers=3` passes cleanly, and timing matched the previous commit, so this change didn't cause it.

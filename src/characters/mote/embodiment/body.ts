@@ -352,7 +352,10 @@ export class MoteBody implements Embodiment, AudioReactive {
   // ── guest formations: another character borrowing these dots ─────────────
   private formation: Formation | null = null;
   private formationRoles: Map<number, FormationSlot> | null = null;
+  /** Smoothed loudness the figure shows, the host's latest level, and a decaying kick from pulses. */
   private formationLevel = 0;
+  private formationTarget = 0;
+  private formationKick = 0;
   private formationAmt = 0;
 
   /** The figure a guest character forms while it fronts (null = none). Plain data; see core Formation. */
@@ -361,9 +364,19 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.formation = f;
   }
 
-  /** The guest's activity (e.g. a spoken word): 0..1, decays on its own. */
+  /** A momentary burst of activity (0..1) that decays on its own. */
   pulseFormation(level = 1): void {
-    this.formationLevel = Math.max(this.formationLevel, Math.min(1, Math.max(0, level)));
+    this.formationKick = Math.max(this.formationKick, Math.min(1, Math.max(0, level)));
+  }
+
+  /** The guest's continuous activity, e.g. speech loudness (0..1), set every frame by the host. */
+  setFormationLevel(level: number): void {
+    this.formationTarget = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
+  }
+
+  /** The loudness the figure is showing now (0..1), for renderers. */
+  get formationVoice(): number {
+    return this.formation ? this.formationLevel : 0;
   }
 
   /** How far the dots have handed over to the guest (0..1), for renderers. */
@@ -580,7 +593,11 @@ export class MoteBody implements Embodiment, AudioReactive {
     const glassAmt = pose.hourglass > 0 ? smooth(pose.hourglass) : 0;
     this.formationAmt = this.formation ? smooth(pose.guest) : 0;
     const roles = this.formationAmt > 0 ? this.formationSlots() : null;
-    this.formationLevel *= Math.exp(-dt * 5);
+    // Follow the voice like a level meter: quick to rise, a little slower to fall.
+    this.formationKick *= Math.exp(-dt * 5);
+    const want = Math.max(this.formationTarget, this.formationKick);
+    this.formationLevel += (want - this.formationLevel) * Math.min(1, dt * (want > this.formationLevel ? 32 : 14));
+    const voice = this.formationLevel;
     if (roles) this.figureAmount = Math.max(this.figureAmount, this.formationAmt);
     const glass = glassAmt > 0 ? this.hourglassRoles() : null;
     const above = glass ? sandAbove(glass.layout.sand, this.timerProgress) : 0;
@@ -731,7 +748,8 @@ export class MoteBody implements Embodiment, AudioReactive {
           const ring = slot.pulse === 0; // bezel dots
           // Slow drift: the lens turns one way, the bezel the other; the whole figure breathes.
           const a = a0 + m * (ring ? -0.05 : 0.11) * t;
-          const breathe = 1 + m * 0.018 * Math.sin(t * 0.8);
+          // Louder: the lens widens a touch and the hot core opens up.
+          const breathe = (1 + m * 0.018 * Math.sin(t * 0.8)) * (ring ? 1 : 1 + 0.07 * voice) * (r0 < 0.22 ? 1 + 0.6 * voice : 1);
           // Each dot also bobs on its own small orbit, so the figure never looks pinned.
           const bob = m * (ring ? 0.018 : 0.04) * (0.5 + 0.5 * slot.pulse);
           const px = r0 * breathe * Math.cos(a) + bob * Math.sin(t * (0.7 + hash01(p.id, 31) * 0.6) + p.id * 1.7);
@@ -741,11 +759,13 @@ export class MoteBody implements Embodiment, AudioReactive {
           const swell = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 5);
           const ripple = Math.sin(t * 1.9 - r0 * 5.5);
           const glint = Math.max(0, Math.cos(a0 - t * 0.7)) ** 14;
-          const live = ring ? 1 + 1.1 * glint + 0.12 * swell : (0.82 + 0.3 * swell) * (1 + 0.2 * ripple * slot.pulse);
+          // While speaking, the voice outweighs the idle phases.
+          const idle = 1 - 0.6 * voice;
+          const live = ring ? 1 + 1.1 * glint + 0.12 * swell + 0.4 * voice : (0.82 + 0.3 * swell * idle) * (1 + 0.2 * ripple * slot.pulse * idle);
           tx2 = lerp(tx2, c.x + px, fa);
           ty2 = lerp(ty2, c.y + py, fa);
-          // And a flare with each spoken word.
-          lumTarget = lerp(lumTarget, slot.lum * live * (1 + 0.9 * this.formationLevel * slot.pulse), fa);
+          // Brighter as the voice gets louder: strongest at the core, the whole lens lifts a little.
+          lumTarget = lerp(lumTarget, slot.lum * live * (1 + 1.8 * voice * slot.pulse + 0.3 * voice), fa);
         } else {
           visTarget = 1 - fa;
           p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);

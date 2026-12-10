@@ -15,8 +15,8 @@ export interface SpeechStyle {
 }
 
 export interface SpeakHooks {
-  /** Each word as it is spoken (for mouth or light sync). */
-  onWord?(): void;
+  /** Each word as it is spoken, by character offset in the text (for mouth or light sync). */
+  onWord?(charIndex: number): void;
   /** Finished, cancelled or failed. */
   onEnd?(): void;
 }

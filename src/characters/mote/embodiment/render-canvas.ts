@@ -192,9 +192,11 @@ export function renderMote(
   const fGlow = body.formationGlow;
   const auraRgb = fGlow ? mix(palette.cool, fGlow, fAmt) : palette.cool;
   if (look.glow > 0.01 || fAmt > 0.01) {
-    const ar0 = u * zoom * (1.6 + 0.6 * fAmt);
+    // A guest's light swells with its voice.
+    const fv = body.formationVoice;
+    const ar0 = u * zoom * (1.6 + fAmt * (0.6 + 0.35 * fv));
     const aura = ctx.createRadialGradient(sx(c.x), sy(c.y), 0, sx(c.x), sy(c.y), ar0);
-    aura.addColorStop(0, `rgba(${auraRgb.join(', ')}, ${((0.07 * look.glow + 0.16 * fAmt) * b).toFixed(3)})`);
+    aura.addColorStop(0, `rgba(${auraRgb.join(', ')}, ${((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b).toFixed(3)})`);
     aura.addColorStop(1, `rgba(${auraRgb.join(', ')}, 0)`);
     ctx.fillStyle = aura;
     ctx.fillRect(sx(c.x) - ar0, sy(c.y) - ar0, ar0 * 2, ar0 * 2);

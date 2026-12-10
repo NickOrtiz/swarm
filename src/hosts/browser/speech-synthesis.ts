@@ -38,7 +38,7 @@ export class BrowserSpeech implements SpeechOutput {
     u.rate = Math.min(2, Math.max(0.5, style.rate));
     u.pitch = Math.min(2, Math.max(0, style.pitch));
     u.onboundary = (e) => {
-      if (e.name === 'word') hooks.onWord?.();
+      if (e.name === 'word') hooks.onWord?.(e.charIndex);
     };
     const done = () => {
       if (this.current !== u) return;

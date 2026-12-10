@@ -1,6 +1,7 @@
 import type { Formation, GuestDefinition, InputEvent, RuntimeSnapshot, RuntimeState } from '../core';
 import type { Utterance } from '../communication/sound';
 import type { SpeechOutput, SpeechStyle } from '../communication/speech-out';
+import { planSpeech, SpeechFollower } from '../communication/speech-envelope';
 
 /** What a guest character brings: who it is, the figure it forms, how it sounds. */
 export interface GuestPack {
@@ -14,7 +15,7 @@ export interface GuestPack {
 export interface GuestHost {
   dispatch(e: InputEvent): void;
   snapshot(): RuntimeSnapshot;
-  body(): { setFormation(f: Formation | null): void; pulseFormation(level?: number): void } | undefined;
+  body(): { setFormation(f: Formation | null): void; setFormationLevel(level: number): void } | undefined;
   /** Log a line in the conversation, spoken by the guest. */
   say(text: string, speaker: string): void;
   /** Sounds and speech only when the owner has the voice on and nothing forbids it (mic open, privacy). */
@@ -30,9 +31,10 @@ const CAN_FRONT: ReadonlySet<RuntimeState> = new Set(['idle', 'curious', 'celebr
 const AFTER_PRESENTING_MS = 1600;
 /** The dots circle up and settle before the guest speaks. */
 const FORM_MS = 1300;
-/** Reading pace when the guest isn't heard (voice off): one light pulse per word. */
-const WORD_MS = 300;
+/** After the last word (shown, not heard): a beat of silence before stepping back. */
 const TAIL_MS = 900;
+/** If the voice never reports its end, give up this long after the plan says it should have finished. */
+const SPEECH_GRACE_MS = 6000;
 /** Drop a queued report that never found a calm moment. */
 const QUEUE_TTL_MS = 20_000;
 /** Keep the colours while the dots travel home, then hand the body back fully. */
@@ -41,7 +43,7 @@ const RETURN_MS = 1500;
 type Job =
   | { phase: 'queued'; text: string; since: number }
   | { phase: 'forming'; text: string; at: number }
-  | { phase: 'speaking'; text: string; heard: boolean; words: number; next: number; done: boolean }
+  | { phase: 'speaking'; text: string; heard: boolean; follow: SpeechFollower; done: boolean; endBy: number }
   | { phase: 'returning'; until: number };
 
 /**
@@ -101,14 +103,10 @@ export class GuestStage {
         return;
       case 'speaking': {
         if (s.state !== 'guest') return this.interrupted();
-        if (!job.heard) {
-          // Shown, not heard: pulse once per word at a calm reading pace.
-          if (now >= job.next && job.words > 0) {
-            this.host.body()!.pulseFormation(0.8);
-            job.words--;
-            job.next = now + (job.words > 0 ? WORD_MS : TAIL_MS);
-          } else if (now >= job.next && job.words === 0) job.done = true;
-        }
+        // The figure follows the predicted loudness of the words (re-anchored by the voice when it's heard).
+        this.host.body()!.setFormationLevel(job.follow.level(now));
+        if (!job.heard && job.follow.remainingMs(now) <= 0 && now >= job.endBy) job.done = true;
+        if (job.heard && now >= job.endBy) job.done = true; // the voice never said it finished
         if (job.done) this.end(true);
         return;
       }
@@ -130,21 +128,25 @@ export class GuestStage {
   }
 
   private startSpeaking(text: string, now: number): void {
-    const words = text.split(/\s+/).filter(Boolean).length;
-    const job: Extract<Job, { phase: 'speaking' }> = { phase: 'speaking', text, heard: false, words, next: now, done: false };
+    const plan = planSpeech(text, this.pack.speech.rate);
+    const job: Extract<Job, { phase: 'speaking' }> = { phase: 'speaking', text, heard: false, follow: new SpeechFollower(plan, now), done: false, endBy: now + plan.durationMs + TAIL_MS };
     this.job = job;
     if (this.host.voiceAllowed() && this.host.speech) {
       job.heard = this.host.speech.speak(text, this.pack.speech, {
-        onWord: () => this.host.body()!.pulseFormation(1),
+        onWord: (charIndex) => {
+          if (this.job === job) job.follow.wordAt(charIndex, this.host.snapshot().now);
+        },
         onEnd: () => {
           if (this.job === job) job.done = true;
         },
       });
+      if (job.heard) job.endBy = now + plan.durationMs * 1.6 + SPEECH_GRACE_MS;
     }
   }
 
   private end(signOff: boolean): void {
     this.host.speech?.stop();
+    this.host.body()?.setFormationLevel(0);
     if (this.host.snapshot().state === 'guest') this.host.dispatch({ type: 'guest.release' });
     if (signOff && this.host.voiceAllowed()) this.host.playSound(this.pack.offline());
     this.job = { phase: 'returning', until: this.host.snapshot().now + RETURN_MS };
@@ -152,6 +154,7 @@ export class GuestStage {
 
   private interrupted(): void {
     this.host.speech?.stop();
+    this.host.body()?.setFormationLevel(0);
     this.job = { phase: 'returning', until: this.host.snapshot().now + RETURN_MS };
   }
 }

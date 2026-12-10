@@ -237,7 +237,7 @@ describe('Iris in the World', () => {
     expect(speech.spoken).toHaveLength(1);
     expect(speech.spoken[0]!.text).toMatch(/^Iris here\. Status check\./);
     expect(speech.spoken[0]!.style.pitch).toBeLessThan(1);
-    speech.hooks!.onWord!();
+    speech.hooks!.onWord!(0);
     speech.hooks!.onEnd!();
     run(100);
     expect(w.snapshot().state).not.toBe('guest');
@@ -310,4 +310,53 @@ describe('Iris stays alive while fronting', () => {
     const far = body.particles.filter((p) => p.vis > 0.5).map((p) => Math.hypot(p.x - c.x, p.y - c.y));
     expect(Math.max(...far)).toBeLessThan(EYE_RADIUS.bezel + 0.25); // still an eye
   });
+});
+
+describe('speech envelope: the eye follows the voice', () => {
+  it('counts syllables and plans pauses at punctuation', async () => {
+    const { planSpeech, syllablesIn } = await import('../src/communication/speech-envelope');
+    expect([syllablesIn('status'), syllablesIn('report.'), syllablesIn('Laboratory'), syllablesIn('I'), syllablesIn('14')]).toEqual([2, 2, 5, 1, 2]);
+    const p = planSpeech('Status report. I searched.', 1);
+    expect(p.words.map((w) => w.charIndex)).toEqual([0, 7, 15, 17]);
+    const gap = p.words[2]!.startMs - (p.words[1]!.startMs + p.words[1]!.durMs);
+    const small = p.words[1]!.startMs - (p.words[0]!.startMs + p.words[0]!.durMs);
+    expect(gap).toBeGreaterThan(small + 300); // a full stop is a real pause
+    expect(planSpeech('Status report.', 0.8).durationMs).toBeGreaterThan(planSpeech('Status report.', 1).durationMs);
+  });
+
+  it('rises and falls with syllables, is silent in pauses, and re-anchors to the word the voice reports', async () => {
+    const { planSpeech, SpeechFollower } = await import('../src/communication/speech-envelope');
+    const plan = planSpeech('Status report. No note matches.', 1);
+    const f = new SpeechFollower(plan, 1000);
+    const samples = Array.from({ length: Math.ceil(plan.durationMs / 10) }, (_, i) => f.level(1000 + i * 10));
+    expect(Math.max(...samples)).toBeGreaterThan(0.8);
+    expect(samples.filter((v) => v < 0.05).length).toBeGreaterThan(samples.length / 6); // gaps between syllables and words
+    const pauseAt = 1000 + plan.words[1]!.startMs + plan.words[1]!.durMs + 150;
+    expect(f.level(pauseAt)).toBe(0); // the full stop
+    // The voice runs late: it reports word 3 ("note") at t = 5000. The curve restarts there.
+    f.wordAt(plan.words[3]!.charIndex, 5000);
+    expect(f.level(4990)).toBe(0);
+    expect(f.level(5000 + 40)).toBeGreaterThan(0.3);
+  });
+
+  it('in the World the eye actually breathes with the words: bright on syllables, dim in pauses', async () => {
+    const mem = new Map<string, string>([['swarm.mote.ritual.daily-word.v1', 'off']]);
+    const w = new World({ seed: 5, tuning: { ...DEFAULT_TUNING }, storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v) }, clock: () => NOW, knowledge: { vault: loadFixtureVault() } });
+    w.dispatch({ type: 'command.wake' });
+    for (let i = 0; i < 200; i++) w.tick(16);
+    w.submitPrompt('status report');
+    await Promise.resolve();
+    const voice: number[] = [];
+    for (let t = 0; t < 20_000; t += 16) {
+      w.tick(16);
+      if (w.snapshot().state === 'guest') voice.push(w.body.formationVoice);
+    }
+    const speaking = voice.slice(Math.round(1400 / 16));
+    expect(Math.max(...speaking)).toBeGreaterThan(0.7);
+    expect(speaking.filter((v) => v < 0.15).length).toBeGreaterThan(speaking.length / 10);
+    // It moves a lot frame to frame, like speech, not a slow fade.
+    let swings = 0;
+    for (let i = 1; i < speaking.length; i++) if (Math.abs(speaking[i]! - speaking[i - 1]!) > 0.05) swings++;
+    expect(swings).toBeGreaterThan(speaking.length / 5);
+  }, 20_000);
 });
