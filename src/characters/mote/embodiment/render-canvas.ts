@@ -187,12 +187,15 @@ export function renderMote(
   const tones = toneColors(palette);
   const c = body.center;
 
-  // Aura: a faint cool light behind the body that follows it.
-  if (look.glow > 0.01) {
-    const ar0 = u * zoom * 1.6;
+  // Aura: a faint cool light behind the body that follows it (a guest's own light while one fronts).
+  const fAmt = body.formationAmount;
+  const fGlow = body.formationGlow;
+  const auraRgb = fGlow ? mix(palette.cool, fGlow, fAmt) : palette.cool;
+  if (look.glow > 0.01 || fAmt > 0.01) {
+    const ar0 = u * zoom * (1.6 + 0.6 * fAmt);
     const aura = ctx.createRadialGradient(sx(c.x), sy(c.y), 0, sx(c.x), sy(c.y), ar0);
-    aura.addColorStop(0, `rgba(${palette.cool.join(', ')}, ${(0.07 * look.glow * b).toFixed(3)})`);
-    aura.addColorStop(1, `rgba(${palette.cool.join(', ')}, 0)`);
+    aura.addColorStop(0, `rgba(${auraRgb.join(', ')}, ${((0.07 * look.glow + 0.16 * fAmt) * b).toFixed(3)})`);
+    aura.addColorStop(1, `rgba(${auraRgb.join(', ')}, 0)`);
     ctx.fillStyle = aura;
     ctx.fillRect(sx(c.x) - ar0, sy(c.y) - ar0, ar0 * 2, ar0 * 2);
   }
@@ -286,7 +289,9 @@ export function renderMote(
     let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
     if (alpha < 0.01) continue;
     const ti = toneIndex(p.id, look.colors);
-    const rgb = tones[ti]!;
+    const guestRgb = fAmt > 0.01 ? body.formationColor(p.id) : null;
+    // Quantized blend so the glow-sprite cache stays small during the crossfade.
+    const rgb = guestRgb ? mix(tones[ti]!, guestRgb, Math.round(fAmt * 10) / 10) : tones[ti]!;
     const neon = ti >= COOL_STEPS;
     const x = sx(p.x);
     const y = sy(p.y);
@@ -368,4 +373,8 @@ export function renderMote(
     ctx.arc(x, y, rad, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+function mix(a: readonly number[], b: readonly number[], t: number): RGB {
+  return [Math.round(a[0]! + (b[0]! - a[0]!) * t), Math.round(a[1]! + (b[1]! - a[1]!) * t), Math.round(a[2]! + (b[2]! - a[2]!) * t)] as RGB;
 }

@@ -53,6 +53,8 @@ export interface Pose {
   juggle: number;
   /** 0..1 — the dots form an hourglass whose sand follows the host's timer. */
   hourglass: number;
+  /** 0..1 — the dots hand themselves over to a guest character's formation. */
+  guest: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -81,6 +83,7 @@ export const NEUTRAL: Pose = {
   zoom: 1,
   juggle: 0,
   hourglass: 0,
+  guest: 0,
 };
 
 export interface PerformanceContext {
@@ -473,6 +476,12 @@ export function performPose(ctx: PerformanceContext): Pose {
       return { ...NEUTRAL, hourglass: seg(ctx.elapsed, 0.1, 1.2), brightness: 0.72, liveliness: 0.15, breathe: 0.25, breathPeriod: 6 };
     case 'game':
       return gamePose(ctx);
+    case 'guest': {
+      // Another character takes the front: the dots circle up (a quick swirl), then settle
+      // into the guest's formation. Mote's own fidgets, breath and smile stay out of it.
+      const t = ctx.elapsed;
+      return { ...NEUTRAL, guest: seg(t, 0.15, 1.3), swirl: 1.1 * (1 - seg(t, 0.35, 1.3)), breathe: 0, liveliness: 0.05, brightness: 1 };
+    }
     case 'tune': {
       // The note in big dots; Mote leans flat (left) or sharp (right) and glows when it's in tune.
       const tn = ctx.tuner;
@@ -1168,7 +1177,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // Signs fade out of the old pose rather than snapping.

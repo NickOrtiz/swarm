@@ -22,6 +22,19 @@ export interface CharacterDefinition {
   defaultHumor: HumorFrequency;
 }
 
+/**
+ * A character that can briefly take the front of another character's body
+ * (a guest), e.g. a verbal status reporter. Director-owned configuration.
+ */
+export interface GuestDefinition {
+  id: string;
+  /** Provisional names are fine; renames require owner approval. */
+  displayName: string;
+  version: string;
+  /** How it communicates: guests may speak, unlike a nonverbal host character. */
+  communication: 'nonverbal' | 'verbal';
+}
+
 export interface BehaviorTiming {
   wakeDurationMs: number;
   celebrateDurationMs: number;

@@ -86,6 +86,7 @@ export function voiceFor(intent: ExpressionIntent): VoiceChoice | null {
     case 'listen':
     case 'focus': // focus sessions stay silent
     case 'tune': // the microphone is open: never make a sound
+    case 'guest': // the guest speaks for itself
       return null;
   }
 }

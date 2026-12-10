@@ -1,4 +1,4 @@
-import type { AmbientHabit, CharacterDefinition, GagDefinition } from './character';
+import type { AmbientHabit, CharacterDefinition, GagDefinition, GuestDefinition } from './character';
 import type { RequestVia } from './events';
 import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } from './context';
 import type { IntentSink } from './embodiment';
@@ -34,7 +34,8 @@ export type RuntimeState =
   | 'touched' // being handled by the owner (stroked, tickled, held, squeezed, thrown)
   | 'focus' // a focus session is running: quiet company, no habits or gags
   | 'game' // playing a game with the owner
-  | 'tuning'; // the owner opened the tuner: showing the note being played
+  | 'tuning' // the owner opened the tuner: showing the note being played
+  | 'guest'; // another character is fronting the swarm (e.g. a verbal status report)
 
 export type TraceEntry =
   | { t: number; type: 'event'; event: InputEvent }
@@ -67,6 +68,8 @@ export interface RuntimeSnapshot {
   focusMs: number | null;
   /** The game being played, if any. */
   game: { game: GameId; streak: number; best: number } | null;
+  /** The guest character fronting the swarm, if any. */
+  guest: string | null;
   timeScale: number;
   lastActivityAt: number;
 }
@@ -77,6 +80,8 @@ export interface RuntimeOptions {
   /** Multiplies the duration of transient performances (lab "timing"). */
   timeScale?: number;
   initialState?: 'dormant' | 'idle';
+  /** Characters that may briefly front this one's body. */
+  guests?: GuestDefinition[];
 }
 
 interface EnterExtra {
@@ -115,6 +120,10 @@ const TOUCH_AFTER: Record<string, number> = { flung: 2400, tickled: 1000, unsqui
 /** How long a game moment's reaction lasts before play resumes (ms). */
 const MOMENT_MS: Partial<Record<GameMoment, number>> = { caught: 1100, missed: 1300, 'owner-caught': 700, 'owner-missed': 1100, toss: 600 };
 const MIN_POINTER_STEP = 0.002;
+/** A guest the host never released steps back after this long. */
+const GUEST_TIMEOUT_MS = 90_000;
+/** States a guest may take the front from: resting, or just after presenting an answer. */
+const GUEST_FROM: ReadonlySet<RuntimeState> = new Set(['idle', 'curious', 'celebrating', 'playing', 'music', 'touched', 'presenting', 'guest', 'tuning']);
 
 export class CharacterRuntime {
   readonly character: CharacterDefinition;
@@ -149,6 +158,8 @@ export class CharacterRuntime {
   private retrieval: RetrievalSnapshot | null = null;
   private focusMs: number | null = null;
   private game: { game: GameId; streak: number; best: number } | null = null;
+  private readonly guests: ReadonlyMap<string, GuestDefinition>;
+  private guest: GuestDefinition | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
   private readonly gagCooldownUntil = new Map<string, number>();
@@ -159,6 +170,7 @@ export class CharacterRuntime {
     this.timeScale = options.timeScale ?? 1;
     this.humor = options.character.defaultHumor;
     this.state = options.initialState ?? 'dormant';
+    this.guests = new Map((options.guests ?? []).map((g) => [g.id, g]));
   }
 
   // ── wiring ────────────────────────────────────────────────────────────────
@@ -196,6 +208,7 @@ export class CharacterRuntime {
       retrieval: this.retrieval,
       focusMs: this.focusMs,
       game: this.game ? { ...this.game } : null,
+      guest: this.state === 'guest' ? (this.guest?.id ?? null) : null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
     };
@@ -236,6 +249,9 @@ export class CharacterRuntime {
             result: { tone: 'uncertain', caption: 'NOT YET', message: 'That took too long, so I stopped. Nothing was answered.', source: 'scripted' },
           });
         }
+        break;
+      case 'guest':
+        if (this.now - this.stateSince >= GUEST_TIMEOUT_MS) this.settle('guest timed out');
         break;
       case 'touched':
         if (this.currentEndsAt === null && this.now - this.stateSince >= TOUCH_TIMEOUT_MS) this.settle('touch timed out');
@@ -453,6 +469,20 @@ export class CharacterRuntime {
         if (!after) return this.settle(`${event.touch} ended`);
         return this.enter('touched', after === 'flung' ? 'thrown' : `${event.touch} ended`, { touch: { variant: after, durationMs: TOUCH_AFTER[after]! } });
       }
+      case 'guest.front': {
+        const g = this.guests.get(event.guest);
+        if (!g) return this.drop(event.type, `unknown guest ${event.guest}`);
+        if (this.game) return this.drop(event.type, 'a game is running');
+        if (this.focusMs !== null && this.state === 'focus') return this.drop(event.type, 'focus session: stay quiet');
+        if (!GUEST_FROM.has(this.state)) return this.drop(event.type, `busy: ${this.state}`);
+        this.markActivity();
+        this.guest = g;
+        return this.enter('guest', `${g.id} takes the front`);
+      }
+      case 'guest.release':
+        if (this.state !== 'guest') return this.drop(event.type, 'no guest');
+        this.markActivity();
+        return this.settle(`${this.guest?.id ?? 'guest'} steps back`);
       case 'focus.start':
         if (this.state === 'warning') return this.drop(event.type, 'warning active');
         if (this.game) return this.drop(event.type, 'a game is running');
@@ -613,6 +643,7 @@ export class CharacterRuntime {
   ): void {
     const from = this.state;
     const prev = this.current;
+    if (to !== 'guest') this.guest = null;
     if (prev && this.currentEndsAt !== null && this.now < this.currentEndsAt) {
       this.emitCancel(prev.requestId, `interrupted by ${to} (${reason})`);
     }
@@ -709,6 +740,8 @@ export class CharacterRuntime {
         return { ...base('focus', 0.2), variant: 'hourglass', timerMs: this.focusMs ?? 0 };
       case 'tuning':
         return base('tune', 0.5);
+      case 'guest':
+        return { ...base('guest', 0.6), variant: this.guest?.id ?? 'guest', speaker: this.guest?.displayName ?? 'Guest' };
       case 'game': {
         const m = extra.moment ?? { variant: 'play' };
         return {

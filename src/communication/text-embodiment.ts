@@ -136,6 +136,8 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
         default:
           return `${name} is being handled.`;
       }
+    case 'guest':
+      return `The swarm circles up and becomes ${intent.speaker ?? 'another character'}.`;
     case 'tune':
       return `${name} listens closely and shows the note you play, leaning left when it's flat and right when it's sharp.`;
     case 'focus':

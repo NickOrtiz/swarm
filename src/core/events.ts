@@ -92,7 +92,13 @@ export type InputEvent =
   | { type: 'game.start'; game: GameId }
   /** Something happened in the game (the host runs the game's rules and physics). */
   | { type: 'game.moment'; moment: GameMoment; streak: number }
-  | { type: 'game.end'; best: number };
+  | { type: 'game.end'; best: number }
+  /**
+   * Another character takes the front of the swarm for a moment (e.g. a verbal
+   * status reporter). Only guests registered with the runtime are accepted.
+   */
+  | { type: 'guest.front'; guest: string }
+  | { type: 'guest.release' };
 
 export const TOUCH_KINDS = ['pet', 'tickle', 'hold', 'squish'] as const;
 export type TouchKind = (typeof TOUCH_KINDS)[number];
@@ -121,3 +127,6 @@ export interface TimedEvent {
   at: number;
   event: InputEvent;
 }
+
+/** A guest character id: lowercase, short (validated, never free text). */
+export const GUEST_ID = /^[a-z][a-z0-9-]{0,23}$/;

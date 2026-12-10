@@ -80,6 +80,11 @@ export interface LabWorld {
   previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
   previewNextResult(): boolean;
   setMockWeather(condition: string | null): void;
+  /** Iris, the swarm's status voice: when it speaks up, and asking it for a report. */
+  irisMode: 'off' | 'gaps' | 'all';
+  setIrisMode(mode: 'off' | 'gaps' | 'all'): void;
+  irisReport(what: 'status' | 'search' | 'intro'): void;
+  readonly irisVoice: string | null;
   readonly dailyWord: boolean;
   setDailyWord(on: boolean): void;
   /** Loaded knowledge source and the last real search (M5). */

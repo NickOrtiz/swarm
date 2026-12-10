@@ -319,6 +319,30 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     ),
     kLast,
   );
+  // ── Iris (guest character) ───────────────────────────────────────────────
+  const irisSel = h('select', { 'aria-label': 'When Iris speaks up' }, h('option', { value: 'gaps' }, 'when notes come up short'), h('option', { value: 'all' }, 'after every search'), h('option', { value: 'off' }, 'only when asked'));
+  irisSel.value = world.irisMode;
+  irisSel.addEventListener('change', () => world.setIrisMode(irisSel.value as 'off' | 'gaps' | 'all'));
+  const irisInfo = h('p', { class: 'sub mono' });
+  const iris = section(
+    'Iris (guest)',
+    h('p', { class: 'sub' }, 'The swarm’s verbal status voice: the dots circle up into a red eye and it reports. Speaks aloud only with Voice on, using an on-device voice; the text is always in the conversation.'),
+    h('label', { class: 'row' }, 'Speaks up ', irisSel),
+    h(
+      'div',
+      { class: 'grid-buttons' },
+      h('button', { type: 'button', onclick: () => world.irisReport('status') }, 'Status check'),
+      h('button', { type: 'button', onclick: () => world.irisReport('search') }, 'Report last search'),
+      h('button', { type: 'button', onclick: () => world.irisReport('intro') }, 'Introduce'),
+    ),
+    irisInfo,
+  );
+  const refreshIris = () => {
+    irisInfo.textContent = `voice: ${world.irisVoice ?? 'no on-device voice found (text only)'}`;
+  };
+  refreshIris();
+  setTimeout(refreshIris, 1500); // voices load asynchronously in some browsers
+
   const refreshKnowledge = () => {
     const k = world.knowledgeStatus();
     if (!k) {
@@ -441,6 +465,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     triggers,
     tuning,
     knowledge,
+    iris,
     seasons,
     proposals,
     audio,

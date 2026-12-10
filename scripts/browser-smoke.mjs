@@ -400,6 +400,16 @@ check('Esc closes the tuner mic', Boolean(await until('!swarm.audioStatus.source
 await key('p', 'KeyP');
 await until('swarm.snapshot().state !== "stopped"', 2000);
 
+// Iris: the swarm becomes a red eye and reports status (text; voice is off in the smoke run).
+await ev('swarm.submitPrompt("status report")');
+check('“status report” → the swarm becomes Iris', Boolean(await until('swarm.snapshot().state === "guest" && swarm.snapshot().guest === "iris"', 6000)), await state());
+check('Iris’s report is in the conversation, labelled Iris', Boolean(await until(`[...document.querySelectorAll('.convo-list li.guest')].some((li) => /^Iris/.test(li.querySelector('.who').textContent) && /AI model: not connected/.test(li.textContent))`, 2000)));
+await sleep(1600);
+check('the dots formed the eye', (await ev('swarm.body.formationAmount')) > 0.9, String(await ev('swarm.body.formationAmount')));
+await shot('iris-eye');
+check('Iris steps back afterwards', Boolean(await until('swarm.snapshot().state !== "guest"', 40000)), await state());
+check('…and Mote is Mote again', Boolean(await until('swarm.body.formationAmount === 0', 4000)));
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');

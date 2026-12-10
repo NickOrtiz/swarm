@@ -161,3 +161,7 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .tuner-line { font-variant-numeric: tabular-nums; min-width: 13ch; }
 .tuner-line.in-tune { color: var(--accent); border-color: var(--accent); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* A guest character's lines (Iris): a red marker, never colour alone — the name says who. */
+.convo-list li.guest .who { color: #ff6b5e; }
+.convo-list li.guest .text { border-left: 2px solid rgba(232, 34, 30, 0.6); padding-left: 6px; }

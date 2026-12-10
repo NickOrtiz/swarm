@@ -11,6 +11,7 @@ import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
 import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
 import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
+import { BrowserSpeech } from './hosts/browser/speech-synthesis';
 import { openMeteo } from './hosts/browser/open-meteo';
 import { WeatherController } from './app/weather';
 import { loadFixtureVault } from './app/fixture-vault';
@@ -54,6 +55,8 @@ const tuning = prefersReduced ? { ...saved, reducedMotion: true } : saved;
 const voicePlayer = new SoundPlayer();
 const world = new World({
   voiceOutput: voicePlayer,
+  // Iris's speech: on-device voices only, and only when the voice is on.
+  speechOutput: new BrowserSpeech(),
   seed,
   tuning,
   storage,

@@ -19,9 +19,13 @@ export type AllowedAction =
   | { type: 'play.catch' }
   | { type: 'play.stop' }
   /** A touch performed for the owner who can't (or doesn't) use a pointer: keyboard and screen-reader parity. */
-  | { type: 'play.touch'; touch: 'pet' | 'tickle' | 'squish' | 'throw' };
+  | { type: 'play.touch'; touch: 'pet' | 'tickle' | 'squish' | 'throw' }
+  /** A guest character (Iris) takes the front to report: system status, the last search, or who it is. */
+  | { type: 'guest.report'; what: 'status' | 'search' | 'intro' }
+  /** When Iris speaks up after searches. */
+  | { type: 'guest.mode'; mode: 'off' | 'gaps' | 'all' };
 
-export const ALLOWED_ACTIONS: ReadonlySet<AllowedAction['type']> = new Set(['command.wake', 'command.sleep', 'command.delight', 'habit.trigger', 'timer.start', 'timer.stop', 'play.catch', 'play.stop', 'play.touch']);
+export const ALLOWED_ACTIONS: ReadonlySet<AllowedAction['type']> = new Set(['command.wake', 'command.sleep', 'command.delight', 'habit.trigger', 'timer.start', 'timer.stop', 'play.catch', 'play.stop', 'play.touch', 'guest.report', 'guest.mode']);
 export const TIMER_LIMITS = { minMs: 60_000, maxMs: 3 * 3600_000 } as const;
 
 /** Habits a prompt may ask for by name (the runtime still validates them against the character). */
@@ -33,6 +37,8 @@ export function isAllowedAction(a: AllowedAction | undefined): a is AllowedActio
   if (a.type === 'timer.start') {
     return (a.kind === 'focus' || a.kind === 'timer') && Number.isFinite(a.ms) && a.ms >= TIMER_LIMITS.minMs && a.ms <= TIMER_LIMITS.maxMs && (a.label === undefined || a.label === 'break');
   }
+  if (a.type === 'guest.report') return ['status', 'search', 'intro'].includes(a.what);
+  if (a.type === 'guest.mode') return ['off', 'gaps', 'all'].includes(a.mode);
   if (a.type === 'play.touch') return ['pet', 'tickle', 'squish', 'throw'].includes(a.touch);
   return a.type !== 'habit.trigger' || (ALLOWED_HABITS as readonly string[]).includes(a.habitId);
 }

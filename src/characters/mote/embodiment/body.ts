@@ -1,4 +1,4 @@
-import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Rng } from '../../../core';
+import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Formation, type FormationSlot, type Rng } from '../../../core';
 import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
 import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
@@ -349,6 +349,47 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   private tuner: { label: string; cents: number; inTune: boolean } | null = null;
 
+  // ── guest formations: another character borrowing these dots ─────────────
+  private formation: Formation | null = null;
+  private formationRoles: Map<number, FormationSlot> | null = null;
+  private formationLevel = 0;
+  private formationAmt = 0;
+
+  /** The figure a guest character forms while it fronts (null = none). Plain data; see core Formation. */
+  setFormation(f: Formation | null): void {
+    if (f !== this.formation) this.formationRoles = null;
+    this.formation = f;
+  }
+
+  /** The guest's activity (e.g. a spoken word): 0..1, decays on its own. */
+  pulseFormation(level = 1): void {
+    this.formationLevel = Math.max(this.formationLevel, Math.min(1, Math.max(0, level)));
+  }
+
+  /** How far the dots have handed over to the guest (0..1), for renderers. */
+  get formationAmount(): number {
+    return this.formation ? this.formationAmt : 0;
+  }
+
+  /** The guest colour of a dot (for renderers), or null. */
+  formationColor(id: number): readonly [number, number, number] | null {
+    return this.formation && this.formationAmt > 0.01 ? (this.formationRoles?.get(id)?.rgb ?? null) : null;
+  }
+
+  /** The guest's background light, for renderers. */
+  get formationGlow(): readonly [number, number, number] | null {
+    return this.formation && this.formationAmt > 0.01 ? this.formation.glow : null;
+  }
+
+  private formationSlots(): Map<number, FormationSlot> | null {
+    if (!this.formation) return null;
+    if (this.formationRoles) return this.formationRoles;
+    const slots = this.formation.slots(this.particles.length).slice(0, this.particles.length);
+    // Ring dots (dim, outermost) go to the particles nearest them; the centre is filled from what's left.
+    this.formationRoles = nearestAssignment(this.particles, slots) as Map<number, FormationSlot>;
+    return this.formationRoles;
+  }
+
   /** The tuner's current note (from the host's pitch tracking), or null when nothing is heard. */
   setTuner(t: { label: string; cents: number; inTune: boolean } | null): void {
     this.tuner = t;
@@ -537,6 +578,10 @@ export class MoteBody implements Embodiment, AudioReactive {
     const swirl = pose.swirl * (reduced ? 0.2 : 1);
     const sign = pose.sign > 0 ? this.signAssignment(pose.signText) : null;
     const glassAmt = pose.hourglass > 0 ? smooth(pose.hourglass) : 0;
+    this.formationAmt = this.formation ? smooth(pose.guest) : 0;
+    const roles = this.formationAmt > 0 ? this.formationSlots() : null;
+    this.formationLevel *= Math.exp(-dt * 5);
+    if (roles) this.figureAmount = Math.max(this.figureAmount, this.formationAmt);
     const glass = glassAmt > 0 ? this.hourglassRoles() : null;
     const above = glass ? sandAbove(glass.layout.sand, this.timerProgress) : 0;
     if (glass) this.figureAmount = Math.max(this.figureAmount, glassAmt);
@@ -673,6 +718,20 @@ export class MoteBody implements Embodiment, AudioReactive {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
+      if (roles) {
+        const slot = roles.get(p.id);
+        const fa = this.formationAmt;
+        if (slot) {
+          // A slow "alive" shimmer in the lens, and a flare with each spoken word.
+          const live = 1 + 0.06 * Math.sin(this.time * 1.3 + slot.x * 2) * slot.pulse;
+          tx2 = lerp(tx2, c.x + slot.x, fa);
+          ty2 = lerp(ty2, c.y + slot.y, fa);
+          lumTarget = lerp(lumTarget, slot.lum * live * (1 + 0.9 * this.formationLevel * slot.pulse), fa);
+        } else {
+          visTarget = 1 - fa;
+          p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);
+        }
+      }
       p.lum += (lumTarget - p.lum) * Math.min(1, dt * 8);
 
       if (pose.puff > 0) {
@@ -891,6 +950,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     const topDots = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(PUFF_COUNT, PUFF_COUNT + 12);
     this.ballId = (topDots.find((p) => p.accent) ?? topDots[0])?.id ?? -1;
     this.glass = null;
+    this.formationRoles = null;
     this.computeSpread();
     this.computeRingRank();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };

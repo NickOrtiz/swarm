@@ -35,6 +35,10 @@ import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
 import { Play, type SurfacePointer } from './play';
+import { GuestStage, type GuestPack } from './guest';
+import { EYE, introduction, IRIS, IRIS_SPEECH, onlineChirp, searchReport, signOff, systemReport } from '../characters/iris';
+import { isGap, type ReportMode, type SearchOutcome, type SystemStatus } from '../cognition/status';
+import type { SpeechOutput } from '../communication/speech-out';
 import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
 import {
   assess,
@@ -73,6 +77,8 @@ export interface ConversationEntry {
   id: number;
   role: 'owner' | 'character';
   text: string;
+  /** For character entries: a guest character speaking instead of the host character. */
+  speaker?: string;
   via?: 'typed' | 'speech';
   /** For character entries: where the content came from. */
   source?: 'scripted' | 'model' | 'knowledge';
@@ -99,6 +105,8 @@ const SEARCH_SPIN_MS = 2000;
 const READ_MS = 1800;
 const NOTHING_FOUND_MS = 1500;
 const RESEARCH_KEY = 'swarm.research.v1';
+const IRIS_MODE_KEY = 'swarm.guest.iris.v1';
+const IRIS_PACK: GuestPack = { definition: IRIS, formation: EYE, speech: IRIS_SPEECH, online: onlineChirp, offline: signOff };
 const AUTOSAVE_KEY = 'swarm.inbox.autosave.v1';
 /** Give up on an external lookup after this long (the request then reports failure honestly). */
 const RESEARCH_TIMEOUT_MS = 12_000;
@@ -274,6 +282,8 @@ export class World implements LabWorld {
     voiceOutput?: { play(u: Utterance): boolean; stop(): void };
     /** Wall clock (epoch ms) for timers; injectable for tests. */
     wallClock?: () => number;
+    /** Host speech output (on-device voices only) for verbal guest characters; absent = text only. */
+    speechOutput?: SpeechOutput;
   }) {
     this.voiceOut = options.voiceOutput ?? null;
     this.voiceSig = sanitizeSignature(parseStored(options.storage.getItem(VOICE_KEY)) ?? DEFAULT_SIGNATURE);
@@ -310,7 +320,90 @@ export class World implements LabWorld {
       now: wall,
       seed: () => this.seed,
     });
+    this.irisMode = (['off', 'gaps', 'all'] as const).find((m) => m === options.storage.getItem(IRIS_MODE_KEY)) ?? 'gaps';
+    this.guest = new GuestStage(
+      {
+        dispatch: (e) => this.dispatch(e),
+        snapshot: () => this.runtime.snapshot(),
+        body: () => this.body,
+        say: (text, speaker) => this.log({ role: 'character', speaker, text, source: 'scripted' }),
+        voiceAllowed: () => this.voiceOn && this.voiceQuietReason() === null,
+        playSound: (u) => void this.voiceOut?.play(u),
+        speech: options.speechOutput ?? null,
+        replaying: () => this.player !== null,
+      },
+      IRIS_PACK,
+    );
+    this.speechOut = options.speechOutput ?? null;
     this.build(options.seed);
+  }
+
+  // ── guest characters (Iris: the swarm's verbal status voice) ─────────────
+
+  readonly guest: GuestStage;
+  private readonly speechOut: SpeechOutput | null;
+  /** When Iris speaks up after a search: off, only when the notes came up short, or every search. */
+  irisMode: ReportMode;
+  private lastOutcome: SearchOutcome | null = null;
+
+  setIrisMode(mode: ReportMode): void {
+    this.irisMode = mode;
+    this.storage.setItem(IRIS_MODE_KEY, mode);
+    this.changed();
+  }
+
+  /** The on-device voice Iris would use (null = none available, text only). */
+  get irisVoice(): string | null {
+    return this.speechOut?.voiceFor(IRIS_SPEECH) ?? null;
+  }
+
+  /** What's on and off right now, as facts for a status check. */
+  systemStatus(): SystemStatus {
+    const v = this.vault;
+    const t = this.play.timer.current;
+    return {
+      notes: v ? { label: v.label, count: v.index.size, fixture: v.fixture } : null,
+      research: this.canResearch,
+      weather: this.liveWeather ? 'live' : this.weather ? 'mock' : 'off',
+      microphone: this.audio?.source.kind === 'microphone' ? (this.audio.source.purpose === 'tuner' ? 'tuner' : 'music') : 'off',
+      model: 'none',
+      voice: this.voiceOn,
+      timer: t ? `${t.kind === 'focus' ? 'focus session' : t.label === 'break' ? 'break' : 'timer'}, ${Math.ceil(this.play.timer.remainingMs() / 60_000)} min left` : null,
+      lastSearch: this.lastOutcome,
+    };
+  }
+
+  /** Iris takes the front: a status check, the last search, or an introduction. */
+  irisReport(what: 'status' | 'search' | 'intro'): void {
+    const text =
+      what === 'status'
+        ? systemReport(this.systemStatus())
+        : what === 'search'
+          ? this.lastOutcome
+            ? searchReport(this.lastOutcome)
+            : 'No searches yet this session. Ask me something about your notes, and I will report what the search finds.'
+          : introduction();
+    this.guest.report(text);
+  }
+
+  private noteOutcome(o: SearchOutcome): void {
+    this.lastOutcome = o;
+    if (this.irisMode === 'all' || (this.irisMode === 'gaps' && isGap(o))) this.guest.report(searchReport(o));
+  }
+
+  private outcomeOf(a: Assessment, focus: number, research: SearchOutcome['research'], source?: SearchOutcome['source']): SearchOutcome {
+    const v = this.vault;
+    return {
+      query: a.query,
+      notes: v ? { label: v.label, count: v.index.size, fixture: v.fixture } : null,
+      matches: a.results.map((h) => v?.index.notes.get(h.id)?.title).filter((t): t is string => !!t),
+      sufficiency: a.sufficiency,
+      freshness: a.freshness,
+      staleReasons: a.staleReasons,
+      research,
+      ...(source ? { source } : {}),
+      more: Math.max(0, a.results.length - 1 - focus),
+    };
   }
 
   // ── lifecycle ────────────────────────────────────────────────────────────
@@ -324,7 +417,8 @@ export class World implements LabWorld {
     this.body?.dispose();
     this.text?.dispose();
     this.seed = seed;
-    this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing });
+    this.guest?.reset();
+    this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS] });
     this.body = new MoteBody(seed, this.tuning);
     this.body.setViewport(this.viewport.w, this.viewport.h);
     this.text = new TextEmbodiment(MOTE.displayName);
@@ -357,6 +451,7 @@ export class World implements LabWorld {
           this.abortSpeech();
           this.replies = [];
           this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
+          this.guest?.reset();
         }
         this.traceL.forEach((f) => f(e));
       }),
@@ -403,6 +498,7 @@ export class World implements LabWorld {
     this.maybeSuggest();
     this.maybeDailyWord(dt);
     if (!this.player) this.play.tick(dt);
+    if (!this.player) this.guest.tick();
     this.contextCheckInMs -= realDtMs;
     if (this.contextCheckInMs <= 0) {
       this.contextCheckInMs = 5000;
@@ -553,6 +649,7 @@ export class World implements LabWorld {
 
   private silenceVoice(): void {
     this.voiceOut?.stop();
+    this.speechOut?.stop();
     this.body?.vocalize(null);
   }
 
@@ -860,6 +957,12 @@ export class World implements LabWorld {
         return;
       case 'play.touch':
         this.play.scriptedTouch(action.touch);
+        return;
+      case 'guest.report':
+        this.irisReport(action.what);
+        return;
+      case 'guest.mode':
+        this.setIrisMode(action.mode);
         return;
       default:
         this.dispatch(action);
@@ -1307,6 +1410,7 @@ export class World implements LabWorld {
         this.job = null;
         this.lastAssessed = { assessment: a, focus: 0 };
         this.lastSearch = null;
+        this.noteOutcome(this.outcomeOf(a, 0, job.found ? 'found' : job.error ? 'failed' : 'nothing', job.found ? { title: job.found.title, site: 'Wikipedia' } : undefined));
         if (!job.found) {
           const message = job.error
             ? `Your notes don't cover this, and the lookup failed (${job.error}). I won't guess.`
@@ -1323,6 +1427,7 @@ export class World implements LabWorld {
         this.lastSearch = a.results.length ? { assessment: a, focus: job.focus } : null;
         this.lastAssessed = { assessment: a, focus: job.focus };
         this.finishWith(job.id, result, a.results.length - 1 - job.focus);
+        this.noteOutcome(this.outcomeOf(a, job.focus, 'off'));
       }
     }
   }

@@ -155,7 +155,7 @@ describe('rare behaviours and new fidgets', () => {
       for (let t = 0; t < 3000; t += 16) b.step(16);
       expect(Math.hypot(b.center.x, b.center.y), v).toBeLessThan(0.4);
     }
-  });
+  }, 20_000); // simulates every rare behaviour in full: ~5 s on a laptop
 
   it('juggling sends three dots above the body', () => {
     const b = bodyWith({});

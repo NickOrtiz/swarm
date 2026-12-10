@@ -5,7 +5,7 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  * imported recordings). Hand-written to avoid a schema dependency for now.
  */
 import { ValidationError } from './validate-error';
-import { FOCUS_MAX_MS, FOCUS_MIN_MS, GAME_MOMENTS, GAMES, RESEARCH_REASONS, RESEARCH_STATUSES, TOUCH_KINDS, WRITE_STATUSES, type GameId, type GameMoment, type ResearchReason, type ResearchStatus, type TouchKind, type WriteStatus } from './events';
+import { FOCUS_MAX_MS, FOCUS_MIN_MS, GAME_MOMENTS, GAMES, RESEARCH_REASONS, RESEARCH_STATUSES, TOUCH_KINDS, WRITE_STATUSES, type GameId, type GameMoment, type ResearchReason, type ResearchStatus, type TouchKind, type WriteStatus, GUEST_ID } from './events';
 import { DOC_ID, FRESHNESS, MAX_RETRIEVED, parseRequestResult, REQUEST_ID, SUFFICIENCY, type Freshness, type Sufficiency } from './requests';
 import { DAYPARTS, MUSIC_MOODS, OCCASION_ID, WEATHER, type Daypart, type MusicMood, type WeatherCondition } from './context';
 
@@ -165,6 +165,11 @@ export function parseInputEvent(raw: unknown): InputEvent {
     case 'game.end':
       if (!Number.isInteger(raw.best) || (raw.best as number) < 0 || (raw.best as number) > 9999) throw new ValidationError('invalid best');
       return { type, best: raw.best as number };
+    case 'guest.front':
+      if (typeof raw.guest !== 'string' || !GUEST_ID.test(raw.guest)) throw new ValidationError('invalid guest id');
+      return { type, guest: raw.guest };
+    case 'guest.release':
+      return { type };
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };

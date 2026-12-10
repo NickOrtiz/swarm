@@ -27,7 +27,8 @@ export type IntentKind =
   | 'touch' // being stroked, tickled, held, squeezed or thrown by the owner (variant says which)
   | 'focus' // keeping quiet company while the owner focuses (a timer is running)
   | 'game' // playing a game with the owner (variant: the current game moment)
-  | 'tune'; // helping the owner tune an instrument (the note itself flows continuously from the host)
+  | 'tune' // helping the owner tune an instrument (the note itself flows continuously from the host)
+  | 'guest'; // another character is fronting the swarm (variant: its id; the guest performs itself)
 
 /** A point of attention in normalized surface coordinates (0..1). */
 export interface FocusPoint {
@@ -63,4 +64,6 @@ export interface ExpressionIntent {
   timerMs?: number;
   /** game: current streak of successful catches. */
   streak?: number;
+  /** guest: who is fronting (display name, for text alternatives). */
+  speaker?: string;
 }

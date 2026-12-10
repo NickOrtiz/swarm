@@ -861,3 +861,58 @@ Everything here is local and offline. Nothing is sent anywhere, and no new permi
 - **Not tried with a real guitar or a real room yet.** The thresholds (clarity 0.8, the 0.7 s hold, ±5 cents) are textbook defaults and need your ears. Low E through a laptop mic is the hardest case.
 - **Tuning:** standard tuning only, with A4 = 440 Hz. No alternate tunings and no reference-pitch setting.
 - **The in-tune moment is subtle:** a centred needle and slightly brighter dots. It may want a stronger cue, such as a soft pulse. (A sound is deliberately avoided: it would feed back into the mic.)
+
+
+## Guest characters, part 1 — Iris, the swarm's status voice (owner request, 2026-12-10)
+
+**Why the architecture changed.**
+- **What was asked for:** the owner wants the swarm to "turn into different characters so some rules can be loosened". A verbal character can speak sentences; Mote stays nonverbal.
+- **What already existed:** the runtime and World were built around exactly one character.
+- **The smallest general step:** a **guest** can briefly *front* the host character's body.
+  - **Core:**
+    - `GuestDefinition` (id, name, version, verbal or nonverbal)
+    - `RuntimeOptions.guests` (only registered guests are accepted)
+    - validated `guest.front` and `guest.release` events
+    - a `guest` state and intent (`speaker` gives its name to text alternatives)
+    - `snapshot.guest`
+  - **Formations:** a plain-data `Formation` contract (slots: position, brightness, colour, pulse). A guest asks a particle body to form one. Never executable, never model-written.
+  - **Arbitration:** a guest may front from resting states or after an answer has been presented. It is never accepted during warnings, focus sessions, games, listening, thinking or privacy stop. A new request, sleep or privacy stop ends it. A 90 s safety timeout covers a host that never releases it.
+- **Mote's side:**
+  - The body accepts a formation and crossfades its dots and colours into it after a quick circling swirl. `pulseFormation()` makes the figure flare with each word.
+  - Mote's voice is silent while a guest fronts.
+- **Separation:**
+  - `src/characters/iris/` (definition, eye geometry, report lines, chirps, speech style) and `characters/mote` never import each other. A new test enforces this.
+  - `app/guest.ts` (`GuestStage`) composes the turn: queue → front → chirp → speak (or show the text with word pulses) → sign off → hand back.
+  - `communication/speech-out.ts` is a neutral speech-output contract. `hosts/browser/speech-synthesis.ts` implements it with on-device voices only.
+  - `cognition/status.ts` holds the neutral facts a reporter needs (`SearchOutcome`, `SystemStatus`), built by the World from real retrieval results.
+
+**What you can do.**
+- See docs/characters/IRIS.md.
+- Ask a question your notes don't cover: Mote answers honestly, then the swarm becomes a red eye and Iris reports what the search did.
+- Say "status report", "what did you find?" or "talk to Iris".
+- In the Laboratory, the **Iris (guest)** section sets when it speaks up, has Status check / Report last search / Introduce buttons, and shows which on-device voice will be used.
+- Turn the voice on (V) to hear it.
+
+**Verified:**
+- 16 new unit tests:
+  - event validation, and only registered guests can front
+  - arbitration: no guest during a warning, focus or game; privacy stop and the timeout end it
+  - text alternative and silence
+  - eye geometry for 60, 220 and 400 dots
+  - Mote's body forming the eye, red tint, word flare, clean hand-back
+  - report wording only from given facts, with no contractions or exclamations
+  - prompts, including "the iris of an eye" not triggering it
+  - World flows: a gap leads to a text-only report and hand-back; voice on → speaks in Iris's style and steps back when speech ends; privacy stop silences it; report modes
+  - character import boundary
+- `pnpm smoke` adds 5 headless-Chrome checks: "status report" → guest state, eye formed, Iris line labelled in the conversation, steps back, Mote restored.
+- A screenshot confirms the eye: silver bezel ring, red lens, hot core.
+
+**Fixed along the way:** "every rare behaviour runs…" in `tests/motion.test.ts` takes about 5 s and timed out intermittently at the default 5 s, including on the previous commit. It now has a 20 s timeout.
+
+**Not verified / limitations:**
+- **Not heard yet:** spoken output wasn't checked in a real browser, because the smoke run keeps the voice off. Voice availability and quality depend on the OS: macOS has good local voices; some Linux setups have none, in which case it's text only.
+- **Voice processing:** browsers can't process `speechSynthesis` audio, so there is no ring-mod or "droid" effect on the words. Only the chirps are synthesized here.
+- **Partial search outcomes:** Iris doesn't yet know whether a provisional Inbox note was drafted from research, so it doesn't say so.
+- **Report scope:** it covers knowledge searches and system status only. Weather, timer and play answers don't trigger Iris.
+- **No conversation without a model:** "talk to Iris" says so honestly.
+- **Not in recordings:** scenario recordings don't capture guest turns.
