@@ -5,7 +5,7 @@ import type { HumorFrequency, InputEvent, TimedEvent } from './events';
  * imported recordings). Hand-written to avoid a schema dependency for now.
  */
 import { ValidationError } from './validate-error';
-import { RESEARCH_REASONS, RESEARCH_STATUSES, WRITE_STATUSES, type ResearchReason, type ResearchStatus, type WriteStatus } from './events';
+import { FOCUS_MAX_MS, FOCUS_MIN_MS, GAME_MOMENTS, GAMES, RESEARCH_REASONS, RESEARCH_STATUSES, TOUCH_KINDS, WRITE_STATUSES, type GameId, type GameMoment, type ResearchReason, type ResearchStatus, type TouchKind, type WriteStatus } from './events';
 import { DOC_ID, FRESHNESS, MAX_RETRIEVED, parseRequestResult, REQUEST_ID, SUFFICIENCY, type Freshness, type Sufficiency } from './requests';
 import { DAYPARTS, MUSIC_MOODS, OCCASION_ID, WEATHER, type Daypart, type MusicMood, type WeatherCondition } from './context';
 
@@ -136,6 +136,35 @@ export function parseInputEvent(raw: unknown): InputEvent {
       if (typeof raw.documentId !== 'string' || !DOC_ID.test(raw.documentId)) throw new ValidationError('invalid documentId');
       if (!Number.isInteger(raw.alternates) || (raw.alternates as number) < 0 || (raw.alternates as number) > MAX_RETRIEVED) throw new ValidationError('invalid alternates');
       return { type, requestId: raw.requestId, documentId: raw.documentId, alternates: raw.alternates as number };
+    case 'touch.start':
+      if (!TOUCH_KINDS.includes(raw.touch as TouchKind)) throw new ValidationError('invalid touch');
+      return { type, touch: raw.touch as TouchKind };
+    case 'touch.end': {
+      if (!TOUCH_KINDS.includes(raw.touch as TouchKind)) throw new ValidationError('invalid touch');
+      if (raw.fling === undefined) return { type, touch: raw.touch as TouchKind };
+      const f = raw.fling;
+      const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 20;
+      if (!isObj(f) || !ok(f.vx) || !ok(f.vy) || raw.touch !== 'hold') throw new ValidationError('fling needs vx, vy within ±20 (hold only)');
+      return { type, touch: 'hold', fling: { vx: f.vx as number, vy: f.vy as number } };
+    }
+    case 'focus.start':
+      if (typeof raw.durationMs !== 'number' || !Number.isFinite(raw.durationMs) || raw.durationMs < FOCUS_MIN_MS || raw.durationMs > FOCUS_MAX_MS) {
+        throw new ValidationError('focus.start durationMs must be 1 minute to 3 hours');
+      }
+      return { type, durationMs: Math.round(raw.durationMs) };
+    case 'focus.end':
+      if (typeof raw.completed !== 'boolean') throw new ValidationError('focus.end needs completed: boolean');
+      return { type, completed: raw.completed };
+    case 'game.start':
+      if (!GAMES.includes(raw.game as GameId)) throw new ValidationError('unknown game');
+      return { type, game: raw.game as GameId };
+    case 'game.moment':
+      if (!GAME_MOMENTS.includes(raw.moment as GameMoment)) throw new ValidationError('unknown game moment');
+      if (!Number.isInteger(raw.streak) || (raw.streak as number) < 0 || (raw.streak as number) > 9999) throw new ValidationError('invalid streak');
+      return { type, moment: raw.moment as GameMoment, streak: raw.streak as number };
+    case 'game.end':
+      if (!Number.isInteger(raw.best) || (raw.best as number) < 0 || (raw.best as number) > 9999) throw new ValidationError('invalid best');
+      return { type, best: raw.best as number };
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };

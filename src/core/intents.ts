@@ -23,7 +23,10 @@ export type IntentKind =
   | 'warn' // important information, no comedy
   | 'rest' // sleep, or privacy stop
   | 'uncertain'
-  | 'think';
+  | 'think'
+  | 'touch' // being stroked, tickled, held, squeezed or thrown by the owner (variant says which)
+  | 'focus' // keeping quiet company while the owner focuses (a timer is running)
+  | 'game'; // playing a game with the owner (variant: the current game moment)
 
 /** A point of attention in normalized surface coordinates (0..1). */
 export interface FocusPoint {
@@ -55,4 +58,8 @@ export interface ExpressionIntent {
   referenceId?: string;
   /** discover: further results available besides the one shown (the owner can ask for them). */
   alternates?: number;
+  /** focus: the session's total length (progress itself flows continuously from the host). */
+  timerMs?: number;
+  /** game: current streak of successful catches. */
+  streak?: number;
 }

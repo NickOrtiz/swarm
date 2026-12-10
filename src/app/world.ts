@@ -31,8 +31,9 @@ import { SyntheticMusicSource, type SyntheticStyle } from '../perception/synthet
 import { MoodTracker } from '../perception/music-mood';
 import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
-import { isAllowedAction, MAX_PROMPT_CHARS, type Responder, type ResponderContext, type Response } from '../cognition/responder';
+import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
+import { Play, type SurfacePointer } from './play';
 import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
 import {
   assess,
@@ -234,6 +235,8 @@ export class World implements LabWorld {
   private occasionOverride: string[] | null = null;
   private entryCounter = 0;
   private readonly conversationL = new Set<() => void>();
+  /** Touch gestures, focus timer and catch (Habitat play and utilities). */
+  readonly play: Play;
   /** A mock performance audition that bypasses the runtime (Laboratory only). */
   private preview: {
     steps: Array<{ intent: ExpressionIntent; ms: number }>;
@@ -266,6 +269,8 @@ export class World implements LabWorld {
     clock?: () => Date;
     /** Host sound output for Mote's nonverbal voice; absent = silent (the body still moves). */
     voiceOutput?: { play(u: Utterance): boolean; stop(): void };
+    /** Wall clock (epoch ms) for timers; injectable for tests. */
+    wallClock?: () => number;
   }) {
     this.voiceOut = options.voiceOutput ?? null;
     this.voiceSig = sanitizeSignature(parseStored(options.storage.getItem(VOICE_KEY)) ?? DEFAULT_SIGNATURE);
@@ -290,6 +295,18 @@ export class World implements LabWorld {
     this.openMicrophone = options.openMicrophone ?? null;
     this.openSpeech = options.openSpeech ?? null;
     this.responder = options.responder ?? new ScriptedResponder();
+    const wall = options.wallClock ?? (() => Date.now());
+    this.play = new Play({
+      dispatch: (e) => this.dispatch(e),
+      snapshot: () => this.runtime.snapshot(),
+      body: () => this.body,
+      present: (r) => this.presentRitual(r),
+      note: (text) => this.log({ role: 'character', text, source: 'scripted' }),
+      replaying: () => this.player !== null,
+      storage: options.storage,
+      now: wall,
+      seed: () => this.seed,
+    });
     this.build(options.seed);
   }
 
@@ -336,6 +353,7 @@ export class World implements LabWorld {
           this.stopAudio(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.abortSpeech();
           this.replies = [];
+          this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
         }
         this.traceL.forEach((f) => f(e));
       }),
@@ -381,6 +399,7 @@ export class World implements LabWorld {
     this.advanceTopical();
     this.maybeSuggest();
     this.maybeDailyWord(dt);
+    if (!this.player) this.play.tick(dt);
     this.contextCheckInMs -= realDtMs;
     if (this.contextCheckInMs <= 0) {
       this.contextCheckInMs = 5000;
@@ -775,7 +794,57 @@ export class World implements LabWorld {
 
   /** What a responder may know: local time, ambient context and (live only) the weather details. */
   private responderContext(now = this.clock()): ResponderContext {
-    return { now, ...this.runtime.snapshot().context, forecast: this.weather ? null : this.liveReading };
+    const t = this.play.timer.current;
+    return {
+      now,
+      ...this.runtime.snapshot().context,
+      forecast: this.weather ? null : this.liveReading,
+      timer: t ? { kind: t.kind, label: t.label, remainingMs: this.play.timer.remainingMs() } : null,
+      playing: this.play.gameRunning,
+    };
+  }
+
+  /** Allowlisted actions from a reply: runtime commands, or play and timers handled here. */
+  private runAction(action: AllowedAction): void {
+    switch (action.type) {
+      case 'timer.start': {
+        const err = this.play.startTimer(action.kind, action.ms, action.label ?? null);
+        if (err) this.log({ role: 'character', text: err, source: 'scripted' });
+        return;
+      }
+      case 'timer.stop':
+        this.play.stopTimer();
+        return;
+      case 'play.catch': {
+        const err = this.play.startGame();
+        if (err) this.log({ role: 'character', text: err, source: 'scripted' });
+        return;
+      }
+      case 'play.stop':
+        this.play.stopGame();
+        return;
+      case 'play.touch':
+        this.play.scriptedTouch(action.touch);
+        return;
+      default:
+        this.dispatch(action);
+    }
+  }
+
+  /** A short local announcement (timer done) presented like a ritual: thinking briefly, then the result. */
+  private presentRitual(result: RequestResult): void {
+    const id = `ritual-${++this.ritualCounter}`;
+    this.dispatch({ type: 'request.start', requestId: id, via: 'ritual' });
+    if (this.runtime.snapshot().pendingRequest !== id) {
+      this.log({ role: 'character', text: result.message, source: result.source });
+      return;
+    }
+    this.replies.push({ id, response: { result }, readyAt: this.runtime.snapshot().now + 300 });
+  }
+
+  /** Raw pointer input from the host (gestures, catch, and ambient movement). */
+  pointer(p: SurfacePointer): void {
+    this.play.pointer(p);
   }
 
   cancelRequest(): void {
@@ -811,7 +880,7 @@ export class World implements LabWorld {
         ...(result.caption ? { caption: result.caption } : {}),
       });
       const action = response.action;
-      if (isAllowedAction(action)) this.dispatch(action);
+      if (isAllowedAction(action)) this.runAction(action);
     }
   }
 

@@ -334,6 +334,53 @@ if (process.env.SMOKE_NETWORK === '1') {
   check('V turns it off', (await until('!swarm.voiceEnabled', 2000)) !== undefined && (await ev('swarm.voiceEnabled')) === false);
 }
 
+// ── Play and utilities: focus timer, touch gestures, catch ──
+await ev('document.activeElement && document.activeElement.blur()');
+await until('["idle","curious"].includes(swarm.snapshot().state)', 12000);
+await key('f', 'KeyF');
+check('F starts a focus session → hourglass', Boolean(await until('swarm.snapshot().state === "focus"', 2000)), await state());
+check('timer chip and tab title count down', Boolean(await until(`[...document.querySelectorAll('.chip')].some((c) => !c.hidden && /Focus 2[45]:[0-9][0-9]/.test(c.textContent)) && /Focus 2[45]:[0-9][0-9]/.test(document.title)`, 2000)));
+await sleep(1800);
+await shot('focus-hourglass');
+check('a habit is suppressed while focusing', ((await ev(`swarm.dispatch({ type: 'habit.trigger', habitId: 'zoomies' })`)), await state()) === 'focus');
+await key('f', 'KeyF');
+check('F again stops it', Boolean(await until('swarm.snapshot().state === "idle" && !swarm.play.timer.current', 2000)), await state());
+// Drag Mote by the body and flick it.
+const box = await ev(`(() => { const r = document.querySelector('.stage canvas').getBoundingClientRect(); const c = swarm.body.surfaceCenter; return { x: r.left + c.x * r.width, y: r.top + c.y * r.height, w: r.width, h: r.height }; })()`);
+await until('swarm.snapshot().state === "idle"', 5000);
+await mouse('mousePressed', box.x, box.y, { button: 'left', clickCount: 1 });
+for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', box.x + i * 25, box.y - i * 18, { button: 'left' }); await sleep(16); }
+check('press and drag on the body picks Mote up', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'hold');
+await mouse('mouseMoved', box.x + 155, box.y - 112, { button: 'left' });
+await mouse('mouseReleased', box.x + 160, box.y - 115, { button: 'left', clickCount: 1 });
+check('a flick throws it', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'flung', await ev('JSON.stringify(swarm.snapshot().current)'));
+await sleep(300);
+await shot('touch-flung');
+await until('swarm.snapshot().state === "idle"', 6000);
+// Stroke slowly across the body: petting.
+await sleep(800);
+const box2 = await ev(`(() => { const r = document.querySelector('.stage canvas').getBoundingClientRect(); const c = swarm.body.surfaceCenter; return { x: r.left + c.x * r.width, y: r.top + c.y * r.height }; })()`);
+for (let i = 0; i < 40; i++) { await mouse('mouseMoved', box2.x - 40 + (i % 20) * 4, box2.y + 5 * Math.sin(i / 4)); await sleep(30); }
+check('slow strokes on the body pet Mote', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'pet', await ev('JSON.stringify(swarm.snapshot().current)'));
+await shot('touch-pet');
+await mouse('mouseMoved', 5, 5); await sleep(900);
+await until('swarm.snapshot().state === "idle"', 4000);
+// Catch.
+await key('c', 'KeyC');
+check('C starts catch', Boolean(await until('swarm.snapshot().state === "game"', 2000)), await state());
+check('Mote tosses the ball', Boolean(await until('swarm.play.gameState && swarm.play.gameState.phase === "flying"', 3000)));
+await sleep(350);
+await shot('catch-toss');
+const ball = await ev(`(() => { const r = document.querySelector('.stage canvas').getBoundingClientRect(); const b = swarm.play.gameState.ball; const u = swarm.body.viewUnits; return { x: r.left + (b.x / u.w + 0.5) * r.width, y: r.top + (b.y / u.h + 0.5) * r.height }; })()`);
+await mouse('mousePressed', ball.x, ball.y, { button: 'left', clickCount: 1 });
+await sleep(50);
+check('clicking the ball catches it', (await ev('swarm.play.gameState.phase')) === 'owner', await ev('swarm.play.gameState.phase'));
+await mouse('mouseReleased', ball.x, ball.y, { button: 'left', clickCount: 1 });
+check('Mote catches the lob back (streak 2)', Boolean(await until('swarm.play.gameState && swarm.play.gameState.streak === 2', 4000)), await ev('JSON.stringify(swarm.play.gameState)'));
+check('streak chip shows it', (await ev(`[...document.querySelectorAll('.chip')].some((c) => !c.hidden && /streak 2/.test(c.textContent))`)) === true);
+await key('c', 'KeyC');
+check('C again ends the game', Boolean(await until('swarm.snapshot().state !== "game" && !swarm.play.gameRunning', 2000)));
+
 // Frame cost: physics step + render, measured in-page
 const cost = await ev(`(async () => {
   const m = await import('/src/characters/mote/index.ts');

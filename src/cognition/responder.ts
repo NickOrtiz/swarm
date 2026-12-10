@@ -11,9 +11,18 @@ export type AllowedAction =
   | { type: 'command.wake' }
   | { type: 'command.sleep' }
   | { type: 'command.delight' }
-  | { type: 'habit.trigger'; habitId: AllowedHabit };
+  | { type: 'habit.trigger'; habitId: AllowedHabit }
+  /** Start a focus session (Mote becomes a quiet hourglass) or a plain timer; 1 minute to 3 hours. */
+  | { type: 'timer.start'; kind: 'focus' | 'timer'; ms: number; label?: 'break' }
+  | { type: 'timer.stop' }
+  /** Start or stop a game of catch. */
+  | { type: 'play.catch' }
+  | { type: 'play.stop' }
+  /** A touch performed for the owner who can't (or doesn't) use a pointer: keyboard and screen-reader parity. */
+  | { type: 'play.touch'; touch: 'pet' | 'tickle' | 'squish' | 'throw' };
 
-export const ALLOWED_ACTIONS: ReadonlySet<AllowedAction['type']> = new Set(['command.wake', 'command.sleep', 'command.delight', 'habit.trigger']);
+export const ALLOWED_ACTIONS: ReadonlySet<AllowedAction['type']> = new Set(['command.wake', 'command.sleep', 'command.delight', 'habit.trigger', 'timer.start', 'timer.stop', 'play.catch', 'play.stop', 'play.touch']);
+export const TIMER_LIMITS = { minMs: 60_000, maxMs: 3 * 3600_000 } as const;
 
 /** Habits a prompt may ask for by name (the runtime still validates them against the character). */
 export const ALLOWED_HABITS = ['juggle', 'sneeze', 'zoomies', 'escape', 'hiccups', 'snowman', 'thunder', 'constellation'] as const;
@@ -21,6 +30,10 @@ export type AllowedHabit = (typeof ALLOWED_HABITS)[number];
 
 export function isAllowedAction(a: AllowedAction | undefined): a is AllowedAction {
   if (!a || !ALLOWED_ACTIONS.has(a.type)) return false;
+  if (a.type === 'timer.start') {
+    return (a.kind === 'focus' || a.kind === 'timer') && Number.isFinite(a.ms) && a.ms >= TIMER_LIMITS.minMs && a.ms <= TIMER_LIMITS.maxMs && (a.label === undefined || a.label === 'break');
+  }
+  if (a.type === 'play.touch') return ['pet', 'tickle', 'squish', 'throw'].includes(a.touch);
   return a.type !== 'habit.trigger' || (ALLOWED_HABITS as readonly string[]).includes(a.habitId);
 }
 
@@ -37,6 +50,10 @@ export interface ResponderContext extends AmbientContext {
   now: Date;
   /** Live weather details from the opt-in source (forecast, sun, UV, air). Absent or null = unknown. */
   forecast?: WeatherReading | null;
+  /** The running timer or focus session, if any. */
+  timer?: { kind: 'focus' | 'timer'; label: string | null; remainingMs: number } | null;
+  /** A game of catch is in progress. */
+  playing?: boolean;
 }
 
 export interface Responder {

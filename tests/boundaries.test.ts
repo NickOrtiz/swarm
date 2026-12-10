@@ -80,6 +80,19 @@ describe('dependency boundaries', () => {
     }
   });
 
+  it('shared play logic (timers, gestures, games) is host- and character-independent', () => {
+    const banned = /\b(document|window|navigator|fetch|XMLHttpRequest|WebSocket|localStorage|Date\.now|performance\.now)\b/;
+    for (const f of files(join(SRC, 'play'))) {
+      for (const target of resolvedImports(f)) {
+        expect(/^(characters|hosts|laboratory|habitat|app)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
+      }
+      const code = readFileSync(f, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+        .replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''");
+      expect(banned.test(code), `${relative(ROOT, f)} uses a host API or an unseeded clock`).toBe(false);
+    }
+  });
+
   it('the laboratory is character-independent (wired by the composition root)', () => {
     for (const f of files(join(SRC, 'laboratory'))) {
       for (const target of resolvedImports(f)) {

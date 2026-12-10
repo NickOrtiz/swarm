@@ -54,3 +54,15 @@ Initial regression scenarios: topical fixture never overrides listening, stale i
 ## Topical references as behavior
 
 Treat humor and media as optional short performances layered on the current task, not as a replacement for the state machine. Examples: `reference.recognized`, `discovery.available`, `gag.eligible`, `media.present.requested`. Actual source and media availability come from the relevant adapters; mock events are explicitly labeled. A short gag can play then resume the previous expression. Suppress during listening, important results, urgent alerts, focus/sleep and privacy stop. The user can dismiss, mute topical suggestions, disable external media and opt out of proactive discoveries independently. See CULTURE.md.
+
+## Proposed (2026-12-10, pending director review)
+
+New states and expressions built for the owner's play and utility requests. Behaviour is tested; feel and naming need review before they're treated as approved.
+
+| State | Visual intent | Trigger / exit |
+|---|---|---|
+| Touched | Pet: melts and purrs. Tickle: squirms and giggles. Held: dangles. Squish: flattens, then boings. Thrown: tumbles, splats, grins | Intentional pointer gestures on the body, or typed equivalents; ends with the gesture (60 s safety timeout) |
+| Focus | An hourglass of its own dots; the sand drains with the session; silent and still | The owner starts a session; ends when time is up (DONE!) or the owner stops it. Sleep and privacy stop end it |
+| Game (catch) | On its toes, leaning toward the ball; runs and jumps to catch; droops on a miss; bounces on a catch | The owner starts catch; ends on request, after 45 s idle, or on sleep/privacy stop |
+
+Arbitration: touch is accepted from resting states only (idle, curious, celebrating, playing, music, focus). It is never accepted during tasks, listening, warnings or privacy stop. A running game or focus session is the resting state that interruptions return to. Gags and habits stay suppressed in both.

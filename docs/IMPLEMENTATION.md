@@ -759,3 +759,62 @@ Same opt-in weather setting, same provider. Nothing new is sent: the rounded loc
 - **Habitat chip:** shows the AQI; hovering shows feels-like, today's range, rain chance, sunrise and sunset, UV and air quality.
 - **Verified:** unit tests (parsing, field-level rejection, AQI and UV bands, air failure isolation, every answer, honesty without a source, no hijacking of knowledge questions). `SMOKE_NETWORK=1 pnpm smoke` live with "Berlin": chip "rain · 9°C · AQI 22", and "when is sunset?" answered from the live forecast.
 - **Limitations:** the US AQI scale is used everywhere (a European index is available if you prefer). Sunrise and sunset don't yet change Mote's day/night habits, which still use the local clock.
+
+
+## Play and utilities, part 2 — focus timer, touch and catch (owner request, 2026-12-10)
+
+Everything here is local and offline. Nothing is sent anywhere, and no new permissions are needed.
+
+**Focus timer.**
+- **Start one** with **F**, the **Focus 25** button, or by typing "focus", "focus for 50 minutes", "pomodoro" or "help me focus". "Take a break" (5 min by default) and "set a timer for 10 minutes" start plain timers. "How much time is left?" and "stop focus" also work. Durations run from 1 minute to 3 hours.
+- **What Mote does:** it becomes an **hourglass made of its own dots**. The sand drains from the top bowl to the bottom as time passes, with a thin trickle through the neck.
+- **What it holds back:** no habits, gags, rituals, unsolicited suggestions or dozing off, and no sound. It still answers you and returns to the hourglass afterwards. Music doesn't pull it into dancing.
+- **When time is up:** Mote shows **DONE!** with a short line (BREAK OVER / TIME! for the others), logged in the conversation.
+- **Timing:** the timer runs on the wall clock, so it keeps time while the tab is hidden. A 1 s host interval checks it then. The tab title counts down ("Focus 24:58 · …"). It also survives a reload.
+- **Interruptions:** privacy stop or sleep ends a session, and Mote says so in the conversation.
+
+**Touch.** Gestures on Mote's body, recognized in `play/gestures.ts` (pure, tested):
+
+| Gesture | What happens |
+|---|---|
+| A quick click | Still a poke |
+| Stroke slowly over the body (mouse hover, sustained ½ s) | **Pet:** Mote melts a little, smiles, and **purrs** if the voice is on. This is the real petting gesture the voice notes asked for. |
+| Wiggle quickly back and forth over it | **Tickle:** it squirms and giggles, then catches its breath |
+| Press and drag | **Pick up:** it dangles and follows your hand |
+| Release mid-flick | **Throw:** it tumbles, bounces off the floor and walls, splats, wobbles and grins, then comes home |
+| Press and hold still | **Squish**, then it springs back on release |
+
+- **Typed equivalents** give keyboard and screen-reader users the same interactions: "pet Mote", "tickle", "hug" (a squish) and "throw yourself".
+- **When touch is ignored:** while Mote is thinking, presenting, listening or warning, and during privacy stop.
+- **Asleep:** stroking a sleeping Mote earns a contented sigh without waking it. Anything firmer wakes it.
+
+**Catch** (`play/catch.ts`, a pure, seeded simulation in body units).
+- **Start it** with **C**, the **Play catch** button, or by typing "let's play catch".
+- **How it plays:**
+  - Mote tosses you the ball, which is **one of its own dots**, drawn bigger.
+  - Click the ball to grab it, then flick it back, or just release to lob it gently.
+  - Mote runs and jumps to catch it.
+  - A miss resets the streak; the ball bounces and rolls, and Mote fetches it.
+- **What you see:** a chip shows the streak and the best streak.
+- **When it ends:** "stop playing", C again, 45 s without play, privacy stop or sleep. Mote summarises the catches and the best streak.
+- **During a focus session:** catch is refused.
+
+**Shared core (owner-approved features; the vocabulary is new, see BEHAVIORS.md "Proposed").**
+- **New events:** `touch.start/end`, `focus.start/end` and `game.start/moment/end`.
+- **New states and intents:** `touched`/`touch`, `focus`/`focus` and `game`/`game`.
+- **Resting priority:** game, then focus, then music, then idle.
+- **Validation:** all new events are validated, and fling velocities are bounded.
+- **Continuous inputs** go straight to the body, like audio features: drag position, flight, ball position and timer progress.
+- **Allowlisted actions:** `timer.start` (bounded), `timer.stop`, `play.catch`, `play.stop` and `play.touch`.
+- **Boundaries:** `src/play/` is host- and character-independent, and a boundary test enforces it (no host APIs, no unseeded clocks).
+
+**Verified:**
+- 36 new unit tests. They cover runtime arbitration, validation, the timer (including reload and corrupt storage), every gesture, a full catch rally, misses and fetches, idle end, determinism, prompt parsing (no hijacking of "what is focus mode…?"), the hourglass draining, flight bounds, the ball dot, voice and text, and end-to-end World flows.
+- `pnpm smoke` adds 17 headless-Chrome checks: F → hourglass with a countdown chip and tab title; picking up and flicking Mote with real mouse events; petting by slow strokes; and catch (toss, click the ball, lob back, Mote catches, streak 2).
+- Screenshots confirmed the hourglass, the ball in flight, and the throw.
+
+**Not verified / limitations:**
+- How any of it feels in motion: charm, timing and gesture thresholds (pet speed band, tickle reversals, flick speed) need your hands.
+- Pet and tickle need a mouse or pen. On touch screens only press gestures work: tap, drag, throw and squish.
+- Scenario recordings capture touch events but not drag paths or ball positions, so replays won't reproduce a drag or a rally.
+- Only one game so far. Simon-style "repeat after me" would be the natural second, reusing shapes and the voice.

@@ -230,6 +230,20 @@ const habitat = mountHabitat(habitatEl, {
     knowledgeLabel: () => (world.vault ? `${world.vault.fixture ? 'fixture vault' : world.vault.label} (${world.vault.index.size})` : null),
     clear: () => world.clearConversation(),
   },
+  play: {
+    status: () => {
+      const t = world.play.timer.current;
+      const g = world.play.gameState;
+      return {
+        timer: t ? { kind: t.kind, label: t.label, remainingMs: world.play.timer.remainingMs(), totalMs: t.totalMs } : null,
+        game: g ? { streak: g.streak, best: g.best, catches: g.catches } : null,
+      };
+    },
+    startFocus: (minutes) => world.play.startTimer('focus', minutes * 60_000),
+    stopTimer: () => void world.play.stopTimer(),
+    startGame: () => world.play.startGame(),
+    stopGame: () => world.play.stopGame(),
+  },
   speech: {
     status: () => onDeviceSpeechStatus(),
     install: () => installOnDeviceSpeech(),
@@ -244,7 +258,10 @@ mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoi
 setLab(labOpen);
 
 const surface = new CanvasSurface(habitat.canvas, (w, h) => world.setViewport(w, h));
-bindPointer(habitat.stage, (e) => world.dispatch(e));
+bindPointer(habitat.stage, (p) => world.pointer(p));
+// Timers keep wall-clock time; check them even while the tab is hidden (the animation loop pauses then).
+world.play.restore();
+setInterval(() => world.play.pollTimer(), 1000);
 
 const firstGag = world.gags[0]?.id;
 bindShortcuts({
@@ -272,6 +289,8 @@ bindShortcuts({
   '.': { label: 'pause', down: () => world.setPaused(!world.paused) },
   l: { label: 'laboratory', down: () => setLab(!labOpen) },
   v: { label: 'voice', down: () => void setVoice(!world.voiceEnabled) },
+  f: { label: 'focus 25 min (again: stop)', down: () => (world.play.timer.current?.kind === 'focus' ? world.play.stopTimer() : world.play.startTimer('focus', 25 * 60_000)) },
+  c: { label: 'catch (again: stop)', down: () => (world.play.gameRunning ? world.play.stopGame() : world.play.startGame()) },
 });
 
 // Persist the working tuning (not a preset) so reloads keep the director's place.

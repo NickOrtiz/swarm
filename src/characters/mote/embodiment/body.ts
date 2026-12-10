@@ -7,6 +7,17 @@ import { isFigureId, symbolPoints } from './symbols';
 import { SYMBOLS, type SymbolId } from '../../../core';
 import type { Utterance } from '../../../communication/sound';
 import { sampleTrack, voiceTrack, type VoiceFrame, type VoiceTrack } from '../voice/motion';
+import { hourglassLayout, sandAbove, sandSlot, streamPoint, STREAM_DOTS, type HourglassLayout } from './hourglass';
+
+/** A point on the presentation surface, normalized (0..1, y down). */
+export interface SurfacePoint {
+  x: number;
+  y: number;
+}
+/** Gravity for a thrown body (body units/s²) and where its centre lands. */
+const GRAVITY = 24;
+const FLOOR_Y = 0.15;
+const FLIGHT_MAX_S = 1.8;
 
 /** Sound starts ~30 ms after it is scheduled; the body waits the same. */
 const VOICE_LATENCY_S = 0.03;
@@ -252,6 +263,16 @@ export class MoteBody implements Embodiment, AudioReactive {
   private voice: { track: VoiceTrack; start: number; nextOnset: number } | null = null;
   private vocal: VoiceFrame = NO_VOICE;
   private disposed = false;
+  /** Owner dragging the body ('held', stiff) or a game steering it ('run'). World units. */
+  private travel: { x: number; y: number; mode: 'held' | 'run' } | null = null;
+  /** Thrown: ballistic flight until it settles or times out. */
+  private flight: { until: number } | null = null;
+  /** The ball (one of Mote's own dots) for catch: a world point, or riding on top of the body. */
+  private ball: { x: number; y: number } | 'carried' | null = null;
+  private ballId = -1;
+  /** Hourglass: the host's timer progress, and the dot roles for the current particle count. */
+  private timerProgress = 0;
+  private glass: { layout: HourglassLayout; frame: Map<number, number>; sand: Map<number, number>; stream: Map<number, number> } | null = null;
 
   constructor(seed: number, tuning: MoteTuning = DEFAULT_TUNING) {
     this.seed = seed;
@@ -289,6 +310,62 @@ export class MoteBody implements Embodiment, AudioReactive {
   /** Current vocal envelope (0 when silent); for tests and the Lab. */
   get vocalFrame(): VoiceFrame {
     return this.vocal;
+  }
+
+  // ── play (continuous input from the host, like audio features) ──────────
+
+  /** Being dragged by the owner ('held') or steered by a game ('run'); null releases. */
+  setTravel(t: (SurfacePoint & { mode: 'held' | 'run' }) | null): void {
+    this.travel = t ? { ...this.toWorld(t), mode: t.mode } : null;
+    if (t) this.flight = null;
+  }
+
+  /** Thrown with a velocity in surface widths/heights per second. */
+  fling(v: SurfacePoint): void {
+    this.travel = null;
+    const vx = Math.max(-20, Math.min(20, v.x)) * this.view.w;
+    const vy = Math.max(-20, Math.min(20, v.y)) * this.view.h;
+    const cap = 18;
+    const k = Math.min(1, cap / (Math.hypot(vx, vy) || 1));
+    this.center.vx = vx * k;
+    this.center.vy = vy * k;
+    this.flight = { until: this.time + FLIGHT_MAX_S };
+  }
+
+  /** The catch ball: a surface point, 'carried' on top of the body, or null (back in the body). */
+  setBall(b: SurfacePoint | 'carried' | null): void {
+    this.ball = b === null || b === 'carried' ? b : this.toWorld(b);
+  }
+
+  /** The particle playing the ball (for renderers and tests), or -1. */
+  get ballParticle(): number {
+    return this.ball ? this.ballId : -1;
+  }
+
+  /** Focus-session progress (0 = just started, 1 = done), from the host's clock. */
+  setTimerProgress(p: number): void {
+    this.timerProgress = Math.min(1, Math.max(0, p));
+  }
+
+  /** Is a surface point on the body? (Pointer gestures on Mote: pet, tickle, pick up.) */
+  hitTest(pt: SurfacePoint): boolean {
+    const w = this.toWorld(pt);
+    const r = lerp(0.9, 1.35, this.tuning.spread) * 1.1 * Math.max(this.lastPose.sx, this.lastPose.sy, 1);
+    return Math.hypot(w.x - this.center.x, w.y - this.center.y) <= r;
+  }
+
+  /** The body's centre on the surface (normalized). */
+  get surfaceCenter(): SurfacePoint {
+    return { x: this.center.x / this.view.w + 0.5, y: this.center.y / this.view.h + 0.5 };
+  }
+
+  /** Surface size in body units (width, height). Games use it to share the body's scale. */
+  get viewUnits(): { w: number; h: number } {
+    return { ...this.view };
+  }
+
+  private toWorld(p: SurfacePoint): { x: number; y: number } {
+    return { x: (p.x - 0.5) * this.view.w, y: (p.y - 0.5) * this.view.h };
   }
 
   setFocus(focus: FocusPoint | null): void {
@@ -375,10 +452,41 @@ export class MoteBody implements Embodiment, AudioReactive {
     // A high note lifts the body a little; a low one settles it.
     const ty = pose.oy * motionScale - 0.22 * vf.pitch * vf.level * vm;
     const c = this.center;
-    c.vx += (wc * wc * (tx - c.x) - 2 * zc * wc * c.vx) * dt;
-    c.vy += (wc * wc * (ty - c.y) - 2 * zc * wc * c.vy) * dt;
-    c.x += c.vx * dt;
-    c.y += c.vy * dt;
+    if (this.flight) {
+      // Thrown: ballistic, bouncing off the floor and the walls, then the spring takes it home.
+      c.vy += GRAVITY * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      const wall = this.view.w / 2 - 1;
+      const ceil = -this.view.h / 2 + 1;
+      if (c.x < -wall || c.x > wall) {
+        c.x = Math.max(-wall, Math.min(wall, c.x));
+        c.vx *= -0.55;
+      }
+      if (c.y < ceil) {
+        c.y = ceil;
+        c.vy = Math.abs(c.vy) * 0.4;
+      }
+      if (c.y > FLOOR_Y) {
+        c.y = FLOOR_Y;
+        c.vy = -Math.abs(c.vy) * 0.45;
+        c.vx *= 0.8;
+        if (Math.abs(c.vy) < 1.2) c.vy = 0;
+      }
+      const resting = c.y >= FLOOR_Y - 1e-6 && Math.abs(c.vy) < 0.01 && Math.abs(c.vx) < 0.6;
+      if (resting || this.time > this.flight.until) this.flight = null;
+    } else {
+      const tr = this.travel;
+      // Held: follows the hand closely (dangling lag); running: a quicker version of the usual spring.
+      const wt = tr ? (tr.mode === 'held' ? 16 : Math.max(wc, 6.5)) : wc;
+      const zt = tr ? (tr.mode === 'held' ? 0.55 : Math.max(zc, 0.7)) : zc;
+      const gx = tr ? tr.x + tx * 0.3 : tx;
+      const gy = tr ? tr.y + ty * 0.3 : ty;
+      c.vx += (wt * wt * (gx - c.x) - 2 * zt * wt * c.vx) * dt;
+      c.vy += (wt * wt * (gy - c.y) - 2 * zt * wt * c.vy) * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+    }
     const travel = this.updateChase(dt, reduced);
     this.updateAmbientStrays(dt, pose, reduced);
     this.spinAngle += tune.spin * 0.9 * (reduced ? 0.25 : 1) * dt;
@@ -416,6 +524,10 @@ export class MoteBody implements Embodiment, AudioReactive {
     const jitter = reduced ? 0 : pose.jitter * (0.5 + tune.energy);
     const swirl = pose.swirl * (reduced ? 0.2 : 1);
     const sign = pose.sign > 0 ? this.signAssignment(pose.signText) : null;
+    const glassAmt = pose.hourglass > 0 ? smooth(pose.hourglass) : 0;
+    const glass = glassAmt > 0 ? this.hourglassRoles() : null;
+    const above = glass ? sandAbove(glass.layout.sand, this.timerProgress) : 0;
+    if (glass) this.figureAmount = Math.max(this.figureAmount, glassAmt);
     this.figureAmount += ((sign ? pose.sign : 0) - this.figureAmount) * Math.min(1, dt * 8);
     const smileAmt = pose.smile * (reduced ? 0.6 : 1);
     const scouts = this.perf.scouts;
@@ -507,6 +619,23 @@ export class MoteBody implements Embodiment, AudioReactive {
           // Dots the figure doesn't need tuck in behind a figure dot and fade out.
           if (tuck) visTarget = 1 - amount;
         }
+      }
+      if (glass) {
+        // Hourglass: frame, sand (draining with the timer) and a trickle; spare dots tuck into the base.
+        const f = glass.frame.get(p.id);
+        const si = glass.sand.get(p.id) ?? -1;
+        const st = glass.stream.get(p.id) ?? -1;
+        let pt: { x: number; y: number };
+        if (f !== undefined) pt = glass.layout.frame[f]!;
+        else if (si >= 0) pt = sandSlot(glass.layout, si, above);
+        else if (st >= 0) pt = above > 0 ? streamPoint(glass.layout, st, this.time, above) : glass.layout.bottom[0]!;
+        else {
+          pt = glass.layout.frame[p.id % glass.layout.frame.length]!;
+          visTarget = 1 - glassAmt;
+        }
+        tx2 = lerp(tx2, c.x + pt.x, glassAmt);
+        ty2 = lerp(ty2, c.y + pt.y, glassAmt);
+        if (st >= 0 && above === 0) visTarget = 1 - glassAmt;
       }
       p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);
 
@@ -606,8 +735,18 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.vy += rx * swirl * dt * 6;
       }
 
+      let isBall = false;
+      if (this.ball && p.id === this.ballId) {
+        const b = this.ball === 'carried' ? { x: c.x, y: c.y - 1.25 } : this.ball;
+        tx2 = b.x;
+        ty2 = b.y;
+        isBall = true;
+        p.vis += (1 - p.vis) * Math.min(1, dt * 10);
+        p.fade = 1;
+        p.lum += (2.6 - p.lum) * Math.min(1, dt * 8);
+      }
       // Leaders are snappier, so they visibly go first and the rest chase.
-      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1);
+      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1) * (isBall ? 4 : 1);
       p.vx += (w * w * (tx2 - p.x) - 2 * z0 * w * p.vx) * dt;
       p.vy += (w * w * (ty2 - p.y) - 2 * z0 * w * p.vy) * dt;
       if (jitter > 0) {
@@ -727,6 +866,10 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.signCache = null;
     this.smileAssign = nearestAssignment(parts, SMILE_SPOTS);
     this.puffIds = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(0, PUFF_COUNT).map((p) => p.id);
+    // The ball is an accent dot near the top (a stable choice per body).
+    const topDots = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(PUFF_COUNT, PUFF_COUNT + 12);
+    this.ballId = (topDots.find((p) => p.accent) ?? topDots[0])?.id ?? -1;
+    this.glass = null;
     this.computeSpread();
     this.computeRingRank();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
@@ -809,6 +952,36 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
     this.signCache = { text: key, assign, hidden, pitch };
     return this.signCache;
+  }
+
+  /** Dot roles for the hourglass: frame dots nearest their spots, sand by height, a few for the trickle. */
+  private hourglassRoles(): NonNullable<MoteBody['glass']> {
+    if (this.glass) return this.glass;
+    const layout = hourglassLayout(this.particles.length);
+    const free = new Set(this.particles.map((p) => p.id));
+    const frame = new Map<number, number>();
+    layout.frame.forEach((pt, i) => {
+      let best = -1;
+      let bestD = Infinity;
+      for (const id of free) {
+        const p = this.particles[id]!;
+        const d = (p.hx - pt.x * 0.8) ** 2 + (p.hy - pt.y * 0.8) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = id;
+        }
+      }
+      if (best >= 0) {
+        frame.set(best, i);
+        free.delete(best);
+      }
+    });
+    const rest = [...free].sort((a, b) => this.particles[a]!.hy - this.particles[b]!.hy || a - b);
+    // Sand: the lowest dots are the first to stay (top of the list drains first).
+    const sandIds = rest.slice(0, layout.sand).reverse();
+    const stream = rest.slice(layout.sand, layout.sand + STREAM_DOTS);
+    this.glass = { layout, frame, sand: new Map(sandIds.map((id, i) => [id, i])), stream: new Map(stream.map((id, i) => [id, i])) };
+    return this.glass;
   }
 
   private pickScouts(focus?: FocusPoint): number[] {

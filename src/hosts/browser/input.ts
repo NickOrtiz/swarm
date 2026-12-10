@@ -1,34 +1,54 @@
-import type { InputEvent } from '../../core';
-
 /**
- * Translates DOM pointer input on the stage into normalized, host-neutral
- * events. Pointer movement is ambient; a click is an intentional poke.
+ * Raw pointer samples on the stage, normalized to the surface (0..1). The app
+ * recognizes gestures from them (tap = poke, stroke = pet, wiggle = tickle,
+ * press-and-drag = pick up, press-and-hold = squish) and runs catch.
+ * The pointer is captured on press so a drag can leave the stage.
  */
-export function bindPointer(el: HTMLElement, emit: (e: InputEvent) => void): () => void {
-  let lastSent = 0;
+export function bindPointer(
+  el: HTMLElement,
+  emit: (p: { kind: 'move' | 'down' | 'up' | 'leave'; t: number; x: number; y: number }) => void,
+): () => void {
   const norm = (ev: PointerEvent) => {
     const r = el.getBoundingClientRect();
     const clamp = (v: number) => Math.min(1, Math.max(0, v));
     return { x: clamp((ev.clientX - r.left) / r.width), y: clamp((ev.clientY - r.top) / r.height) };
   };
-  const move = (ev: PointerEvent) => {
-    // ~30 Hz is plenty for curiosity and keeps recordings small.
-    if (ev.timeStamp - lastSent < 33) return;
-    lastSent = ev.timeStamp;
-    emit({ type: 'pointer.move', ...norm(ev) });
-  };
-  const leave = () => emit({ type: 'pointer.leave' });
-  const click = (ev: PointerEvent) => {
+  let down = false;
+  const move = (ev: PointerEvent) => emit({ kind: 'move', t: ev.timeStamp, ...norm(ev) });
+  const press = (ev: PointerEvent) => {
     if (ev.button !== 0) return;
-    emit({ type: 'interaction.poke', ...norm(ev) });
+    down = true;
+    try {
+      el.setPointerCapture(ev.pointerId);
+    } catch {
+      /* synthetic events may not be capturable */
+    }
+    emit({ kind: 'down', t: ev.timeStamp, ...norm(ev) });
+  };
+  const release = (ev: PointerEvent) => {
+    if (!down) return;
+    down = false;
+    emit({ kind: 'up', t: ev.timeStamp, ...norm(ev) });
+  };
+  const leave = (ev: PointerEvent) => {
+    if (down) return; // captured drag: keep going
+    emit({ kind: 'leave', t: ev.timeStamp, ...norm(ev) });
+  };
+  const cancel = (ev: PointerEvent) => {
+    down = false;
+    emit({ kind: 'leave', t: ev.timeStamp, ...norm(ev) });
   };
   el.addEventListener('pointermove', move);
+  el.addEventListener('pointerdown', press);
+  el.addEventListener('pointerup', release);
   el.addEventListener('pointerleave', leave);
-  el.addEventListener('pointerup', click);
+  el.addEventListener('pointercancel', cancel);
   return () => {
     el.removeEventListener('pointermove', move);
+    el.removeEventListener('pointerdown', press);
+    el.removeEventListener('pointerup', release);
     el.removeEventListener('pointerleave', leave);
-    el.removeEventListener('pointerup', click);
+    el.removeEventListener('pointercancel', cancel);
   };
 }
 

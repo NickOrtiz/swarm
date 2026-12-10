@@ -51,6 +51,8 @@ export interface Pose {
   zoom: number;
   /** 0..1 — three top dots are juggled above the body. */
   juggle: number;
+  /** 0..1 — the dots form an hourglass whose sand follows the host's timer. */
+  hourglass: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -78,6 +80,7 @@ export const NEUTRAL: Pose = {
   dim: 0,
   zoom: 1,
   juggle: 0,
+  hourglass: 0,
 };
 
 export interface PerformanceContext {
@@ -461,6 +464,13 @@ export function performPose(ctx: PerformanceContext): Pose {
         brightness: 1,
       };
     }
+    case 'touch':
+      return touchPose(ctx);
+    case 'focus':
+      // Quiet company: an hourglass of dots, dim and still. No fidgets.
+      return { ...NEUTRAL, hourglass: seg(ctx.elapsed, 0.1, 1.2), brightness: 0.72, liveliness: 0.15, breathe: 0.25, breathPeriod: 6 };
+    case 'game':
+      return gamePose(ctx);
     case 'think': {
       // Controlled internal circulation with a thoughtful sway.
       const t = ctx.elapsed;
@@ -520,6 +530,80 @@ function celebrateBounces(p: number): Pose {
     NEUTRAL,
   );
   return { ...pose, smile: envelope(p, 0.6, 0.7, 0.9, 0.98) };
+}
+
+/** Being handled by the owner. Position (dragging, flight) comes from the body's physics; this is the attitude. */
+function touchPose(ctx: PerformanceContext): Pose {
+  const t = ctx.elapsed;
+  const p = ctx.progress ?? 0;
+  switch (ctx.intent.variant) {
+    case 'pet':
+      // Melts into the hand: a little flatter, warm, slow contented sway, a smile.
+      return { ...NEUTRAL, sx: 1.1, sy: 0.9, oy: 0.06, tilt: 0.06 * Math.sin(t * 1.4), breathe: 1.4, breathPeriod: 5, liveliness: 0.45, brightness: 1, smile: seg(t, 0.4, 1.2) };
+    case 'tickle':
+      // Squirms and giggles.
+      return { ...NEUTRAL, sx: 1 + 0.12 * Math.sin(t * 19), sy: 1 - 0.1 * Math.sin(t * 19), tilt: 0.22 * Math.sin(t * 11), jitter: 0.5, liveliness: 1.6, brightness: 1, smile: 1 };
+    case 'tickled':
+      // Catches its breath: a last wiggle or two, then settles with a grin.
+      return { ...NEUTRAL, tilt: 0.18 * Math.sin(t * 12) * (1 - p), jitter: 0.3 * (1 - p), sx: 1 + 0.05 * (1 - p), smile: 1 - seg(p, 0.6, 1), brightness: 1 };
+    case 'hold':
+      // Dangles: stretched, kicking a little.
+      return { ...NEUTRAL, sx: 0.84, sy: 1.22, jitter: 0.12, liveliness: 1.3, tilt: 0.08 * Math.sin(t * 5), brightness: 1 };
+    case 'squish':
+      return { ...NEUTRAL, sx: 1 + 0.45 * seg(t, 0, 0.45), sy: 1 - 0.4 * seg(t, 0, 0.45), oy: 0.3 * seg(t, 0, 0.45), liveliness: 0.4, brightness: 1 };
+    case 'unsquish':
+      return keyframes(
+        p,
+        [
+          { p: 0, sx: 1.45, sy: 0.6, oy: 0.3 },
+          { p: 0.3, sx: 0.78, sy: 1.32, oy: -0.35, brightness: 1 },
+          { p: 0.6, sx: 1.1, sy: 0.9, oy: 0.05 },
+          { p: 1, sx: 1, sy: 1, oy: 0, brightness: 0.88 },
+        ],
+        NEUTRAL,
+      );
+    case 'flung': {
+      // Tumbles through the air, splats, wobbles dizzily, then grins.
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 0.9, sy: 1.15, brightness: 1 },
+          { p: 0.4, tilt: TAU * (ctx.variation < 0.5 ? 1 : -1), sx: 0.95, sy: 1.05 },
+          { p: 0.55, sx: 1.35, sy: 0.65, tilt: TAU * (ctx.variation < 0.5 ? 1 : -1) },
+          { p: 0.7, sx: 0.95, sy: 1.08, jitter: 0.3, tilt: TAU * (ctx.variation < 0.5 ? 1 : -1) + 0.15 },
+          { p: 0.85, sx: 1.04, sy: 0.97, jitter: 0.1, tilt: TAU * (ctx.variation < 0.5 ? 1 : -1) - 0.1 },
+          { p: 1, sx: 1, sy: 1, tilt: TAU * (ctx.variation < 0.5 ? 1 : -1), brightness: 0.88 },
+        ],
+        NEUTRAL,
+      );
+      return { ...pose, swirl: 2.5 * envelope(p, 0.6, 0.65, 0.8, 0.9), smile: envelope(p, 0.82, 0.88, 0.96, 1) };
+    }
+    default:
+      return NEUTRAL;
+  }
+}
+
+/** Playing catch. Running and jumping come from the body's travel target; this is the attitude. */
+function gamePose(ctx: PerformanceContext): Pose {
+  const t = ctx.elapsed;
+  const p = ctx.progress ?? 0;
+  const lean = ctx.focus ? towards(ctx.focus, 0.25).x : 0;
+  switch (ctx.intent.variant) {
+    case 'caught':
+      return { ...celebrateBounces(p), tilt: 0 };
+    case 'missed':
+      // Droops, then shakes it off.
+      return { ...NEUTRAL, sx: 1.15 - 0.15 * seg(p, 0.6, 1), sy: 0.85 + 0.15 * seg(p, 0.6, 1), tilt: -0.12 * (1 - seg(p, 0.6, 1)), jitter: 0.25 * envelope(p, 0.65, 0.72, 0.85, 0.95), liveliness: 0.6, brightness: 0.8 };
+    case 'toss':
+      return keyframes(p, [{ p: 0, sx: 1, sy: 1 }, { p: 0.35, sx: 1.18, sy: 0.82, oy: 0.12 }, { p: 0.6, sx: 0.85, sy: 1.2, oy: -0.25, brightness: 1 }, { p: 1, sx: 1, sy: 1 }], NEUTRAL);
+    case 'owner-caught':
+      return { ...NEUTRAL, sy: 1 + 0.15 * envelope(p, 0, 0.3, 0.5, 1), oy: -0.3 * envelope(p, 0, 0.3, 0.5, 1), brightness: 1, smile: envelope(p, 0.1, 0.3, 0.7, 1) };
+    case 'owner-missed':
+      return { ...NEUTRAL, tilt: 0.2 * Math.sin(t * 3) * (1 - p), sx: 1.05, sy: 0.95, brightness: 0.85 };
+    default:
+      // Ready: on its toes, eyes on the ball (leans toward it).
+      return { ...NEUTRAL, sx: 0.95, sy: 1.06, oy: -0.06 * Math.abs(Math.sin(t * 4)), tilt: lean * 0.6, liveliness: 1.1, brightness: 0.95 };
+  }
 }
 
 /** Loading: gather, then spin up into a ring with a comet-tail glow. */
@@ -1074,7 +1158,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // Signs fade out of the old pose rather than snapping.

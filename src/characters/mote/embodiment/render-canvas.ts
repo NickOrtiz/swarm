@@ -278,6 +278,7 @@ export function renderMote(
   // Dots: additive glow sprite, then a crisp core.
   const [ar, ag, ab] = palette.accent;
   const hl = body.highlightAmount;
+  const ballId = body.ballParticle;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const p of parts) {
@@ -291,7 +292,8 @@ export function renderMote(
     const y = sy(p.y);
     // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
     const near = Math.max(-1, Math.min(1, p.depth));
-    const r = base * p.size * (1 + 0.22 * near);
+    // The catch ball is one of Mote's own dots, drawn bigger so it reads as a ball.
+    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1);
     alpha *= 0.72 + (0.28 * (near + 1)) / 2;
     if (look.glow > 0.01) {
       const sprite = glowSprite(rgb);

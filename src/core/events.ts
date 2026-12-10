@@ -76,7 +76,34 @@ export type InputEvent =
   /** A provisional note was drafted for the Inbox (not yet written). */
   | { type: 'knowledge.write.proposed'; noteId: string }
   /** Outcome of a write, reported only after the store confirmed it (or failed). */
-  | { type: 'knowledge.write.completed'; noteId: string; status: WriteStatus };
+  | { type: 'knowledge.write.completed'; noteId: string; status: WriteStatus }
+  /**
+   * The owner physically handles the character (recognized by the host from
+   * intentional pointer gestures on its body): stroking, tickling, holding, squeezing.
+   */
+  | { type: 'touch.start'; touch: TouchKind }
+  /** The touch ended. A held character may be thrown: velocity in surface widths/heights per second. */
+  | { type: 'touch.end'; touch: TouchKind; fling?: { vx: number; vy: number } }
+  /** The owner started a focus session; the character keeps quiet company until it ends. */
+  | { type: 'focus.start'; durationMs: number }
+  /** The session ended: its time ran out (completed) or the owner stopped it. */
+  | { type: 'focus.end'; completed: boolean }
+  /** The owner started a game with the character. */
+  | { type: 'game.start'; game: GameId }
+  /** Something happened in the game (the host runs the game's rules and physics). */
+  | { type: 'game.moment'; moment: GameMoment; streak: number }
+  | { type: 'game.end'; best: number };
+
+export const TOUCH_KINDS = ['pet', 'tickle', 'hold', 'squish'] as const;
+export type TouchKind = (typeof TOUCH_KINDS)[number];
+export const GAMES = ['catch'] as const;
+export type GameId = (typeof GAMES)[number];
+/** Semantic game beats a character can react to. */
+export const GAME_MOMENTS = ['toss', 'owner-caught', 'owner-missed', 'owner-threw', 'caught', 'missed', 'fetch'] as const;
+export type GameMoment = (typeof GAME_MOMENTS)[number];
+/** Focus sessions: 1 minute to 3 hours. */
+export const FOCUS_MIN_MS = 60_000;
+export const FOCUS_MAX_MS = 3 * 3600_000;
 
 export const RESEARCH_REASONS = ['missing', 'insufficient', 'stale', 'topical'] as const;
 export type ResearchReason = (typeof RESEARCH_REASONS)[number];

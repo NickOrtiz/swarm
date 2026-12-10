@@ -30,7 +30,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 #app.lab-open { grid-template-columns: 1fr minmax(320px, 380px); }
 
 #habitat { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
-.stage { position: relative; min-height: 0; outline: none; cursor: crosshair; }
+.stage { position: relative; min-height: 0; outline: none; cursor: crosshair; touch-action: none; user-select: none; }
 .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .stage canvas { display: block; width: 100%; height: 100%; }
 

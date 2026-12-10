@@ -117,5 +117,49 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
       return `${name} hesitates — not sure.${caption}${intent.message ? ` ${intent.message}` : ''}`;
     case 'think':
       return `${name} is thinking.`;
+    case 'touch':
+      switch (intent.variant) {
+        case 'pet':
+          return `You stroke ${name}; it melts into your hand, content.`;
+        case 'tickle':
+          return `You tickle ${name}; it squirms and giggles.`;
+        case 'tickled':
+          return `${name} catches its breath, grinning.`;
+        case 'hold':
+          return `You pick ${name} up; it dangles, kicking a little.`;
+        case 'squish':
+          return `You squeeze ${name}; it squishes flat.`;
+        case 'unsquish':
+          return `${name} springs back into shape — boing.`;
+        case 'flung':
+          return `You throw ${name}! It tumbles through the air, splats, wobbles and grins.`;
+        default:
+          return `${name} is being handled.`;
+      }
+    case 'focus':
+      return `${name} becomes a quiet hourglass and keeps you company while you focus${intent.timerMs ? ` (${Math.round(intent.timerMs / 60_000)} minutes)` : ''}.`;
+    case 'game': {
+      const streak = intent.streak ? ` (${intent.streak} in a row)` : '';
+      switch (intent.variant) {
+        case 'ready':
+          return `${name} wants to play catch. Grab the ball when it comes to you, then flick it back.`;
+        case 'toss':
+          return `${name} tosses you the ball.`;
+        case 'owner-caught':
+          return `You caught it${streak}! Flick it back to ${name}.`;
+        case 'owner-missed':
+          return `The ball got past you.`;
+        case 'owner-threw':
+          return `You throw the ball to ${name}.`;
+        case 'caught':
+          return `${name} caught it${streak}!`;
+        case 'missed':
+          return `${name} missed and droops for a moment.`;
+        case 'fetch':
+          return `${name} runs to fetch the ball.`;
+        default:
+          return `${name} is playing catch, watching the ball.`;
+      }
+    }
   }
 }

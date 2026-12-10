@@ -2,7 +2,7 @@ import type { AmbientHabit, CharacterDefinition, GagDefinition } from './charact
 import type { RequestVia } from './events';
 import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } from './context';
 import type { IntentSink } from './embodiment';
-import type { HumorFrequency, InputEvent } from './events';
+import type { GameId, GameMoment, HumorFrequency, InputEvent } from './events';
 import type { ExpressionIntent, FocusPoint, IntentKind } from './intents';
 import type { Freshness, RequestResult, Sufficiency } from './requests';
 import { createRng, type Rng } from './rng';
@@ -30,7 +30,10 @@ export type RuntimeState =
   | 'music' // responding to sustained music in manual music mode
   | 'listening' // push-to-talk capture in progress
   | 'thinking' // an owner request is pending
-  | 'presenting'; // showing a request's result
+  | 'presenting' // showing a request's result
+  | 'touched' // being handled by the owner (stroked, tickled, held, squeezed, thrown)
+  | 'focus' // a focus session is running: quiet company, no habits or gags
+  | 'game'; // playing a game with the owner
 
 export type TraceEntry =
   | { t: number; type: 'event'; event: InputEvent }
@@ -57,6 +60,10 @@ export interface RuntimeSnapshot {
   pendingRequest: string | null;
   /** Last real knowledge retrieval, if any. */
   retrieval: RetrievalSnapshot | null;
+  /** Total length of the running focus session, if one is running. */
+  focusMs: number | null;
+  /** The game being played, if any. */
+  game: { game: GameId; streak: number; best: number } | null;
   timeScale: number;
   lastActivityAt: number;
 }
@@ -79,6 +86,10 @@ interface EnterExtra {
   /** thinking sub-phase: a real search in progress, or reading a retrieved document (null id = nothing found). */
   search?: true | 'external';
   discover?: { documentId: string | null; alternates: number };
+  /** touched: what kind of touch (or its after-effect), and how long the after-effect lasts. */
+  touch?: { variant: string; durationMs?: number };
+  /** game: the moment to react to, and for how long (absent = ongoing). */
+  moment?: { variant: string; durationMs?: number };
 }
 
 /** The most recent real retrieval (ids best-first); citations must come from here. */
@@ -92,6 +103,14 @@ export interface RetrievalSnapshot {
 /** States in which a gag or ambient habit would be an interruption. */
 const HUMOR_ALLOWED: ReadonlySet<RuntimeState> = new Set(['idle', 'curious']);
 const AMBIENT_CHECK_MS = 1000;
+/** A touch the host never ended (lost pointer) settles after this long. */
+const TOUCH_TIMEOUT_MS = 60_000;
+/** States from which the owner can pick up, stroke or squeeze the character. */
+const TOUCHABLE: ReadonlySet<RuntimeState> = new Set(['idle', 'curious', 'celebrating', 'playing', 'music', 'focus', 'touched']);
+/** After-effects of a touch (ms): a thrown flight, a giggle, springing back from a squeeze. */
+const TOUCH_AFTER: Record<string, number> = { flung: 2400, tickled: 1000, unsquish: 700 };
+/** How long a game moment's reaction lasts before play resumes (ms). */
+const MOMENT_MS: Partial<Record<GameMoment, number>> = { caught: 1100, missed: 1300, 'owner-caught': 700, 'owner-missed': 1100, toss: 600 };
 const MIN_POINTER_STEP = 0.002;
 
 export class CharacterRuntime {
@@ -124,6 +143,8 @@ export class CharacterRuntime {
   private musicMood: MusicMood | null = null;
   private pending: { id: string; via: RequestVia } | null = null;
   private retrieval: RetrievalSnapshot | null = null;
+  private focusMs: number | null = null;
+  private game: { game: GameId; streak: number; best: number } | null = null;
   private lastGagAt = -Infinity;
   private lastGagId: string | null = null;
   private readonly gagCooldownUntil = new Map<string, number>();
@@ -168,6 +189,8 @@ export class CharacterRuntime {
       musicMood: this.musicMood,
       pendingRequest: this.pending?.id ?? null,
       retrieval: this.retrieval,
+      focusMs: this.focusMs,
+      game: this.game ? { ...this.game } : null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
     };
@@ -208,6 +231,9 @@ export class CharacterRuntime {
             result: { tone: 'uncertain', caption: 'NOT YET', message: 'That took too long, so I stopped. Nothing was answered.', source: 'scripted' },
           });
         }
+        break;
+      case 'touched':
+        if (this.currentEndsAt === null && this.now - this.stateSince >= TOUCH_TIMEOUT_MS) this.settle('touch timed out');
         break;
       case 'idle':
         if (this.now - this.lastActivityAt >= t.sleepAfterMs) {
@@ -389,6 +415,60 @@ export class CharacterRuntime {
           weather: event.weather !== undefined ? event.weather : this.context.weather,
         };
         return;
+      case 'touch.start': {
+        this.markActivity();
+        if (this.state === 'dormant') {
+          // Stroking a sleeper earns a contented sigh, not a wake-up; anything firmer wakes it.
+          if (event.touch === 'pet') return this.enter('dormant', 'petted while asleep');
+          return this.enter('waking', `woken by ${event.touch}`);
+        }
+        if (this.state === 'game') return this.drop(event.type, 'the game handles the pointer');
+        if (!TOUCHABLE.has(this.state)) return this.drop(event.type, `busy: ${this.state}`);
+        return this.enter('touched', `${event.touch} started`, { touch: { variant: event.touch } });
+      }
+      case 'touch.end': {
+        if (this.state !== 'touched' || this.current?.variant !== event.touch) return this.drop(event.type, 'no matching touch');
+        this.markActivity();
+        const after = event.fling ? 'flung' : event.touch === 'tickle' ? 'tickled' : event.touch === 'squish' ? 'unsquish' : null;
+        if (!after) return this.settle(`${event.touch} ended`);
+        return this.enter('touched', after === 'flung' ? 'thrown' : `${event.touch} ended`, { touch: { variant: after, durationMs: TOUCH_AFTER[after]! } });
+      }
+      case 'focus.start':
+        if (this.state === 'warning') return this.drop(event.type, 'warning active');
+        if (this.game) return this.drop(event.type, 'a game is running');
+        this.markActivity();
+        this.focusMs = event.durationMs;
+        if (this.state === 'dormant' || this.state === 'focus' || HUMOR_ALLOWED.has(this.state) || ['playing', 'celebrating', 'music', 'touched'].includes(this.state)) {
+          return this.enter('focus', 'focus session started');
+        }
+        return; // a request or interaction is in progress; settle() returns to focus afterwards
+      case 'focus.end':
+        if (this.focusMs === null) return this.drop(event.type, 'no focus session');
+        this.focusMs = null;
+        this.markActivity();
+        if (this.state === 'focus') return this.settle(event.completed ? 'focus session complete' : 'focus session stopped');
+        return;
+      case 'game.start':
+        if (this.state === 'warning') return this.drop(event.type, 'warning active');
+        if (this.focusMs !== null) return this.drop(event.type, 'a focus session is running');
+        this.markActivity();
+        this.game = { game: event.game, streak: 0, best: 0 };
+        return this.enter('game', `${event.game} started`, { moment: { variant: 'ready' } });
+      case 'game.moment': {
+        if (!this.game) return this.drop(event.type, 'no game');
+        this.markActivity();
+        this.game.streak = event.streak;
+        this.game.best = Math.max(this.game.best, event.streak);
+        if (this.state !== 'game') return;
+        const ms = MOMENT_MS[event.moment];
+        return this.enter('game', event.moment, { moment: { variant: event.moment, ...(ms ? { durationMs: ms } : {}) } });
+      }
+      case 'game.end':
+        if (!this.game) return this.drop(event.type, 'no game');
+        this.game = null;
+        this.markActivity();
+        if (this.state === 'game') return this.settle('game over');
+        return;
       case 'audio.presence':
         this.soundActive = event.active;
         if (!this.musicMode) return this.drop(event.type, 'music mode off');
@@ -491,8 +571,10 @@ export class CharacterRuntime {
     }
   }
 
-  /** Return to the resting state: music if it is still playing, else idle. */
+  /** Return to the resting state: the game or focus session if one is running, music if it is still playing, else idle. */
   private settle(reason: string): void {
+    if (this.game) return this.enter('game', reason, { moment: { variant: 'play' } });
+    if (this.focusMs !== null) return this.enter('focus', reason);
     this.enter(this.musicMode && this.soundActive ? 'music' : 'idle', reason);
   }
 
@@ -518,6 +600,10 @@ export class CharacterRuntime {
       this.musicMode = false;
       this.soundActive = false;
       this.musicMood = null;
+      // Sleep and privacy stop end focus sessions and games too (hosts stop their timers).
+      if (this.focusMs !== null || this.game) this.trace({ t: this.now, type: 'cancel', requestId: this.game ? 'game' : 'focus', reason: `${this.game ? 'game' : 'focus session'} ended: ${to}` });
+      this.focusMs = null;
+      this.game = null;
       if (this.pending) {
         this.trace({ t: this.now, type: 'cancel', requestId: this.pending.id, reason: `request abandoned: ${to}` });
         this.pending = null;
@@ -592,6 +678,21 @@ export class CharacterRuntime {
         return { ...base('celebrate', 0.9), durationMs: Math.round(t.celebrateDurationMs * scale) };
       case 'warning':
         return { ...base('warn', 0.8), caption: '!', message: extra.message ?? 'Warning' };
+      case 'touched': {
+        const tc = extra.touch ?? { variant: 'hold' };
+        return { ...base('touch', tc.variant === 'flung' ? 0.9 : 0.6), variant: tc.variant, ...(tc.durationMs ? { durationMs: Math.round(tc.durationMs * scale) } : {}) };
+      }
+      case 'focus':
+        return { ...base('focus', 0.2), variant: 'hourglass', timerMs: this.focusMs ?? 0 };
+      case 'game': {
+        const m = extra.moment ?? { variant: 'play' };
+        return {
+          ...base('game', m.variant === 'caught' ? 0.9 : 0.6),
+          variant: m.variant,
+          streak: this.game?.streak ?? 0,
+          ...(m.durationMs ? { durationMs: Math.round(m.durationMs * scale) } : {}),
+        };
+      }
       case 'playing': {
         if (extra.gag) {
           const g = extra.gag;

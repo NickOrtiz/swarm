@@ -67,9 +67,24 @@ export function voiceFor(intent: ExpressionIntent): VoiceChoice | null {
         : { kind: 'play', mood: tweak('play', { intensity: 0.35, arousal: 0.6 }), key: 'habit', cooldownMs: 45_000 };
     case 'rest':
       return v === 'sleep' ? { kind: 'rest', mood: tweak('rest'), key: 'rest', cooldownMs: 30_000 } : null;
+    case 'touch':
+      // Stroking earns a purr (warmth, its own cooldown); a tickle giggles; a throw whoops.
+      if (v === 'pet') return { kind: 'purr', mood: tweak('purr'), key: 'pet', cooldownMs: 40_000 };
+      if (v === 'tickle') return { kind: 'celebrate', mood: tweak('celebrate', { arousal: 0.95, intensity: 0.55 }), key: 'tickle', cooldownMs: 3_000 };
+      if (v === 'hold') return { kind: 'notice', mood: tweak('notice', { arousal: 0.7 }), key: 'hold', cooldownMs: 5_000 };
+      if (v === 'flung') return { kind: 'celebrate', mood: tweak('celebrate', { arousal: 1, intensity: 0.7 }), key: 'flung', cooldownMs: 2_000 };
+      if (v === 'unsquish') return { kind: 'play', mood: tweak('play', { intensity: 0.4 }), key: 'squish', cooldownMs: 3_000 };
+      return null;
+    case 'game':
+      if (v === 'caught') return { kind: 'celebrate', mood: tweak('celebrate', { intensity: 0.5 }), key: 'game', cooldownMs: 1_000 };
+      if (v === 'missed') return { kind: 'uncertain', mood: tweak('uncertain', { intensity: 0.4 }), key: 'game', cooldownMs: 1_000 };
+      if (v === 'toss') return { kind: 'play', mood: tweak('play', { intensity: 0.35 }), key: 'game', cooldownMs: 1_000 };
+      if (v === 'ready') return { kind: 'attend', mood: tweak('attend', { valence: 0.8 }), key: 'game', cooldownMs: 1_000 };
+      return null;
     case 'idle':
     case 'music':
     case 'listen':
+    case 'focus': // focus sessions stay silent
       return null;
   }
 }
@@ -86,6 +101,8 @@ export function wordFor(intent: ExpressionIntent, roll: number): { word: WordKin
       return { word: roll < 0.4 ? 'ooh' : roll < 0.75 ? 'wow' : 'yum', chance: 0.3 };
     case 'celebrate':
       return { word: 'wow', chance: 0.25 };
+    case 'touch':
+      return v === 'flung' ? { word: 'wow', chance: 0.35 } : null;
     case 'uncertain':
       return v === 'error' ? { word: 'uh-oh', chance: 0.5 } : { word: 'huh', chance: 0.3 };
     case 'present':

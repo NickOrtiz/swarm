@@ -104,6 +104,17 @@ export interface HabitatBindings {
     /** Caption of each sound actually made (readable equivalent). */
     onCaption(l: (caption: string) => void): () => void;
   };
+  /** Focus sessions, timers and catch. */
+  play: {
+    status(): {
+      timer: { kind: 'focus' | 'timer'; label: string | null; remainingMs: number; totalMs: number } | null;
+      game: { streak: number; best: number; catches: number } | null;
+    };
+    startFocus(minutes: number): string | null;
+    stopTimer(): void;
+    startGame(): string | null;
+    stopGame(): void;
+  };
   speech: {
     /** 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported' */
     status(): Promise<string>;
@@ -517,6 +528,49 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   reducedBtn.addEventListener('click', () => b.setReducedMotion(!b.isReducedMotion()));
   labBtn.addEventListener('click', () => b.toggleLab());
   voiceBtn.addEventListener('click', () => void b.voice.setEnabled(!b.voice.isEnabled()));
+  // ── focus timer and catch ──────────────────────────────────────────────
+  const playMsg = h('span', { class: 'audio-msg', role: 'status' });
+  const focusBtn = h('button', { type: 'button', 'aria-pressed': 'false', title: 'A 25-minute focus session: Mote becomes a quiet hourglass. F toggles.' }, 'Focus 25 (F)');
+  const timerChip = h('span', { class: 'chip', role: 'timer', hidden: true });
+  const catchBtn = h('button', { type: 'button', 'aria-pressed': 'false', title: 'Play catch: grab the ball when Mote tosses it, then flick it back. C toggles.' }, 'Play catch (C)');
+  const gameChip = h('span', { class: 'chip', role: 'status', hidden: true });
+  focusBtn.addEventListener('click', () => {
+    if (b.play.status().timer) b.play.stopTimer();
+    else playMsg.textContent = b.play.startFocus(25) ?? '';
+  });
+  catchBtn.addEventListener('click', () => {
+    if (b.play.status().game) b.play.stopGame();
+    else playMsg.textContent = b.play.startGame() ?? '';
+  });
+  const baseTitle = document.title;
+  const clock = (ms: number) => {
+    const t = Math.ceil(ms / 1000);
+    const hh = Math.floor(t / 3600);
+    const mm = Math.floor((t % 3600) / 60);
+    const ss = String(t % 60).padStart(2, '0');
+    return hh ? `${hh}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+  };
+  const renderPlay = () => {
+    const st = b.play.status();
+    const t = st.timer;
+    timerChip.hidden = !t;
+    focusBtn.setAttribute('aria-pressed', String(t?.kind === 'focus'));
+    focusBtn.textContent = t ? (t.kind === 'focus' ? 'Stop focus (F)' : 'Stop timer') : 'Focus 25 (F)';
+    if (t) {
+      const name = t.kind === 'focus' ? 'Focus' : t.label === 'break' ? 'Break' : 'Timer';
+      const text = `${name} ${clock(t.remainingMs)}`;
+      if (timerChip.textContent !== `⏳ ${text}`) timerChip.textContent = `⏳ ${text}`;
+      // Whole minutes only for screen readers (role=timer is not announced every second).
+      timerChip.setAttribute('aria-label', `${name}: ${Math.ceil(t.remainingMs / 60_000)} minutes left`);
+      document.title = `${text} · ${baseTitle}`;
+    } else if (document.title !== baseTitle) document.title = baseTitle;
+    const g = st.game;
+    gameChip.hidden = !g;
+    catchBtn.setAttribute('aria-pressed', String(Boolean(g)));
+    catchBtn.textContent = g ? 'Stop catch (C)' : 'Play catch (C)';
+    if (g) gameChip.textContent = `● catch · streak ${g.streak} · best ${g.best}`;
+  };
+
   const offVoice = b.voice.onCaption((c) => {
     voiceCaption.textContent = `♪ ${c}`;
     clearTimeout(voiceFade);
@@ -539,6 +593,10 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         micChip,
         meter,
         netChip,
+        focusBtn,
+        timerChip,
+        catchBtn,
+        gameChip,
         weatherBtn,
         weatherChip,
         privacyBtn,
@@ -549,9 +607,10 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       h(
         'p',
         { class: 'hints' },
-        'Click to poke · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · V voice · Esc privacy stop · P resume',
+        'Click to poke · stroke slowly to pet · wiggle to tickle · drag to pick up, flick to throw · press and hold to squish · F focus · C catch · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · V voice · Esc privacy stop · P resume',
       ),
       audioMsg,
+      playMsg,
       weatherPanel,
       notesPanel,
       credits,
@@ -583,6 +642,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     meter.hidden = !a.source;
     (meter.firstElementChild as HTMLElement).style.width = `${Math.round(a.level * 100)}%`;
     audioMsg.textContent = a.error ?? (a.source === 'microphone' ? 'Listening locally for music only. Nothing is recorded or sent. Esc stops instantly.' : '');
+    renderPlay();
     speechBox.checked = b.speech.isEnabled();
     const heard = b.speech.interim();
     if (s.state === 'listening') readable.textContent = heard ? `Listening… “${heard}”` : 'Listening…';
