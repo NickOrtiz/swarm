@@ -15,6 +15,55 @@ export interface WeatherReading {
   /** Provider's observation time (ISO, local to the provider's timezone setting). */
   observedAt: string;
   provider: 'open-meteo';
+  /** Extra current details (absent if the provider omitted them). */
+  feelsLikeC?: number;
+  humidityPct?: number;
+  uvIndex?: number;
+  /** Today's outlook at this place (provider-local times, "HH:MM"). */
+  today?: DayOutlook;
+  /** Air quality, when the separate air-quality request succeeded. */
+  air?: AirQuality;
+}
+
+export interface DayOutlook {
+  highC: number;
+  lowC: number;
+  /** Max chance of precipitation today, 0–100. */
+  precipChancePct?: number;
+  uvMax?: number;
+  /** Local "HH:MM", or absent during polar day/night. */
+  sunrise?: string;
+  sunset?: string;
+}
+
+export const AQI_CATEGORIES = ['good', 'moderate', 'sensitive', 'unhealthy', 'very unhealthy', 'hazardous'] as const;
+export type AqiCategory = (typeof AQI_CATEGORIES)[number];
+
+export interface AirQuality {
+  /** US AQI (EPA scale, 0–500). */
+  usAqi: number;
+  category: AqiCategory;
+  pm25?: number;
+  observedAt: string;
+}
+
+/** EPA breakpoints: 0–50 good … 301+ hazardous. */
+export function aqiCategory(aqi: number): AqiCategory {
+  if (aqi <= 50) return 'good';
+  if (aqi <= 100) return 'moderate';
+  if (aqi <= 150) return 'sensitive';
+  if (aqi <= 200) return 'unhealthy';
+  if (aqi <= 300) return 'very unhealthy';
+  return 'hazardous';
+}
+
+/** WHO UV index bands. */
+export function uvBand(uv: number): 'low' | 'moderate' | 'high' | 'very high' | 'extreme' {
+  if (uv < 3) return 'low';
+  if (uv < 6) return 'moderate';
+  if (uv < 8) return 'high';
+  if (uv < 11) return 'very high';
+  return 'extreme';
 }
 
 /** Wind above this (km/h) turns otherwise calm weather into `wind`. */
@@ -47,7 +96,50 @@ export function parseOpenMeteoCurrent(raw: unknown): WeatherReading | null {
   const day = num(cur.is_day, 0, 1);
   const time = typeof cur.time === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(cur.time) ? cur.time.slice(0, 16) : null;
   if (code === null || t === null || w === null || day === null || time === null) return null;
-  return { condition: conditionFromWmo(code, w), code, temperatureC: t, windKmh: w, isDay: day === 1, observedAt: time, provider: 'open-meteo' };
+  const reading: WeatherReading = { condition: conditionFromWmo(code, w), code, temperatureC: t, windKmh: w, isDay: day === 1, observedAt: time, provider: 'open-meteo' };
+  const feels = num(cur.apparent_temperature, -100, 80);
+  const hum = num(cur.relative_humidity_2m, 0, 100);
+  const uv = num(cur.uv_index, 0, 25);
+  if (feels !== null) reading.feelsLikeC = feels;
+  if (hum !== null) reading.humidityPct = hum;
+  if (uv !== null) reading.uvIndex = uv;
+  const today = parseDaily((raw as { daily?: unknown }).daily);
+  if (today) reading.today = today;
+  return reading;
+}
+
+const first = (v: unknown): unknown => (Array.isArray(v) ? v[0] : undefined);
+const hhmm = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? v.slice(11, 16) : undefined);
+
+/** Today's row of an Open-Meteo `daily` block (forecast_days=1). Null if the essentials are missing. */
+function parseDaily(raw: unknown): DayOutlook | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const d = raw as Record<string, unknown>;
+  const hi = num(first(d.temperature_2m_max), -100, 70);
+  const lo = num(first(d.temperature_2m_min), -100, 70);
+  if (hi === null || lo === null || lo > hi) return null;
+  const out: DayOutlook = { highC: hi, lowC: lo };
+  const rainChance = num(first(d.precipitation_probability_max), 0, 100);
+  const uvMax = num(first(d.uv_index_max), 0, 25);
+  const rise = hhmm(first(d.sunrise));
+  const set = hhmm(first(d.sunset));
+  if (rainChance !== null) out.precipChancePct = rainChance;
+  if (uvMax !== null) out.uvMax = uvMax;
+  if (rise) out.sunrise = rise;
+  if (set) out.sunset = set;
+  return out;
+}
+
+/** Validate an Open-Meteo air-quality `current` response (US AQI). */
+export function parseAirQuality(raw: unknown): AirQuality | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const cur = (raw as { current?: Record<string, unknown> }).current;
+  if (typeof cur !== 'object' || cur === null) return null;
+  const aqi = num(cur.us_aqi, 0, 1000);
+  const time = typeof cur.time === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(cur.time) ? cur.time.slice(0, 16) : null;
+  if (aqi === null || time === null) return null;
+  const pm = num(cur.pm2_5, 0, 2000);
+  return { usAqi: Math.round(aqi), category: aqiCategory(aqi), ...(pm !== null ? { pm25: pm } : {}), observedAt: time };
 }
 
 export interface Place {

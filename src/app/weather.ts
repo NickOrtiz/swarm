@@ -1,5 +1,5 @@
 import type { KeyValueStore } from '../characters/mote';
-import { coarse, type Place, type WeatherReading } from '../perception/weather';
+import { coarse, type AirQuality, type Place, type WeatherReading } from '../perception/weather';
 
 /**
  * Opt-in local weather. Off by default. The owner chooses browser location
@@ -9,6 +9,8 @@ import { coarse, type Place, type WeatherReading } from '../perception/weather';
  */
 export interface WeatherApi {
   current(latitude: number, longitude: number): Promise<WeatherReading>;
+  /** Optional second source on the same provider; its failure never fails the weather. */
+  airQuality?(latitude: number, longitude: number): Promise<AirQuality>;
   geocode(name: string): Promise<Place[]>;
   /** Ask the host for the device position (may prompt; may fail). */
   position(): Promise<{ latitude: number; longitude: number }>;
@@ -115,8 +117,16 @@ export class WeatherController {
     if (!this.where || this.hooks.paused()) return;
     this.set({ status: 'loading', place: this.where.label });
     try {
-      const reading = await this.api.current(this.where.latitude, this.where.longitude);
+      const { latitude, longitude } = this.where;
+      const [reading, air] = await Promise.all([
+        this.api.current(latitude, longitude),
+        this.api.airQuality ? this.api.airQuality(latitude, longitude).catch(() => null) : Promise.resolve(null),
+      ]);
       if (!this.where) return; // turned off meanwhile
+      if (air) {
+        reading.air = air;
+        if (!this.state.credits.includes(CAMS)) this.set({ credits: [...this.state.credits, CAMS] });
+      }
       this.hooks.onReading(reading);
       this.set({ status: 'ok', reading, error: null });
     } catch (e) {
@@ -159,4 +169,5 @@ export class WeatherController {
 }
 
 export const OPEN_METEO = { text: 'Weather data by Open-Meteo.com', href: 'https://open-meteo.com/' };
+export const CAMS = { text: 'Air quality: Copernicus Atmosphere Monitoring Service (CAMS)', href: 'https://atmosphere.copernicus.eu/' };
 export const GEONAMES = { text: 'Location data based on GeoNames', href: 'https://www.geonames.org/' };

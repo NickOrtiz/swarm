@@ -1,4 +1,5 @@
 import type { AmbientContext, RequestResult } from '../core';
+import type { WeatherReading } from '../perception/weather';
 
 /**
  * A responder turns an owner prompt into a validated result plus, optionally,
@@ -34,6 +35,8 @@ export interface Response {
 /** What a responder may know about the moment: local time and ambient context. Never the vault or the user's data. */
 export interface ResponderContext extends AmbientContext {
   now: Date;
+  /** Live weather details from the opt-in source (forecast, sun, UV, air). Absent or null = unknown. */
+  forecast?: WeatherReading | null;
 }
 
 export interface Responder {

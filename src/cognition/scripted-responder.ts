@@ -3,6 +3,7 @@ import type { AllowedAction, Responder, ResponderContext, Response } from './res
 import { ADVICE } from './content/advice';
 import { JOKES } from './content/jokes';
 import { wordOfTheDay } from './content/words';
+import { outdoorReply, outdoorTopic } from './outdoors';
 
 /**
  * Deterministic, local, honest stand-in until knowledge and models arrive.
@@ -55,6 +56,10 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
       message: "I'm sorry. I can't fix it, but I'm here. Maybe some water, a few slow breaths, a short walk, or a message to someone you trust?",
     });
   }
+
+  // Outside: forecast, sun, UV, air — only from the live opt-in weather source.
+  const outdoor = outdoorTopic(p);
+  if (outdoor) return say(outdoorReply(outdoor, ctx));
 
   // Current context (M8): on-demand check of what's new for watched projects.
   if (has(/\b(what'?s new|anything new|new releases?|any (news|updates|releases)|check (for )?(updates|releases|news))\b|^news\b/)) {
@@ -139,14 +144,6 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
   // Things it can know locally.
   if (has(/\bwhat time\b|\btime is it\b/)) return say({ tone: 'answer', symbol: 'hourglass', message: `It's ${clock(ctx.now)}.` });
   if (has(/\bwhat day\b|\bwhat'?s the date\b|\btoday'?s date\b/)) return say({ tone: 'answer', message: dateLine(ctx) });
-  if (has(/\bweather\b|\braining\b|\bsnowing\b|\bsunny\b/)) {
-    if (!ctx.weather) return say({ tone: 'uncertain', symbol: 'cloud', message: "I can't see the weather: no weather source is connected yet, and I won't guess." });
-    return say({
-      tone: 'answer',
-      symbol: WEATHER_SYMBOL[ctx.weather.condition],
-      message: `It's ${ctx.weather.condition} out${ctx.weather.mock ? ' — but that is pretend weather from the Lab, not a real report' : ''}.`,
-    });
-  }
   if (has(/\b(help|what can you do|commands|tricks)\b/)) {
     return say({
       tone: 'answer',
@@ -180,8 +177,6 @@ function pick(seq: number, ctx: ResponderContext, n: number): number {
   const day = Math.floor(ctx.now.getTime() / 86_400_000);
   return (((seq * 7 + day * 3) % n) + n) % n;
 }
-
-const WEATHER_SYMBOL = { clear: 'sun', clouds: 'cloud', rain: 'raindrop', snow: 'snowflake', storm: 'warning', fog: 'cloud', wind: 'cloud' } as const;
 
 function greeting(ctx: ResponderContext): string {
   if (ctx.occasions.includes('new-year')) return 'Hi! Happy new year!';

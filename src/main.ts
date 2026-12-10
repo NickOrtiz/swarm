@@ -142,7 +142,7 @@ const knowledgeBindings = {
 
 // Local weather: off until the owner opts in (browser location, or a typed city).
 const weather = new WeatherController(openMeteo, storage, {
-  onReading: (r) => world.setLiveWeather(r?.condition ?? null),
+  onReading: (r) => world.setLiveWeather(r),
   paused: () => world.snapshot().state === 'stopped',
 });
 void weather.restore();

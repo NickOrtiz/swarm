@@ -240,6 +240,11 @@ if (process.env.SMOKE_NETWORK === '1') {
   check('live weather chip with Open-Meteo credit', Boolean(await until(`[...document.querySelectorAll('.chip')].some((c) => !c.hidden && /°C/.test(c.textContent)) && /Open-Meteo/.test(document.querySelector('.credits').textContent)`, 8000)));
   check('runtime got live (non-mock) weather', (await ev('(() => { const w = swarm.snapshot().context.weather; return !!w && w.mock === false; })()')) === true);
   results.push('INFO  weather: ' + (await ev(`[...document.querySelectorAll('.chip')].find((c) => /°C/.test(c.textContent)).textContent`)));
+  check('forecast details arrived (today, sunset)', (await ev(`!!swarm.liveReadingForSmoke?.today?.sunset`)) === true);
+  await until('swarm.snapshot().state === "idle"', 12000);
+  await send_('when is sunset?');
+  check('"when is sunset?" answers from the live forecast', Boolean(await until(`/sunset \\d\\d:\\d\\d/.test([...document.querySelectorAll('.convo li')].at(-1)?.textContent ?? '')`, 5000)));
+  results.push('INFO  air: ' + (await ev(`swarm.liveReadingForSmoke?.air ? 'AQI ' + swarm.liveReadingForSmoke.air.usAqi : 'no air data'`)));
   await ev(`[...document.querySelectorAll('button')].find((x) => x.textContent === 'Turn off').click()`);
   check('turn off clears weather and forgets the city', (await ev(`swarm.snapshot().context.weather === null && JSON.parse(localStorage.getItem('swarm.weather.v1')).mode === 'off'`)) === true);
 }

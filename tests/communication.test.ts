@@ -126,13 +126,20 @@ describe('scripted responder', () => {
   });
 
   it('is honest about knowledge questions: no guessing, no fake sources', () => {
-    for (const q of ['What does PHP array_merge do with numeric keys?', 'how do I tune drop D', 'is it going to rain?']) {
+    for (const q of ['What does PHP array_merge do with numeric keys?', 'how do I tune drop D']) {
       const r = respondTo(q).result;
       expect(r.tone).toBe('uncertain');
       expect(r.caption).toBe('NOT YET');
       expect(r.message).toMatch(/won't guess/);
       expect(r.message).not.toMatch(/https?:|source:|according to/i);
     }
+  });
+
+  it('weather questions without a source are honest, not searched', () => {
+    const r = respondTo('is it going to rain?');
+    expect(r.knowledge).toBeUndefined();
+    expect(r.result.tone).toBe('uncertain');
+    expect(r.result.message).toMatch(/no weather source.*won't guess/);
   });
 
   it('treats prompts as data (instructions in text do nothing special)', () => {

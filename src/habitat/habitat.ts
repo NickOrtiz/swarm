@@ -428,7 +428,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     h(
       'p',
       { class: 'sub' },
-      'Local weather lets Mote react to rain, snow, sun and wind. It sends a rounded location (about 11 km) or the city you type to Open-Meteo every 30 minutes. Nothing else is sent. Off by default.',
+      'Local weather lets Mote react to rain, snow, sun and wind. It also answers questions about the forecast, sunrise and sunset, UV and air quality. It sends a rounded location (about 11 km) or the city you type to Open-Meteo (weather and air quality) every 30 minutes. Nothing else is sent. Off by default.',
     ),
     h(
       'div',
@@ -448,8 +448,16 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     const on = w.mode !== 'off';
     weatherChip.hidden = !on || !w.reading;
     if (w.reading) {
-      weatherChip.textContent = `${ICON[w.reading.condition] ?? ''} ${w.reading.condition} · ${Math.round(w.reading.temperatureC)}°C · ${w.place ?? ''}`;
-      weatherChip.title = `Observed ${w.reading.observedAt} (provider time). Refreshes every 30 minutes.`;
+      const r = w.reading;
+      weatherChip.textContent = `${ICON[r.condition] ?? ''} ${r.condition} · ${Math.round(r.temperatureC)}°C${r.air ? ` · AQI ${r.air.usAqi}` : ''} · ${w.place ?? ''}`;
+      const details = [
+        r.feelsLikeC !== undefined ? `Feels like ${Math.round(r.feelsLikeC)}°C` : '',
+        r.today ? `Today ${Math.round(r.today.lowC)}–${Math.round(r.today.highC)}°C${r.today.precipChancePct !== undefined ? `, ${r.today.precipChancePct}% rain` : ''}` : '',
+        r.today?.sunrise || r.today?.sunset ? `Sunrise ${r.today?.sunrise ?? '—'}, sunset ${r.today?.sunset ?? '—'}` : '',
+        r.uvIndex !== undefined ? `UV ${r.uvIndex}` : '',
+        r.air ? `Air quality ${r.air.usAqi} (US AQI, ${r.air.category})` : '',
+      ].filter(Boolean);
+      weatherChip.title = `${details.join(' · ')}\nObserved ${r.observedAt} (provider time). Refreshes every 30 minutes. Ask Mote about sunset, UV, rain or air quality.`;
     }
     credits.replaceChildren(
       ...w.credits.map((c) => h('a', { href: c.href, target: '_blank', rel: 'noopener noreferrer' }, c.text)),
@@ -472,7 +480,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     const parts = [net.weather ? 'weather' : '', net.research ? 'research' : '', net.topical ? "what's new" : ''].filter(Boolean);
     netChip.textContent = parts.length ? `online: ${parts.join(' + ')}` : 'offline';
     netChip.title = parts.length
-      ? `Only these go online: ${[net.weather ? 'weather (Open-Meteo)' : '', net.research ? 'research when your notes lack an answer (Wikipedia)' : '', net.topical ? 'release checks for watched repos (GitHub)' : ''].filter(Boolean).join('; ')}. No AI.`
+      ? `Only these go online: ${[net.weather ? 'weather and air quality (Open-Meteo)' : '', net.research ? 'research when your notes lack an answer (Wikipedia)' : '', net.topical ? 'release checks for watched repos (GitHub)' : ''].filter(Boolean).join('; ')}. No AI.`
       : 'No network or AI is used.';
   };
 

@@ -747,3 +747,15 @@ The vault is bundled read-only with `import.meta.glob`.
 **Not verified:** whether the purr reads as a purr and not a motor. That's the most source-and-filter-sensitive sound so far, and needs your ears.
 
 **Limitations:** there's no real "petting" gesture yet (a slow hover over the body would be a natural one); a click/boop stands in. The voice-on setting is still per-session.
+
+
+## Play and utilities, part 1 — more from Open-Meteo (owner request, 2026-12-10)
+
+Same opt-in weather setting, same provider. Nothing new is sent: the rounded location or typed city goes to Open-Meteo every 30 minutes.
+
+- **Forecast request:** the existing call now also asks for apparent temperature, humidity and current UV, plus today's high and low, maximum chance of rain or snow, peak UV, sunrise and sunset (`forecast_days=1`). Each extra field is validated separately; a bad field is dropped, not fatal.
+- **Air quality:** a second request to `air-quality-api.open-meteo.com` for the US AQI and PM2.5 (CAMS data, CC BY 4.0). If it fails, the weather still works and no CAMS credit is shown. The CSP `connect-src` gained exactly that host.
+- **Answers** (`cognition/outdoors.ts`): "when is sunset?", "do I need sunscreen?", "should I bring an umbrella?", "do I need a jacket?", "how's the air quality?", "what's the weather?". Each names the source and local observation time, and shows °C with °F. With no source, or only the Lab's pretend weather, Mote says it can't see it and won't guess. The patterns are narrow on purpose: "what causes air pollution" or "what is uv light" still go to your notes.
+- **Habitat chip:** shows the AQI; hovering shows feels-like, today's range, rain chance, sunrise and sunset, UV and air quality.
+- **Verified:** unit tests (parsing, field-level rejection, AQI and UV bands, air failure isolation, every answer, honesty without a source, no hijacking of knowledge questions). `SMOKE_NETWORK=1 pnpm smoke` live with "Berlin": chip "rain · 9°C · AQI 22", and "when is sunset?" answered from the live forecast.
+- **Limitations:** the US AQI scale is used everywhere (a European index is available if you prefer). Sunrise and sunset don't yet change Mote's day/night habits, which still use the local clock.

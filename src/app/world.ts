@@ -31,7 +31,8 @@ import { SyntheticMusicSource, type SyntheticStyle } from '../perception/synthet
 import { MoodTracker } from '../perception/music-mood';
 import type { OpenSpeech, SpeechCapture } from '../perception/speech';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
-import { isAllowedAction, MAX_PROMPT_CHARS, type Responder, type Response } from '../cognition/responder';
+import { isAllowedAction, MAX_PROMPT_CHARS, type Responder, type ResponderContext, type Response } from '../cognition/responder';
+import type { WeatherReading } from '../perception/weather';
 import { respondTo, ScriptedResponder } from '../cognition/scripted-responder';
 import {
   assess,
@@ -228,6 +229,8 @@ export class World implements LabWorld {
   /** Lab override (mock) takes precedence over live weather. */
   private weather: { condition: WeatherCondition; mock: boolean } | null = null;
   private liveWeather: { condition: WeatherCondition; mock: boolean } | null = null;
+  /** Full live reading (forecast, sun, UV, air) for answers; never used while a mock weather overrides it. */
+  private liveReading: WeatherReading | null = null;
   private occasionOverride: string[] | null = null;
   private entryCounter = 0;
   private readonly conversationL = new Set<() => void>();
@@ -407,7 +410,7 @@ export class World implements LabWorld {
     const id = `ritual-${++this.ritualCounter}`;
     this.dispatch({ type: 'request.start', requestId: id, via: 'ritual' });
     if (this.runtime.snapshot().pendingRequest !== id) return;
-    const response = respondTo('word of the day', { now, ...s.context });
+    const response = respondTo('word of the day', this.responderContext(now));
     this.replies.push({ id, response, readyAt: this.runtime.snapshot().now + MIN_THINK_MS });
   }
 
@@ -424,11 +427,19 @@ export class World implements LabWorld {
     this.dispatch({ type: 'context.update', ...ctx });
   }
 
-  /** Live weather from an approved source (opt-in). `null` clears it. */
-  setLiveWeather(condition: WeatherCondition | null): void {
+  /** Live weather from an approved source (opt-in). `null` clears it. A bare condition is accepted for tests. */
+  setLiveWeather(reading: WeatherReading | WeatherCondition | null): void {
+    const r = typeof reading === 'string' ? null : reading;
+    const condition = typeof reading === 'string' ? reading : reading?.condition;
+    this.liveReading = r;
     this.liveWeather = condition ? { condition, mock: false } : null;
     this.syncContext();
     this.changed();
+  }
+
+  /** Dev/smoke observation of the live reading (read-only). */
+  get liveReadingForSmoke(): WeatherReading | null {
+    return this.liveReading;
   }
 
   /** Lab: pretend weather (labeled mock). `null` clears it. */
@@ -750,7 +761,7 @@ export class World implements LabWorld {
     this.dispatch({ type: 'request.start', requestId: id, via });
     if (this.runtime.snapshot().pendingRequest !== id) return 'Busy with something important (warning). Dismiss it first.';
     const startedAt = this.runtime.snapshot().now;
-    this.responder.respond(text, { now: this.clock(), ...this.runtime.snapshot().context }).then(
+    this.responder.respond(text, this.responderContext()).then(
       (response) => this.replies.push({ id, response, readyAt: startedAt + (response.knowledge && this.vault ? 0 : MIN_THINK_MS) }),
       () =>
         this.replies.push({
@@ -760,6 +771,11 @@ export class World implements LabWorld {
         }),
     );
     return null;
+  }
+
+  /** What a responder may know: local time, ambient context and (live only) the weather details. */
+  private responderContext(now = this.clock()): ResponderContext {
+    return { now, ...this.runtime.snapshot().context, forecast: this.weather ? null : this.liveReading };
   }
 
   cancelRequest(): void {

@@ -1,5 +1,5 @@
 import type { WeatherApi } from '../../app/weather';
-import { parseGeocoding, parseOpenMeteoCurrent, type Place, type WeatherReading } from '../../perception/weather';
+import { parseAirQuality, parseGeocoding, parseOpenMeteoCurrent, type AirQuality, type Place, type WeatherReading } from '../../perception/weather';
 
 /**
  * Open-Meteo (free tier, non-commercial use, no API key; CC BY 4.0 with
@@ -8,6 +8,7 @@ import { parseGeocoding, parseOpenMeteoCurrent, type Place, type WeatherReading 
  */
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search';
+const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 
 async function getJson(url: string): Promise<unknown> {
   const ctrl = new AbortController();
@@ -32,12 +33,20 @@ export const openMeteo: WeatherApi = {
     const q = new URLSearchParams({
       latitude: latitude.toFixed(1),
       longitude: longitude.toFixed(1),
-      current: 'temperature_2m,weather_code,wind_speed_10m,is_day',
+      current: 'temperature_2m,weather_code,wind_speed_10m,is_day,apparent_temperature,relative_humidity_2m,uv_index',
+      daily: 'temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset',
+      forecast_days: '1',
       timezone: 'auto',
     });
     const reading = parseOpenMeteoCurrent(await getJson(`${FORECAST}?${q}`));
     if (!reading) throw new Error('unexpected data');
     return reading;
+  },
+  async airQuality(latitude, longitude): Promise<AirQuality> {
+    const q = new URLSearchParams({ latitude: latitude.toFixed(1), longitude: longitude.toFixed(1), current: 'us_aqi,pm2_5', timezone: 'auto' });
+    const air = parseAirQuality(await getJson(`${AIR}?${q}`));
+    if (!air) throw new Error('unexpected data');
+    return air;
   },
   async geocode(name): Promise<Place[]> {
     const q = new URLSearchParams({ name, count: '5', language: 'en', format: 'json' });
