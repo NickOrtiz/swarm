@@ -106,6 +106,17 @@ check('touch is on by default and shown', /touch on/.test(await ev(`document.que
 await key('t');
 await sleep(600);
 check('T: touch off', /touch off/.test(await ev(`document.querySelector('.hud').textContent`)));
+// Touch check (J) and the recorder (N): numbers only, shown in the camera indicator, dropped by Esc.
+await key('j');
+await sleep(300);
+check('J: touch check opens with a readout', await ev(`!document.querySelector('.touch-lab').hidden && /touch paused|no hand|palm on body/.test(document.querySelector('.touch-readout').textContent)`), await ev(`document.querySelector('.touch-readout').textContent.split('\\n')[0]`));
+await key('n');
+await sleep(300);
+check('N: recording shows in the camera indicator', /recording hand points/.test(await ev(`document.querySelector('.cam-indicator').textContent`)));
+await key('n');
+await sleep(200);
+check('N again: recording stops', !/recording/.test(await ev(`document.querySelector('.cam-indicator').textContent`)));
+await key('j');
 await key('t');
 await ev(`localStorage.removeItem('swarm.stage.touch')`);
 check('sound is off until asked', /sound off/.test(await ev(`document.querySelector('.hud').textContent`)));

@@ -65,6 +65,11 @@ export class GestureRecognizer {
   private reversals: number[] = [];
   private lastDir: { x: number; y: number } | null = null;
 
+  /** When the current run of stroking began (ms), or null: for readouts, not for decisions. */
+  get strokingSince(): number | null {
+    return this.strokeSince;
+  }
+
   /** Feed one sample; returns the gestures it completes or starts (in order). */
   push(s: PointerSample): Gesture[] {
     const out: Gesture[] = [];

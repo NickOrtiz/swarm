@@ -1038,3 +1038,13 @@ The owner tried touch at the camera: approved as-is ("feels good and works well"
 **Verified:** `pnpm check`: 374 tests pass (5 new). Stage smoke: no failures, no console errors. Headless (no hand): the search costs the same (~47 ms), and the worst case drops from ~106–112 ms to ~57 ms.
 
 **Not verified:** tracking cost and detection reliability with a real hand, including at a distance, where the higher-resolution crop should help; read the HUD at the camera. The crop follows the pose model's hand. If the pose model loses the hand, the hand model falls back to the whole frame.
+
+## Touch check and recorder (owner-approved, 2026-12-11)
+
+Pet was hard to trigger at the camera, and touch had only been tuned on invented hand tracks. Built: a touch check on the Stage (**J**: every pet condition with its number, ✓/✗ and a hint, plus an on-body outline) and a recorder (**N**) for labelled takes of the exact numbers touch receives, never images. Saved only by pressing Save (a download), dropped by Esc. Replay, label checks and a tuning report live in `spatial/touch-recording.ts`. Details and how to use it: `docs/SPATIAL.md` (Touch → Touch check and recorder). Also recorded in `docs/PRESENCE.md`: the owner approved all of the presence decisions.
+
+**Verified:** `pnpm check`: 380 tests pass (6 new; 2 skip until there are recordings). Stage smoke: J, N, N again; no console errors. In Chrome: Esc drops the take in progress, and Save downloads a valid file with numbers only.
+
+**Not verified / limitations:** no real-hand recordings yet. Replay is open-loop: it uses where Mote was during recording, so if new settings change a touch (say, no poke), Mote's recorded movement doesn't change with it. The 2D cues remain (no palm direction from the pose model).
+
+**Smallest next step:** the owner records about 10 natural pets and a few that shouldn't count (rest, wave, pass, poke), saves them into `recordings/`, and we read the tuning report together, then tune.

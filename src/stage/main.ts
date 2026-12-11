@@ -17,6 +17,7 @@ import { attachOpenness, handCrop, CompanionController, HAND_TOUCH, HandTouch, s
 import { Compositor } from './compositor';
 import { GlCompositor } from './compositor-gl';
 import { maskOccupancy } from './occupancy';
+import { TouchLab } from './touch-lab';
 
 /**
  * Stage: the camera picture with Mote in it (docs/SPATIAL.md, slice S0).
@@ -174,6 +175,8 @@ const HAND_NEAR_RADII = 3;
 const FRAME_ASPECT = 16 / 9;
 /** A person mask older than this is not used to decide behind / in front (the pose outline is). */
 const MASK_FRESH_MS = 250;
+/** Where the camera picture was last drawn (CSS pixels), for overlays. */
+let lastFrame: { x: number; y: number; w: number; h: number } | null = null;
 /** Hands seen in the latest pose (for the HUD). */
 let obsHands = 0;
 
@@ -200,13 +203,17 @@ const bar = h(
   h('button', { type: 'button', onclick: toggleBacking }, 'Backing (K)'),
   h('button', { type: 'button', onclick: switchRenderer }, 'Renderer (W)'),
   h('button', { type: 'button', onclick: () => world.dispatch({ type: 'command.delight' }) }, 'Delight (D)'),
+  h('button', { type: 'button', onclick: () => lab.setOpen(!lab.open) }, 'Touch check (J)'),
   h('button', { type: 'button', onclick: () => setClean(true) }, 'Clean (H)'),
 );
-ui.append(indicator, hud, bar);
+/** Touch check (J): why touch is or isn't happening, and a recorder for labelled takes (numbers only). */
+const lab = new TouchLab(() => (state.camera ? state.camera.width / state.camera.height : FRAME_ASPECT));
+ui.append(indicator, hud, bar, lab.panel, lab.overlay);
+lab.onChange = () => refreshUi();
 
 function refreshUi(): void {
   const on = state.camera !== null;
-  indicator.textContent = on ? '● Camera on · local only' : state.starting ? '○ Starting camera…' : '○ Camera off';
+  indicator.textContent = (on ? '● Camera on · local only' : state.starting ? '○ Starting camera…' : '○ Camera off') + (lab.recording ? ' · ● recording hand points' : '');
   indicator.classList.toggle('on', on);
   startBtn.textContent = on ? 'Stop camera (Esc)' : 'Start camera';
   bar.hidden = state.clean;
@@ -320,6 +327,7 @@ function toggleTouch(): void {
 touch.enabled = storage.getItem('swarm.stage.touch') !== 'off';
 
 function stopCamera(_reason: string): void {
+  lab.stopRecording(false); // no camera, no frames: end the take (Esc drops it before this)
   releaseTouch();
   state.camera?.stop();
   state.camera = null;
@@ -350,6 +358,7 @@ bindShortcuts({
   Escape: {
     label: 'privacy stop: camera and sound off',
     down: () => {
+      lab.stopRecording(true); // privacy stop drops the take in progress
       stopCamera('privacy stop');
       void setSound(false);
     },
@@ -366,6 +375,8 @@ bindShortcuts({
   m: { label: 'mirror', down: toggleMirror },
   k: { label: 'dark backing', down: toggleBacking },
   w: { label: 'renderer: Canvas 2D / WebGL', down: switchRenderer },
+  j: { label: 'touch check (why touch is or isn\'t happening)', down: () => lab.setOpen(!lab.open) },
+  n: { label: 'record a touch take / stop (numbers only)', down: () => lab.toggleRecording() },
   h: { label: 'clean output', down: () => setClean(!state.clean) },
   d: { label: 'delight', down: () => world.dispatch({ type: 'command.delight' }) },
   ...Object.fromEntries((['smile', 'sad', 'angry', 'embarrassed', 'goofy', 'cringe'] as const).map((f, i) => [String(i + 1), { label: f, down: () => void world.submitPrompt(`make a ${f === 'smile' ? 'happy' : f} face`) }])),
@@ -430,7 +441,9 @@ startLoop((dt) => {
   const pose = companion.update(dt, obs, fresh ? maskOccupancy(m.pixels, m.mirrored, cam.width / cam.height) : null);
   state.pose = pose;
   if (obs) {
-    for (const e of touch.update(obs.t, pose, obs.person)) {
+    const touchEvents = touch.update(obs.t, pose, obs.person);
+    lab.frame(obs.t, pose, obs.person, touchEvents);
+    for (const e of touchEvents) {
       if (e.kind === 'poke') {
         world.dispatch({ type: 'interaction.poke', x: pose.x, y: pose.y });
         companion.nudge(e.dir.x * POKE_BUMP, e.dir.y * POKE_BUMP);
@@ -467,11 +480,12 @@ startLoop((dt) => {
   if (state.renderer === 'webgl' && gpu) {
     const plan = planMote(world.body, L, L, DEFAULT_PALETTE, { shadow: false });
     const g = gpu;
-    g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf));
+    lastFrame = g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf));
   } else {
     renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
-    comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
+    lastFrame = comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
   }
+  lab.render(touch.readout, performance.now(), cam ? lastFrame : null, pose, state.clean);
   // CPU time to draw a frame (GPU work runs after this, asynchronously).
   state.stats.drawMs += (performance.now() - t0 - state.stats.drawMs) * 0.1;
 

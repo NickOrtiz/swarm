@@ -95,6 +95,35 @@ export function attachOpenness(person: PersonPose, shapes: readonly HandShape[],
   return { ...person, hands };
 }
 
+/**
+ * Why touch is (or isn't) happening, for a readout on the Stage (J). Read-only: it reports
+ * the same numbers the detector decides with and never changes a decision.
+ */
+export interface TouchReadout {
+  t: number;
+  /** Why touch is closed right now, or null when it's open. */
+  blocked: 'off' | 'tracking' | 'crossing' | 'behind' | null;
+  state: 'pet' | 'hold' | null;
+  /** The hand nearest the character (the one that would pet), or null. */
+  hand: {
+    id: number;
+    /** Palm distance from the character's centre, in character radii (on the body within `HAND_TOUCH.onBody`). */
+    distance: number;
+    /** How far the palm moved in the last `HAND_TOUCH.strokeWindowMs`, in radii (needs `HAND_TOUCH.strokeSpan`). */
+    span: number;
+    /** Palm speed, in radii per second (petting band: `HAND_GESTURES.petMin`–`petMax`). */
+    speed: number;
+    /** How long the current stroke has lasted, ms (pet starts at `HAND_GESTURES.petAfter`). */
+    strokingMs: number;
+    grip: 'open' | 'fist' | null;
+    confidence: number;
+    /** The palm in display coordinates (filtered), for drawing. */
+    palm: Pt;
+  } | null;
+  /** When the last poke was (ms), or null. */
+  lastPoke: number | null;
+}
+
 interface HandTrack {
   tip: { x: OneEuro; y: OneEuro };
   palm: { x: OneEuro; y: OneEuro };
@@ -126,6 +155,9 @@ export class HandTouch {
   private holdHand: number | null = null;
   /** The nearest hand close to the character (display coordinates), or null. */
   attention: Pt | null = null;
+  /** The latest readout (see TouchReadout). */
+  readout: TouchReadout = { t: 0, blocked: null, state: null, hand: null, lastPoke: null };
+  private prevNear: { t: number; id: number; x: number; y: number } | null = null;
 
   constructor(private readonly aspect = 16 / 9) {}
 
@@ -153,13 +185,18 @@ export class HandTouch {
     this.lastT = t;
     const out: HandTouchEvent[] = [];
     const open = this.enabled && char.tracking === 'ok' && !char.crossing && char.behind === 0;
+    const lastPoke = Number.isFinite(this.lastPoke) ? this.lastPoke : null;
     if (!open) {
       this.endHold(out, null);
       this.endPet(t, out);
       this.hands.clear();
       this.attention = null;
+      this.prevNear = null;
+      const blocked = !this.enabled ? 'off' : char.tracking !== 'ok' ? 'tracking' : char.crossing ? 'crossing' : 'behind';
+      this.readout = { t, blocked, state: null, hand: null, lastPoke };
       return out;
     }
+    this.readout = { t, blocked: null, state: this.touching, hand: null, lastPoke };
     const radius = Math.max(1e-3, char.size / 2);
     const toUnits = (p: Pt) => ({ x: (p.x - char.x) / radius, y: (p.y - char.y) / this.aspect / radius });
 
@@ -224,6 +261,8 @@ export class HandTouch {
     }
     if (!near) {
       this.endPet(t, out);
+      this.prevNear = null;
+      this.readout = { ...this.readout, state: this.touching, lastPoke: Number.isFinite(this.lastPoke) ? this.lastPoke : null };
       return out;
     }
     if (this.petHand !== null && near.id !== this.petHand) this.endPet(t, out);
@@ -243,6 +282,21 @@ export class HandTouch {
         out.push({ kind: 'end', touch: 'pet' });
       }
     }
+    // Readout: the same numbers the recognizer just used (speed between this sample and the last).
+    const prev = this.prevNear;
+    const speed = prev && prev.id === near.id && t > prev.t ? Math.hypot(near.x - prev.x, near.y - prev.y) / ((t - prev.t) / 1000) : 0;
+    this.prevNear = { t, id: near.id, x: near.x, y: near.y };
+    const since = this.gestures.strokingSince;
+    const nh = this.hands.get(near.id)!;
+    const disp = nh.dispTrail.at(-1)!;
+    const seen = person?.hands?.find((x) => x.id === near.id);
+    this.readout = {
+      t,
+      blocked: null,
+      state: this.touching,
+      lastPoke: Number.isFinite(this.lastPoke) ? this.lastPoke : null,
+      hand: { id: near.id, distance: near.d, span, speed, strokingMs: since === null ? 0 : t - since, grip: nh.grip, confidence: seen?.confidence ?? 0, palm: { x: disp.x, y: disp.y } },
+    };
     return out;
   }
 
