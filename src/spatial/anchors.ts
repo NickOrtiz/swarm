@@ -11,8 +11,16 @@ export interface BodyAnchors {
   right: Pt;
   /** The head: a trip from one side to the other passes behind it. */
   head: Pt;
+  /** Midpoint between the shoulders. */
+  torso: Pt;
   /** Apparent shoulder width as a fraction of frame width: a relative depth/scale cue. */
   span: number;
+  /**
+   * Nose to the shoulder line, vertically, in the same units as span. It stays put when the
+   * person turns sideways (the shoulders foreshorten, the neck doesn't), so the two together
+   * tell turning apart from stepping back.
+   */
+  neck: number;
   confidence: number;
 }
 
@@ -31,7 +39,30 @@ export function bodyAnchors(p: PersonPose, aspect: number): BodyAnchors {
     left: back({ x: L.x - out, y: L.y - up }),
     right: back({ x: R.x + out, y: R.y - up }),
     head,
+    torso: back({ x: (L.x + R.x) / 2, y: (L.y + R.y) / 2 }),
     span: w / aspect,
+    neck: Math.max(0.005, (L.y + R.y) / 2 - N.y) / aspect,
     confidence: p.confidence,
   };
+}
+
+/**
+ * Rough outline of a person from their pose, for when no person mask is at hand: a head
+ * circle and a body from the top of the shoulders down to the bottom of the frame, wide
+ * enough for arms at the sides. Does a disc (centre c, radius r, both normalized; r in frame
+ * widths) touch it? A raised arm isn't in it: the person mask covers that when it is fresh.
+ */
+export function discTouchesBody(a: Pick<BodyAnchors, 'head' | 'torso' | 'span'>, c: Pt, r: number, aspect: number): boolean {
+  const w = a.span * aspect; // shoulder width, square units
+  const R = r * aspect;
+  const P = { x: c.x * aspect, y: c.y };
+  const H = { x: a.head.x * aspect, y: a.head.y };
+  if (Math.hypot(P.x - H.x, P.y - H.y) < R + 0.5 * w) return true;
+  const T = { x: a.torso.x * aspect, y: a.torso.y };
+  const left = T.x - 0.65 * w; // shoulders are ±0.5 w; arms hang a little outside them
+  const right = T.x + 0.65 * w;
+  const top = T.y - 0.1 * w; // the top of the shoulders, just above the joints
+  const dx = Math.max(left - P.x, 0, P.x - right);
+  const dy = Math.max(top - P.y, 0);
+  return Math.hypot(dx, dy) < R;
 }

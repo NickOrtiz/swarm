@@ -9,8 +9,9 @@ import { h } from '../hosts/browser/dom';
 import { bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
 import { LocalVision } from '../hosts/browser/vision-mediapipe';
-import { CompanionController, type SpatialPose, type VisionObservation } from '../spatial';
+import { CompanionController, sanitizeSpatialProfile, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
+import { maskOccupancy } from './occupancy';
 
 /**
  * Stage: the camera picture with Mote in it (docs/SPATIAL.md, slice S0).
@@ -29,7 +30,13 @@ const surface = new CanvasSurface(canvas, () => {});
 const comp = new Compositor();
 const layer = document.createElement('canvas');
 const lctx = layer.getContext('2d')!;
-const companion = new CompanionController(MOTE_SPATIAL);
+const PROFILE_KEY = spatialProfileKey('mote');
+const loadProfile = () => sanitizeSpatialProfile(parseJson(storage.getItem(PROFILE_KEY)), MOTE_SPATIAL);
+const companion = new CompanionController(loadProfile());
+// Movement tuned in the Laboratory (another window) applies here at once.
+window.addEventListener('storage', (e) => {
+  if (e.key === PROFILE_KEY) companion.profile = loadProfile();
+});
 
 const state = {
   camera: null as OpenCamera | null,
@@ -43,7 +50,11 @@ const state = {
   timings: [] as string[],
   stats: { fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
   pose: null as SpatialPose | null,
+  /** The latest person mask, kept only in memory and only while it is fresh enough to steer by. */
+  mask: null as { pixels: ImageData; at: number; mirrored: boolean } | null,
 };
+/** A person mask older than this is not used to decide behind / in front (the pose outline is). */
+const MASK_FRESH_MS = 250;
 
 // ── UI: a camera indicator that is always visible, and a control strip (H hides it) ──
 const ui = document.getElementById('stage-ui')!;
@@ -56,6 +67,8 @@ const bar = h(
   { class: 'bar' },
   startBtn,
   camSel,
+  h('button', { type: 'button', onclick: () => toggleIntent('follow_user') }, 'Follow (G)'),
+  h('button', { type: 'button', onclick: () => toggleIntent('hold_position') }, 'Hold here (P)'),
   h('button', { type: 'button', onclick: () => companion.setIntent({ kind: 'navigate_behind_user' }) }, 'Go behind (B)'),
   h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
@@ -113,6 +126,7 @@ async function startCamera(): Promise<void> {
 function stopCamera(_reason: string): void {
   state.camera?.stop();
   state.camera = null;
+  state.mask = null;
   comp.clearMask();
   refreshUi();
 }
@@ -120,6 +134,11 @@ function stopCamera(_reason: string): void {
 function toggleMirror(): void {
   state.mirrored = !state.mirrored;
   storage.setItem('swarm.stage.mirror', state.mirrored ? 'on' : 'off');
+}
+/** Follow and hold are toggles: pressing again goes back to hovering by a shoulder. */
+function toggleIntent(kind: 'follow_user' | 'hold_position'): void {
+  const next: SpatialIntent = companion.currentIntent === kind ? { kind: 'hover_near_user' } : { kind };
+  companion.setIntent(next);
 }
 function toggleStayBehind(): void {
   companion.stayBehind = !companion.stayBehind;
@@ -131,6 +150,9 @@ function setClean(on: boolean): void {
 
 bindShortcuts({
   Escape: { label: 'privacy stop: camera off', down: () => stopCamera('privacy stop') },
+  g: { label: 'follow me (again: hover)', down: () => toggleIntent('follow_user') },
+  p: { label: 'hold here (again: hover)', down: () => toggleIntent('hold_position') },
+  r: { label: 'take a new distance reference', down: () => companion.resetDepthReference() },
   b: { label: 'go behind to the other side', down: () => companion.setIntent({ kind: 'navigate_behind_user' }) },
   f: { label: 'stay behind', down: toggleStayBehind },
   m: { label: 'mirror', down: toggleMirror },
@@ -157,6 +179,7 @@ startLoop((dt) => {
     if (needMask && state.visionTick % 2 === 1) {
       const r = v.mask(src, performance.now());
       comp.setMask(r.mask);
+      if (r.mask) state.mask = { pixels: r.mask, at: performance.now(), mirrored: state.mirrored };
       state.stats.maskMs += (r.ms - state.stats.maskMs) * 0.2;
     } else {
       const r = v.pose(src, performance.now(), state.mirrored);
@@ -165,7 +188,10 @@ startLoop((dt) => {
     }
     state.stats.visionFrames++;
   }
-  const pose = companion.update(dt, obs);
+  const m = state.mask;
+  const fresh = m && cam && m.mirrored === state.mirrored && performance.now() - m.at < MASK_FRESH_MS;
+  if (m && !fresh) state.mask = null;
+  const pose = companion.update(dt, obs, fresh ? maskOccupancy(m.pixels, m.mirrored, cam.width / cam.height) : null);
   state.pose = pose;
 
   // Mote draws itself into a square layer sized so it renders near 1:1 on screen.
@@ -191,7 +217,8 @@ startLoop((dt) => {
       cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
-      `tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
+      `${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
+      `distance ${pose.userDepth === null ? 'measuring…' : `×${pose.userDepth.toFixed(2)} of start (R resets)`}`,
       state.error ? `error: ${state.error}` : '',
     ]
       .filter(Boolean)

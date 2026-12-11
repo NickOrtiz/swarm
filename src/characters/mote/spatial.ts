@@ -8,6 +8,7 @@ import type { SpatialProfile } from '../../spatial';
 export const MOTE_SPATIAL: SpatialProfile = {
   stiffness: 14,
   damping: 0.62,
+  followLag: 0.45,
   crossMs: 2600,
   bob: 0.06,
   bobHz: 0.45,

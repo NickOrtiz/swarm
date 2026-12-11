@@ -5,7 +5,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import './styles.css';
 import { World } from './app/world';
-import { DEFAULT_TUNING, renderMote, sanitizeTuning } from './characters/mote';
+import { DEFAULT_TUNING, MOTE_SPATIAL, renderMote, sanitizeTuning } from './characters/mote';
 import { mountHabitat } from './habitat/habitat';
 import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
@@ -33,6 +33,8 @@ import {
 } from './hosts/browser/vault-folder';
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
+import type { LabStageTuning } from './laboratory/types';
+import { SPATIAL_PROFILE_CONTROLS, sanitizeSpatialProfile, spatialProfileKey } from './spatial';
 import { SoundPlayer } from './hosts/browser/sound-player';
 import { createVoiceLab } from './app/voice-lab';
 import { describeReading } from './perception/pitch';
@@ -264,7 +266,14 @@ const habitat = mountHabitat(habitatEl, {
     interim: () => world.speechInterim,
   },
 });
-mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoice) });
+const stageTuning: LabStageTuning = {
+  characterName: 'Mote',
+  controls: SPATIAL_PROFILE_CONTROLS,
+  get: () => ({ ...sanitizeSpatialProfile(parseJson(storage.getItem(spatialProfileKey('mote'))), MOTE_SPATIAL) }),
+  set: (v) => storage.setItem(spatialProfileKey('mote'), JSON.stringify(sanitizeSpatialProfile(v, MOTE_SPATIAL))),
+  reset: () => storage.setItem(spatialProfileKey('mote'), JSON.stringify(MOTE_SPATIAL)),
+};
+mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoice), stage: stageTuning });
 setLab(labOpen);
 
 const surface = new CanvasSurface(habitat.canvas, (w, h) => world.setViewport(w, h));

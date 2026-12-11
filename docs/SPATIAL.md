@@ -100,7 +100,7 @@ Latency matters for calls: the target is that tracking and compositing add no mo
 | Slice | Delivers | Gate |
 |---|---|---|
 | S0 — Feasibility spike | Camera in the browser, pose and person mask, Mote composited behind and in front of the person; fps measured on this laptop | Occlusion looks convincing; frame rate is usable (target ≥ 24 fps at 720p) |
-| S1 — Stage and output | Stage view, camera picker and resolution, camera privacy controls, OBS window capture → virtual camera checked in Zoom or Meet | Owner sees Mote in a call |
+| S1 — Stage and output | Stage view, camera picker and resolution, camera privacy controls, OBS window capture → virtual camera checked in Zoom or Meet | Owner sees Mote in a call. **Deferred (2026-12-10):** the owner sets up OBS themselves; the Stage view, camera picker and privacy controls were built in S0; resolution choice is still open |
 | S2 — Spatial core | Spatial model and controller; body anchors; `hover_near_user`, `follow_user`, `navigate_behind_user`, `hold_position`; smoothing and resilience; deterministic tests | POC steps 2–4 |
 | S3 — Room depth | Depth scan, derived background regions, `explore_background`, `observe_region`, `return_to_user`, scene occlusion | POC step 5, in two different rooms |
 | S4 — Characters in space | Spatial profiles for Mote, Iris and Void; in-place transformations; summon by voice, key or gesture | POC step 6; the acceptance list |
@@ -126,7 +126,22 @@ Measured headless on this laptop (Chrome, ANGLE Metal on Iris Plus, Chrome's fak
 
 Models alternate one per camera frame, and the mask runs only while Mote is behind (or crossing behind) the person. Vision stays on the main thread: an earlier attempt in this spike found a worker slower here (not re-measured since).
 
-**Owner check (2026-12-10, real webcam):** occlusion "not perfect but convincing enough for a first run". Gate passed for occlusion. **Not yet recorded:** frame rates with a real person in frame (the Stage HUD shows them; pose costs more while tracking). Note them on the next run; if they fall below 24 fps, deal with that before S2.
+**Owner check (2026-12-10, real webcam):** occlusion "not perfect but convincing enough for a first run". Gate passed for occlusion. **Not yet recorded:** frame rates with a real person in frame (the Stage HUD shows them; pose costs more while tracking). Note them on the next run; if they fall below 24 fps, deal with that before S3.
+
+## S2 results (2026-12-10)
+
+Most of S2 landed with S0 (hover by the roomier shoulder, spring motion, One Euro smoothing, the trip behind, going around at the frame edge, hold-then-ease on tracking loss). Added to finish it:
+
+- **`follow_user`** (Stage key **G**; again → hover): lags more than hover (`followLag`), and when you keep moving across the frame (over 0.06 frame widths/s for 350 ms) it goes round behind you to the trailing side, so it comes after you. Standing still or swaying doesn't set it off.
+- **`hold_position`** (key **P**; again → hover): stays where it is in the frame while you move, and keeps holding if tracking drops. Any other intent releases it.
+- **Your distance from the camera** (`userDepth`, HUD "distance ×…"): relative to where you were when first seen (median of the first ~20 sightings; **R** takes a new reference). It uses the shoulder width or the nose-to-shoulder height, whichever is larger, so turning sideways isn't read as stepping back. Mote's own `depth` is a little further than yours while it's behind you. Its size uses the same turn-robust cue. This is the "person depth" that S3 compares against the room's depth.
+- **Movement tuning in the Laboratory** (Stage section: snap, settle, follow lag, trip time, bob, bob rate, size): saved per character, made safe (clamped), and applied live in an open Stage window. **Reset movement to approved** restores `MOTE_SPATIAL`. `followLag: 0.45` was added to Mote's profile; the other values are unchanged.
+
+- **Fix after the owner's test (two people): it faded through the body coming back from behind.** The order (behind / in front) followed the trip's progress, but Mote lags its target on a spring, so it was still over the person when it came to the front. Now the order changes **only while Mote is clear of the person** (where the change is invisible) and holds while it overlaps. "Clear" comes from the fresh person mask (so a raised arm or a second person counts) and falls back to a pose-based outline (head plus shoulders-and-arms) when no mask is fresh. If Mote overlaps someone when a trip starts, it passes in front instead of fading.
+
+Tests: 10 new deterministic tests on synthetic landmark tracks (18 spatial tests in all); the Stage smoke test covers G, P, the distance readout and live tuning from another window.
+
+**Limitations:** distance is relative, not metric, and assumes the camera doesn't move (press R after moving it or the chair). Looking down while also turning can still read as a little further away. Follow's trailing side comes from head movement only. Not yet tried with the owner at the camera.
 
 ## Technology to evaluate (S0)
 

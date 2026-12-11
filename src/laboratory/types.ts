@@ -34,6 +34,19 @@ export interface LabAudioStatus {
   microphoneAvailable: boolean;
 }
 
+/**
+ * Movement settings for the Stage (docs/SPATIAL.md), supplied by the composition root.
+ * Changes are saved and applied live in an open Stage window.
+ */
+export interface LabStageTuning {
+  readonly characterName: string;
+  readonly controls: ReadonlyArray<LabControl>;
+  get(): Record<string, number>;
+  set(values: Record<string, number>): void;
+  /** Back to the character's approved profile. */
+  reset(): void;
+}
+
 export interface LabWorld {
   readonly characterName: string;
   readonly seed: number;

@@ -21,6 +21,15 @@ export interface PersonPose {
   confidence: number;
 }
 
+/**
+ * What perception knows about where the person is in the picture, finer than the pose:
+ * typically backed by the person mask. Coordinates are normalized display coordinates;
+ * r is in frame widths.
+ */
+export interface PersonOccupancy {
+  touches(c: Pt, r: number): boolean;
+}
+
 export interface VisionObservation {
   /** Milliseconds on the host clock. */
   t: number;

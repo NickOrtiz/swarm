@@ -62,6 +62,22 @@ console.log('INFO  ' + stats);
 console.log('INFO  start-up: ' + (await ev('swarmStage.state.timings.join(", ")')));
 const s = JSON.parse(stats);
 check('vision runs every camera frame', s.visionFps > 5, `${s.visionFps.toFixed(1)} fps`);
+const key = async (k) => {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: `Key${k.toUpperCase()}`, text: k });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: `Key${k.toUpperCase()}` });
+};
+await key('g');
+check('G: follow', (await ev('swarmStage.companion.currentIntent')) === 'follow_user');
+await key('p');
+check('P: hold here', (await ev('swarmStage.companion.currentIntent')) === 'hold_position');
+await key('p');
+check('P again: back to hovering', (await ev('swarmStage.companion.currentIntent')) === 'hover_near_user');
+check('HUD shows the distance readout', /distance /.test(await ev(`document.querySelector('.hud').textContent`)));
+// Live tuning: another same-origin document (as the Laboratory window would) saves a profile.
+await ev(`new Promise((r) => { const f = document.createElement('iframe'); f.src = '/src/stage/stage.css'; f.onload = () => { f.contentWindow.localStorage.setItem('swarm.stage.spatial.mote.v1', JSON.stringify({ stiffness: 30, bob: 99 })); setTimeout(() => { f.remove(); r(); }, 200); }; document.body.append(f); })`);
+const tuned = JSON.parse(await ev('JSON.stringify(swarmStage.companion.profile)'));
+check('movement tuned elsewhere applies live, made safe', tuned.stiffness === 30 && tuned.bob === 0.2, JSON.stringify(tuned));
+await ev(`localStorage.removeItem('swarm.stage.spatial.mote.v1')`);
 if (process.env.SMOKE_SHOTS) {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   writeFileSync(join(process.env.SMOKE_SHOTS, 'stage.png'), Buffer.from(r.result.data, 'base64'));

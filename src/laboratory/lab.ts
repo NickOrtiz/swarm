@@ -1,6 +1,6 @@
 import { parseScenario, parseTimedEvents, type HumorFrequency, type InputEvent, type Scenario, type TraceEntry } from '../core';
 import { downloadText, h } from '../hosts/browser/dom';
-import type { LabVoice, LabWorld, TuningValues } from './types';
+import type { LabStageTuning, LabVoice, LabWorld, TuningValues } from './types';
 import { mountVoiceLab } from './voice-lab';
 
 /**
@@ -8,7 +8,7 @@ import { mountVoiceLab } from './voice-lab';
  * replay, recording and a timeline. Character-independent: everything
  * character-specific arrives through LabWorld.
  */
-export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { voice?: LabVoice } = {}): () => void {
+export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { voice?: LabVoice; stage?: LabStageTuning } = {}): () => void {
   const cleanups: Array<() => void> = [];
   const voiceLab = extras.voice ? mountVoiceLab(extras.voice) : null;
   if (voiceLab) cleanups.push(voiceLab.cleanup);
@@ -349,10 +349,37 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
   refreshIris();
   setTimeout(refreshIris, 1500); // voices load asynchronously in some browsers
   // ── Stage (spatial embodiment, S0) ───────────────────────────────────────
+  const stageSliders = new Map<string, { input: HTMLInputElement; out: HTMLOutputElement }>();
+  const st = extras.stage;
+  const stageRows = (st?.controls ?? []).map((c) => {
+    const id = `stage-${c.key}`;
+    const input = h('input', {
+      id,
+      type: 'range',
+      min: c.min,
+      max: c.max,
+      step: c.step,
+      'aria-describedby': `${id}-hint`,
+      oninput: () => {
+        st!.set({ ...st!.get(), [c.key]: Number(input.value) });
+        out.value = fmt(Number(input.value));
+      },
+    });
+    const out = h('output', { for: id, class: 'mono' });
+    stageSliders.set(c.key, { input, out });
+    return h('div', { class: 'slider' }, h('label', { for: id }, c.label), input, out, h('small', { id: `${id}-hint` }, c.hint));
+  });
   const stage = section(
     'Stage (camera)',
     h('p', { class: 'sub' }, 'Opens a separate window with your camera picture and Mote in it, for OBS to capture (Window Capture, then Virtual Camera for Zoom or Meet). The camera starts only when you press Start camera there; vision runs on this machine; nothing is recorded or uploaded. Esc in that window stops the camera. First run: pnpm vision:setup.'),
     h('div', { class: 'grid-buttons' }, h('button', { type: 'button', onclick: () => void window.open('/stage.html', 'swarm-stage', 'width=1280,height=760') }, 'Open Stage')),
+    ...(st
+      ? [
+          h('p', { class: 'sub' }, `How ${st.characterName} moves around you there. Changes apply live in an open Stage window.`),
+          ...stageRows,
+          h('div', { class: 'grid-buttons' }, btn('Reset movement to approved', () => st.reset())),
+        ]
+      : []),
   );
   // ── Void (guest character) ───────────────────────────────────────────────
   const voidInfo = h('p', { class: 'sub mono' });
@@ -532,6 +559,13 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
       out.value = fmt(Number(t[key]));
     }
     reduced.checked = Boolean(t.reducedMotion);
+    if (st) {
+      const sv = st.get();
+      for (const [key, { input, out }] of stageSliders) {
+        if (document.activeElement !== input) input.value = String(sv[key]);
+        out.value = fmt(Number(sv[key]));
+      }
+    }
     pause.checked = world.paused;
     if (document.activeElement !== seedInput) seedInput.value = String(world.seed);
     recBtn.textContent = world.recording ? '■ Stop recording' : '● Record';
