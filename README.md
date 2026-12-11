@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme-banner.jpg" alt="mote — Swarm / Character 001. A small form of intelligence. Beside the wordmark, Mote: a soft glowing cluster of linked particles." width="100%">
+  <img src="docs/assets/readme-banner.jpg" alt="mote — Swarm / Character 001. A small form of intelligence. Beside the wordmark, Mote: an open sphere of glowing dots joined by faint lines, mostly blue-white with a few mint and orchid." width="100%">
 </p>
 
 **Swarm** is a platform for embodied intelligence: characters that live on your screen, react to you and the world around them, and help you think, learn and make things.
