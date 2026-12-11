@@ -1,6 +1,7 @@
 /* The Stage: a full-window picture for OBS. Controls float on top and hide with H. */
 html, body.stage-page { margin: 0; height: 100%; background: #000; overflow: hidden; }
-#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#stage, #stage-gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#stage[hidden], #stage-gl[hidden] { display: none; }
 #stage-ui { font: 13px/1.35 'Space Grotesk', system-ui, sans-serif; color: #e1eefc; }
 .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 .cam-indicator {

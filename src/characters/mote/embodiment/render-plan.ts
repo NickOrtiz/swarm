@@ -1,0 +1,330 @@
+import { unitPx, type MoteBody } from './body';
+
+/**
+ * Mote's look, decided once per frame and drawn by any renderer (Canvas 2D,
+ * WebGL2). Headless: reads body state, never mutates it, and touches no DOM.
+ *
+ * Look (director direction, 2026-12-08): a dark vignette stage; dots in a
+ * white → blue-white range with a few neon pink/green ones; a soft glow; and
+ * faint graph-style links between neighbouring dots. Glow, links and colour
+ * variety are tunable in the Laboratory. Cyan stays reserved for meaning
+ * (the retrieval result dot), and meaning never depends on colour alone.
+ *
+ * Every renderer draws the plan in this order: aura, floor shadow, links,
+ * dots (additive: glow then core), alternate results, the result dot.
+ */
+export type RGB = [number, number, number];
+
+export interface MotePalette {
+  /** Vignette edge colour (also the page background). */
+  background: string;
+  /** Vignette centre colour. */
+  backgroundCenter: string;
+  particle: RGB;
+  /** Blue-white end of the main range. */
+  cool: RGB;
+  neonPink: RGB;
+  neonGreen: RGB;
+  /** Semantic accent (retrieval result). */
+  accent: RGB;
+}
+
+export const DEFAULT_PALETTE: MotePalette = {
+  // Brand palette (Mote visual identity): Midnight Field, Deep Atmosphere,
+  // Soft Light, Halo Blue, Accent Orchid, Signal Mint.
+  background: '#080d19',
+  backgroundCenter: '#111823',
+  particle: [232, 242, 253],
+  cool: [155, 201, 255],
+  neonPink: [233, 163, 221],
+  neonGreen: [115, 234, 197],
+  accent: [115, 234, 197],
+};
+
+/**
+ * The glow profile: alpha at fractions of the glow radius (piecewise linear).
+ * Canvas bakes it into a sprite; WebGL evaluates it per pixel.
+ */
+export const GLOW_STOPS: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [0.18, 0.5],
+  [0.5, 0.12],
+  [1, 0],
+];
+
+/** A soft light: a radial ramp from `alpha` at the centre (or at the hole's rim) to 0 at `r`. */
+export interface AuraDraw {
+  x: number;
+  y: number;
+  r: number;
+  rgb: RGB;
+  alpha: number;
+  /** 0..0.8 of `r` left unlit at the centre (a figure built around an absence). */
+  hole: number;
+}
+
+export interface ShadowDraw {
+  x: number;
+  y: number;
+  rx: number;
+  /** Vertical squash of the ellipse (ry = rx × squash). */
+  squash: number;
+  rgb: RGB;
+  alpha: number;
+}
+
+export interface LinkBucket {
+  alpha: number;
+  /** x0, y0, x1, y1 per segment. */
+  segs: number[];
+}
+
+export interface DotDraw {
+  x: number;
+  y: number;
+  r: number;
+  rgb: RGB;
+  alpha: number;
+  /** Glow radius and alpha; glowAlpha 0 means no glow. */
+  glowR: number;
+  glowAlpha: number;
+}
+
+export interface DiscDraw {
+  x: number;
+  y: number;
+  r: number;
+  rgb: RGB;
+  alpha: number;
+}
+
+/** The retrieval result dot's signature: heartbeat halo, ripple ring, orbiting sparks, core. */
+export interface ResultDraw {
+  /** Halo: accent ramp from alpha at the centre to 0 at r. */
+  halo: { x: number; y: number; r: number; alpha: number } | null;
+  ring: { x: number; y: number; r: number; width: number; alpha: number } | null;
+  sparks: DiscDraw[];
+  core: DiscDraw;
+  accent: RGB;
+}
+
+export interface MotePlan {
+  width: number;
+  height: number;
+  aura: AuraDraw | null;
+  shadow: ShadowDraw | null;
+  links: { width: number; rgb: RGB; buckets: LinkBucket[] };
+  dots: DotDraw[];
+  alternates: DiscDraw[];
+  result: ResultDraw | null;
+}
+
+export interface PlanOptions {
+  /** Draw the soft floor shadow (off when composited in mid-air over video). */
+  shadow?: boolean;
+}
+
+const COOL_STEPS = 6;
+
+/** Stable per-dot colour index: 0..COOL_STEPS-1 along white→blue-white, then pink, then green. */
+function toneIndex(id: number, variety: number): number {
+  const a = hash(id, 0x9e3779b1);
+  const neon = 0.1 * variety; // ≤ 10% of dots at full variety
+  if (a < neon / 2) return COOL_STEPS;
+  if (a < neon) return COOL_STEPS + 1;
+  const t = Math.min(1, hash(id, 0x85ebca6b) ** 1.4 * variety * 1.8);
+  return Math.round(t * (COOL_STEPS - 1));
+}
+
+function hash(n: number, salt: number): number {
+  let h = Math.imul(n ^ salt, 0x27d4eb2d);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x165667b1);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function toneColors(pal: MotePalette): RGB[] {
+  const out: RGB[] = [];
+  for (let i = 0; i < COOL_STEPS; i++) {
+    const t = i / (COOL_STEPS - 1);
+    out.push(pal.particle.map((c, k) => Math.round(c + (pal.cool[k]! - c) * t)) as RGB);
+  }
+  out.push(pal.neonPink, pal.neonGreen);
+  return out;
+}
+
+const LINK_BUCKETS = 5;
+const MAX_LINKS = 3;
+
+export function planMote(body: MoteBody, widthPx: number, heightPx: number, palette: MotePalette = DEFAULT_PALETTE, options: PlanOptions = {}): MotePlan {
+  const u = unitPx(widthPx, heightPx);
+  const cam = body.camera;
+  const zoom = cam.zoom;
+  // World → screen, with the camera centring on (and magnifying) a focus point.
+  const sx = (x: number) => widthPx / 2 + (x - cam.x) * zoom * u;
+  const sy = (y: number) => heightPx / 2 + (y - cam.y) * zoom * u;
+  const base = Math.max(0.9, u * 0.021) * Math.sqrt(zoom);
+  const b = body.brightness;
+  const look = body.look;
+  const tones = toneColors(palette);
+  const c = body.center;
+
+  // Aura: a faint cool light behind the body that follows it (a guest's own light while one fronts).
+  let aura: AuraDraw | null = null;
+  const fAmt = body.formationAmount;
+  const fGlow = body.formationGlow;
+  const auraRgb = fGlow ? mix(palette.cool, fGlow, fAmt) : palette.cool;
+  if (look.glow > 0.01 || fAmt > 0.01) {
+    // A guest's light swells with its voice.
+    const fv = body.formationVoice;
+    const ar0 = u * zoom * (1.6 + fAmt * (0.6 + 0.35 * fv));
+    // A figure built around an absence (a black hole) leaves its centre unlit.
+    const hole = Math.min(0.8, ((body.formationHole * u * zoom) / ar0) * fAmt);
+    aura = { x: sx(c.x), y: sy(c.y), r: ar0, rgb: auraRgb, alpha: round3((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b), hole: hole > 0.01 ? hole : 0 };
+  }
+
+  // Ground shadow: a faint soft ellipse under the body that shrinks and fades
+  // as Mote leaves the ground, so hops and jumps read as height.
+  let shadow: ShadowDraw | null = null;
+  const lift = Math.max(0, -c.y);
+  const shadowAlpha = (0.09 * b) / (1 + 1.5 * lift) / zoom ** 2;
+  if (shadowAlpha > 0.005 && options.shadow !== false) {
+    shadow = { x: sx(c.x), y: sy(1.3), rx: u * zoom * (0.95 - Math.min(0.35, lift * 0.25)), squash: 0.16, rgb: palette.cool, alpha: round3(shadowAlpha) };
+  }
+
+  const parts = body.particles;
+  const n = parts.length;
+
+  // Links: faint lines between near neighbours (graph-style), at most a few per dot.
+  // They quiet down while the dots form a sign so lettering stays readable.
+  const buckets: LinkBucket[] = [];
+  const linkStrength = look.links * (1 - 0.75 * body.figureAmount) * b;
+  if (linkStrength > 0.01 && n > 1) {
+    const D = 1.7 * Math.sqrt(Math.PI / n);
+    const grid = new Map<number, number[]>();
+    const cell = (x: number, y: number) => (Math.floor(x / D) + 1024) * 4096 + (Math.floor(y / D) + 1024);
+    for (let i = 0; i < n; i++) {
+      const p = parts[i]!;
+      if (p.vis < 0.3) continue;
+      const k = cell(p.x, p.y);
+      const list = grid.get(k);
+      if (list) list.push(i);
+      else grid.set(k, [i]);
+    }
+    const degree = new Uint8Array(n);
+    const raw: number[][] = Array.from({ length: LINK_BUCKETS }, () => []);
+    for (let i = 0; i < n; i++) {
+      const p = parts[i]!;
+      if (p.vis < 0.3 || degree[i]! >= MAX_LINKS) continue;
+      const cx = Math.floor(p.x / D);
+      const cy = Math.floor(p.y / D);
+      for (let gx = cx - 1; gx <= cx + 1 && degree[i]! < MAX_LINKS; gx++) {
+        for (let gy = cy - 1; gy <= cy + 1 && degree[i]! < MAX_LINKS; gy++) {
+          const list = grid.get((gx + 1024) * 4096 + (gy + 1024));
+          if (!list) continue;
+          for (const j of list) {
+            if (j <= i || degree[j]! >= MAX_LINKS) continue;
+            const q = parts[j]!;
+            const d = Math.hypot(p.x - q.x, p.y - q.y);
+            if (d >= D) continue;
+            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis * p.fade, q.vis * q.fade);
+            const bucket = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
+            raw[bucket]!.push(sx(p.x), sy(p.y), sx(q.x), sy(q.y));
+            degree[i]!++;
+            degree[j]!++;
+            if (degree[i]! >= MAX_LINKS) break;
+          }
+        }
+      }
+    }
+    for (let k = 0; k < LINK_BUCKETS; k++) {
+      const segs = raw[k]!;
+      if (segs.length) buckets.push({ alpha: round3((0.3 + (0.7 * (k + 0.5)) / LINK_BUCKETS) * 0.75 * linkStrength), segs });
+    }
+  }
+
+  // Dots: additive glow, then a crisp core.
+  const dots: DotDraw[] = [];
+  const hl = body.highlightAmount;
+  const ballId = body.ballParticle >= 0 ? body.ballParticle : body.needleParticle;
+  for (const p of parts) {
+    if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
+    let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
+    if (alpha < 0.01) continue;
+    const ti = toneIndex(p.id, look.colors);
+    const guestRgb = fAmt > 0.01 ? body.formationColor(p.id) : null;
+    // Quantized blend so the canvas glow-sprite cache stays small during the crossfade.
+    const rgb = guestRgb ? mix(tones[ti]!, guestRgb, Math.round(fAmt * 10) / 10) : tones[ti]!;
+    const neon = ti >= COOL_STEPS;
+    // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
+    const near = Math.max(-1, Math.min(1, p.depth));
+    // The catch ball is one of Mote's own dots, drawn bigger so it reads as a ball.
+    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1);
+    alpha *= 0.72 + (0.28 * (near + 1)) / 2;
+    const glowOn = look.glow > 0.01;
+    dots.push({
+      x: sx(p.x),
+      y: sy(p.y),
+      r,
+      rgb,
+      alpha: round3(alpha),
+      glowR: glowOn ? r * (3.5 + 4 * look.glow) * (neon ? 1.3 : 1) : 0,
+      glowAlpha: glowOn ? Math.min(1, alpha * (neon ? 0.6 : 0.36) * look.glow) : 0,
+    });
+  }
+
+  // Other available results: quieter accent dots with a slow, offset glimmer.
+  const alternates: DiscDraw[] = [];
+  if (hl > 0.02) {
+    body.alternateIds.forEach((id, i) => {
+      const p = body.particles[id];
+      if (!p) return;
+      const glim = 0.7 + 0.3 * Math.sin(body.time * 1.6 + i * 2.1);
+      alternates.push({ x: sx(p.x), y: sy(p.y), r: base * p.size * (1 + 0.5 * hl), rgb: palette.accent, alpha: round3(Math.min(1, 0.75 * b * glim * hl + (1 - hl) * b * p.glow)) });
+    });
+  }
+
+  // The result dot: its own signature so it can't be mistaken for a sparkle —
+  // a double "heartbeat" pulse, a ripple ring and three tiny orbiting sparks.
+  let result: ResultDraw | null = null;
+  const hp = body.particles[body.highlightId];
+  if (hp) {
+    const x = sx(hp.x);
+    const y = sy(hp.y);
+    const calm = body.reducedMotion;
+    const t = body.time;
+    const beatT = (t % 1.4) / 1.4;
+    const beat = calm ? 0 : Math.exp(-(((beatT - 0.05) / 0.05) ** 2)) + 0.6 * Math.exp(-(((beatT - 0.2) / 0.05) ** 2));
+    const rad = base * hp.size * (1 + 1.6 * hl) * (1 + 0.25 * beat * hl);
+    const accent = palette.accent;
+    let halo: ResultDraw['halo'] = null;
+    let ring: ResultDraw['ring'] = null;
+    const sparks: DiscDraw[] = [];
+    if (hl > 0.02) {
+      halo = { x, y, r: rad * 5, alpha: round3((0.3 + 0.15 * beat) * hl) };
+      // Ripple: a thin ring expands and fades once per beat.
+      if (!calm) ring = { x, y, r: rad * (1.4 + 3 * beatT), width: Math.max(1, rad * 0.15), alpha: round3(0.5 * (1 - beatT) * hl) };
+      // Orbiting sparks (slow and still-ish with reduced motion).
+      const spin = t * (calm ? 0.25 : 1.8);
+      for (let k = 0; k < 3; k++) {
+        const ang = spin + (k * Math.PI * 2) / 3;
+        const orb = rad * (2.3 + 0.25 * Math.sin(t * 2.4 + k));
+        sparks.push({ x: x + Math.cos(ang) * orb, y: y + Math.sin(ang) * orb, r: Math.max(0.8, rad * 0.18), rgb: accent, alpha: round3(0.85 * hl) });
+      }
+    }
+    const coreRgb = hl > 0.02 ? accent : tones[toneIndex(hp.id, look.colors)]!;
+    result = { halo, ring, sparks, core: { x, y, r: rad, rgb: coreRgb, alpha: round3(Math.min(1, b * hp.glow * hp.vis * Math.max(hp.lum, hl))) }, accent };
+  }
+
+  return { width: widthPx, height: heightPx, aura, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
+}
+
+/** Alpha to 3 decimals: what the Canvas renderer has always drawn (rgba strings). */
+function round3(a: number): number {
+  return Math.round(a * 1000) / 1000;
+}
+
+function mix(a: readonly number[], b: readonly number[], t: number): RGB {
+  return [Math.round(a[0]! + (b[0]! - a[0]!) * t), Math.round(a[1]! + (b[1]! - a[1]!) * t), Math.round(a[2]! + (b[2]! - a[2]!) * t)] as RGB;
+}

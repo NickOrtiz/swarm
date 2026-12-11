@@ -40,6 +40,8 @@ ws.addEventListener('message', (m) => {
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
 const until = async (expr, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ev(expr)) return true; await sleep(100); } return false; };
+// Draws three frame plans with both renderers in the page and compares pixels (premultiplied).
+const PARITY = "(async () => {\n  const m = await import('/src/characters/mote/index.ts');\n  const rc = await import('/src/characters/mote/embodiment/render-canvas.ts');\n  const out = [];\n  for (const [name, intent, tune] of [['idle', { requestId: 'a', kind: 'idle', intensity: 0.3 }, {}], ['discover', { requestId: 'b', kind: 'discover', intensity: 0.9, alternates: 3 }, {}], ['no glow', { requestId: 'a', kind: 'idle', intensity: 0.3 }, { glow: 0 }]]) {\n    const S = 512;\n    const body = new m.MoteBody(1, { ...m.DEFAULT_TUNING, ...tune });\n    body.setViewport(S, S); body.perform(intent); for (let i = 0; i < 90; i++) body.step(16);\n    const plan = m.planMote(body, S, S, m.DEFAULT_PALETTE, { shadow: false });\n    const c2 = document.createElement('canvas'); c2.width = c2.height = S;\n    const ctx = c2.getContext('2d'); rc.drawPlan(ctx, plan);\n    const A = ctx.getImageData(0, 0, S, S).data; // unpremultiplied\n    const cg = document.createElement('canvas'); cg.width = cg.height = S;\n    const gl = cg.getContext('webgl2', { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });\n    const r = new m.MoteGlRenderer(gl);\n    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);\n    r.draw(plan, { ox: 0, oy: 0, k: 1, width: S, height: S });\n    const B = new Uint8Array(S * S * 4); gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, B); // premultiplied, bottom-up\n    let sumA = 0, sumB = 0, alphaA = 0, alphaB = 0, diff = 0, big = 0;\n    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {\n      const i = (y * S + x) * 4, j = ((S - 1 - y) * S + x) * 4;\n      const aA = A[i + 3] / 255, aB = B[j + 3] / 255;\n      alphaA += aA; alphaB += aB;\n      for (let k = 0; k < 3; k++) { const va = A[i + k] * aA, vb = B[j + k]; sumA += va; sumB += vb; const d = Math.abs(va - vb); diff += d; if (d > 24) big++; }\n    }\n    out.push({ name, ratio: sumB / sumA, big: big / (S * S * 3), text: `${name}: brightness GL/Canvas ${(sumB / sumA).toFixed(3)}, coverage GL/Canvas ${(alphaB / alphaA).toFixed(3)}, mean |\u0394| ${(diff / (S * S * 3)).toFixed(2)}/255, channels off by >24: ${(100 * big / (S * S * 3)).toFixed(2)}%, dots ${plan.dots.length}, links ${plan.links.buckets.reduce((a, b) => a + b.segs.length / 4, 0)}` });\n  }\n  return JSON.stringify(out);\n})()\n";
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`); if (!ok) failed++; };
 
@@ -48,6 +50,11 @@ await send('Page.enable');
 await send('Page.navigate', { url: URL_ });
 check('page loads', await until('window.swarmStage !== undefined', 30000));
 console.log('INFO  WebGL: ' + (await ev(`(() => { const gl = document.createElement('canvas').getContext('webgl2'); const d = gl && gl.getExtension('WEBGL_debug_renderer_info'); return gl ? (d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'none'; })()`)));
+// Renderer parity (before the camera, so vision can't disturb the GPU): the same frame plan drawn by
+// Canvas 2D and by WebGL2 should look the same. Links overlap a little more in WebGL (see IMPLEMENTATION.md).
+const parity = JSON.parse((await ev(PARITY)) ?? '[]');
+for (const p of parity) console.log('INFO  parity ' + p.text);
+check('WebGL2 draws the same Mote as Canvas 2D', parity.length === 3 && parity.every((p) => p.ratio > 0.92 && p.ratio < 1.1 && p.big < 0.005), parity.map((p) => `${p.name} ${p.ratio.toFixed(3)}`).join(', '));
 const t0 = Date.now();
 check('stage loads; camera is off until asked', (await ev('swarmStage.state.camera === null')) === true);
 check('indicator says camera off', /Camera off/.test(await ev(`document.querySelector('.cam-indicator').textContent`)));
@@ -61,6 +68,17 @@ const stats = await ev('JSON.stringify({ ...swarmStage.state.stats, delegate: sw
 console.log('INFO  ' + stats);
 console.log('INFO  start-up: ' + (await ev('swarmStage.state.timings.join(", ")')));
 const s = JSON.parse(stats);
+const wantGl = /[?&]renderer=webgl/.test(URL_);
+// WebGL: a GPU reset (Chrome dropping the context) falls back to Canvas 2D until Chrome restores it.
+const want = wantGl ? 'webgl' : 'canvas';
+const back = await until(`swarmStage.state.renderer === '${want}'`, 8000);
+const losses = await ev('swarmStage.state.glLosses');
+const hudLine = await ev("document.querySelector('.hud').textContent.split('\\n')[1]");
+if (wantGl && !back && /blocked WebGL/.test(hudLine)) {
+  // Known on this Intel Mac (headless): MediaPipe's GPU pose model makes Chrome drop the page's GPU contexts,
+  // after which Chrome refuses new WebGL contexts until a reload. The Stage falls back to Canvas 2D by design.
+  console.log(`WARN  renderer: WebGL2 blocked by Chrome after a GPU reset; Canvas 2D fallback is drawing — ${hudLine}`);
+} else check(`renderer: ${wantGl ? 'WebGL2' : 'Canvas 2D'} is drawing`, back, `${s.fps.toFixed(0)} fps, draw ${s.drawMs.toFixed(2)} ms CPU` + (wantGl ? `, GPU resets ${losses}` : ''));
 check('vision runs every camera frame', s.visionFps > 5, `${s.visionFps.toFixed(1)} fps`);
 // The hand model only runs when a hand is near the character; time it directly (no hands in the fake picture, so this is its palm search).
 console.log('INFO  hand model: ' + (await ev(`(() => { const v = swarmStage.state.vision, cam = swarmStage.state.camera; const src = v.prepare(cam.video); const ms = []; for (let i = 0; i < 20; i++) ms.push(v.hands(src, performance.now() + i * 40, true, 16 / 9).ms); ms.sort((a, b) => a - b); return 'median ' + ms[10].toFixed(1) + ' ms, worst ' + ms[19].toFixed(1) + ' ms (CPU)'; })()`)));
@@ -97,7 +115,9 @@ if (process.env.SMOKE_SHOTS) {
   writeFileSync(join(process.env.SMOKE_SHOTS, 'stage.png'), Buffer.from(r.result.data, 'base64'));
 }
 await key('i');
-check('I: Iris fronts, and moves as Iris', Boolean(await until(`swarmStage.state.pose && /^iris/.test(document.querySelector('.hud').textContent.split('\\n')[3] ?? '')`, 4000)), await ev(`document.querySelector('.hud').textContent.split('\\n')[3]`));
+// The HUD line that says who is moving ("mote · …", "iris · …").
+const moverLine = `(document.querySelector('.hud').textContent.split('\\n').find((l) => /^(mote|iris|void) · /.test(l)) ?? '')`;
+check('I: Iris fronts, and moves as Iris', Boolean(await until(`swarmStage.state.pose && /^iris/.test(${moverLine})`, 4000)), await ev(moverLine));
 check('…and the dots form Iris', Boolean(await until('swarmStage.world.body.formationAmount > 0.9', 4000)), 'formation ' + (await ev('swarmStage.world.body.formationAmount.toFixed(2)')));
 if (process.env.SMOKE_SHOTS) {
   const r = await send('Page.captureScreenshot', { format: 'png' });

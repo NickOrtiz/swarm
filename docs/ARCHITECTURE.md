@@ -2,7 +2,7 @@
 
 ## Initial stack
 
-Greenfield browser prototype: TypeScript, Vite, optional React for panels and Canvas 2D for Mote. Prefer vanilla UI if simpler. Keep simulation outside the UI lifecycle. WebGL only if profiling justifies it. No backend or external service for M0–M2. No production model/knowledge/media integration until its milestone.
+Greenfield browser prototype: TypeScript, Vite, optional React for panels and Canvas 2D for Mote. Prefer vanilla UI if simpler. Keep simulation outside the UI lifecycle. WebGL only if profiling justifies it. **Renderer test (2026-12-11):** Mote's look is decided once per frame as a plain plan (`render-plan.ts`) that both a Canvas 2D and a WebGL2 renderer draw. The Stage can composite on the GPU (`?renderer=webgl`, W to switch); Canvas 2D stays the default and fallback until the director decides (see IMPLEMENTATION.md). No backend or external service for M0–M2. No production model/knowledge/media integration until its milestone.
 
 ## Architecture and dependency direction
 

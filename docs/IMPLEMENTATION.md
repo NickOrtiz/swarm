@@ -992,3 +992,39 @@ Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next t
 - **Blush is shape-only:** embarrassed's blush is drawn as /// hatching, because Mote's own dots have no per-dot tint (meaning shouldn't depend on colour anyway).
 - **Not voiced:** no faces have their own sounds yet.
 - **Not built:** 3D, bits (6-7 and others), data displays and the library registry or gallery are planned in `DISPLAYS.md`.
+
+## Renderer test — WebGL2 on the Stage (owner request, 2026-12-11)
+
+**Why (architecture change, approved by the owner in conversation):** after evaluating TouchDesigner and alternatives, the bottlenecks were the renderer (Canvas 2D) and the Stage's compositing, not the platform. `ARCHITECTURE.md` already allowed "WebGL only if profiling justifies it". Void's lensing and S3's per-pixel scene occlusion need the GPU. So this tests a WebGL2 renderer in the browser, keeping Canvas 2D as the default and fallback.
+
+**Built:**
+- **One look, two renderers:** `characters/mote/embodiment/render-plan.ts` (`planMote`) decides every frame's look: aura, floor shadow, links, dots with glow, alternate results, and the result dot's signature (halo, ripple, sparks). It's headless (no DOM). The Canvas renderer (`render-canvas.ts`, `drawPlan`) and the new WebGL2 renderer (`render-webgl.ts`, `MoteGlRenderer`: instanced quads shaded per pixel, three draws a frame) both draw that plan. Guests (Iris, Void) use Mote's dots, so they come along for free.
+- **GPU Stage compositor:** `stage/compositor-gl.ts`. Mote draws into a screen-sized layer, then one full-screen pass combines the video, the dark backing, Mote and the person cut-out. Frames and masks live only in GPU textures for the current frame: nothing is read back or stored.
+- **A/B on the Stage:** `?renderer=webgl` starts on WebGL; **W** (or the Renderer button) switches. The HUD shows which renderer is drawing, the CPU draw time, and the GPU reset count.
+- **GPU resets:** Canvas 2D takes over at once, so the picture never stops. A fresh WebGL canvas is tried a second later (up to 3 times). If Chrome has blocked WebGL for the page, the HUD says to reload the Stage.
+
+**Verified (this 2020 Intel MacBook, headless Chrome, ANGLE Metal on Iris Plus, fake 1280×720 camera, person mask on):**
+- **The refactor is exact:** before deleting the old renderer, a temporary test compared its 2D drawing calls with the new plan-based Canvas renderer: 147,343 calls identical (idle, present, celebrate, think, discovery with alternates, Void with its unlit centre; with and without the transparent Stage options).
+- **The two renderers match:** a check in `scripts/stage-smoke.mjs` draws the same three plans with both and compares pixels. WebGL is 4% brighter (7% with glow off), with a mean difference of 0.1–0.5/255 and 0.05–0.07% of channels off by more than 24/255.
+- **Performance, same session, renderers alternating, 3 × 6 s each:**
+
+  | Setup | Canvas 2D | WebGL2 |
+  |---|---|---|
+  | Vision on GPU (pose), 300 dots | 43 fps, draw 1.9–2.0 ms | 51–52 fps, draw 0.6 ms |
+  | Vision on GPU (pose), 400 dots | 42 fps, draw 2.3–2.5 ms | 51–52 fps, draw 0.65–0.7 ms |
+  | Vision on CPU, 300 dots | 31–32 fps, slowest 5% of frames 50 ms | 36–37 fps, slowest 5% 33 ms; draw 0.6–0.8 ms vs 2.0–2.3 ms |
+
+  "Draw" is CPU time on the main thread; the GPU work runs after it.
+- `pnpm check`: 369 tests pass, including 5 new ones in `tests/render-plan.test.ts` (deterministic, glow and links settings, no floor shadow mid-air, the result dot's signature and its reduced-motion version, Void's unlit centre). `pnpm smoke` (Habitat): no failures, no console errors.
+- **Stage smoke:** new checks for parity and for which renderer is drawing. Fixed: the Iris check read the HUD by line number, and the renderer line shifted it; it now finds the line by content. Forced context losses (`WEBGL_lose_context`) confirmed the fallback, the retry, the "blocked" note, and that a reload brings WebGL back.
+
+**Found (pre-existing, not caused by this):** with vision's pose model on the GPU, the page loses its GPU contexts within about 12 s in **4 of 4** headless runs, even with the Stage on Canvas 2D and no WebGL of ours. Chrome then refuses new WebGL contexts for the page ("Web page caused context loss and was blocked") until a reload. Pose timing also changes after it (about 18 ms → about 4 ms), which may mean pose silently stops working after a reset. This needs checking with a real person in frame. With vision on the CPU (`?vision=cpu`), there were no resets in any run.
+
+**Not verified / limitations:**
+- **Not seen in a real window, with a real person in frame, or in OBS.** Headless Chrome on this GPU may behave differently. The director should judge by eye with W whether Mote still feels like Mote.
+- **Links overlap:** where two links meet at a dot, WebGL blends the overlap twice (Canvas fills a bucket's lines as one path). That's the measured 4–7% brightness difference.
+- **Only the Stage:** the Habitat and Laboratory still use Canvas 2D.
+- **No GPU timing:** "draw" counts only CPU time; frame rate is the end-to-end measure.
+- **No new visuals yet:** this is parity only. Lensing, contact shadow and more dots come next.
+
+**Smallest next step:** try the Stage in a real Chrome window with the webcam: `stage.html?renderer=webgl`, toggling W, once with `&vision=cpu`. Watch the HUD's frame rate and GPU reset count, and judge by eye. If it holds up, Void's gravitational lensing is the first GPU-only feature (a distortion of the video around Void in the compositor pass).

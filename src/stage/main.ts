@@ -2,7 +2,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/space-grotesk/500.css';
 import './stage.css';
 import { World } from '../app/world';
-import { DEFAULT_PALETTE, DEFAULT_TUNING, MOTE_SPATIAL, renderMote, sanitizeTuning, unitPx } from '../characters/mote';
+import { DEFAULT_PALETTE, DEFAULT_TUNING, MOTE_SPATIAL, MoteGlRenderer, planMote, renderMote, sanitizeTuning, unitPx } from '../characters/mote';
 import { CanvasSurface } from '../hosts/browser/canvas';
 import { listCameras, openCamera, type OpenCamera } from '../hosts/browser/camera';
 import { h } from '../hosts/browser/dom';
@@ -15,6 +15,7 @@ import { IRIS_SPATIAL } from '../characters/iris';
 import { VOID_SPATIAL } from '../characters/void';
 import { attachOpenness, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
+import { GlCompositor } from './compositor-gl';
 import { maskOccupancy } from './occupancy';
 
 /**
@@ -40,6 +41,82 @@ world.dispatch({ type: 'command.wake' });
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const surface = new CanvasSurface(canvas, () => {});
 const comp = new Compositor();
+/**
+ * Renderer test (docs/IMPLEMENTATION.md): the same Stage drawn by Canvas 2D or WebGL2.
+ * ?renderer=webgl starts on WebGL; W switches. Canvas 2D stays the default and the fallback.
+ */
+let glCanvas = document.getElementById('stage-gl') as HTMLCanvasElement;
+let gpu: { comp: GlCompositor; mote: MoteGlRenderer } | null = null;
+let rendererNote = '';
+/**
+ * GPU resets: on this Intel Mac, Chrome sometimes drops the Stage's WebGL context while
+ * MediaPipe's GPU pose model runs, and with the camera on it doesn't restore it. The Stage
+ * draws with Canvas 2D at once (the picture never stops), then tries a fresh WebGL canvas a
+ * moment later. Chrome may block WebGL for the page after a loss; then only reloading the
+ * Stage brings it back, and the HUD says so. Each loss is counted in the HUD.
+ */
+const GL_RETRY_MS = 1000;
+const GL_AUTO_RETRIES = 3;
+let glRetries = 0;
+let glRetryTimer = 0;
+function onGlLost(): void {
+  gpu = null;
+  state.glLosses++;
+  if (state.renderer !== 'webgl') return;
+  setRenderer(false);
+  if (glRetries >= GL_AUTO_RETRIES) {
+    rendererNote = 'GPU resets keep happening: Canvas 2D (W tries WebGL again)';
+    return;
+  }
+  glRetries++;
+  rendererNote = 'GPU reset: Canvas 2D for a moment';
+  clearTimeout(glRetryTimer);
+  glRetryTimer = window.setTimeout(() => {
+    rendererNote = '';
+    setRenderer(true); // on a fresh canvas
+    if (/blocked/i.test(rendererNote)) glRetries = GL_AUTO_RETRIES; // Chrome won't allow it until a reload
+  }, GL_RETRY_MS);
+}
+/** A lost context can't be reused; a new canvas element gets a new one. */
+function freshGlCanvas(): void {
+  const next = glCanvas.cloneNode(false) as HTMLCanvasElement;
+  glCanvas.replaceWith(next);
+  glCanvas = next;
+  glCanvas.addEventListener('webglcontextlost', onGlLost);
+}
+glCanvas.addEventListener('webglcontextlost', onGlLost);
+function setRenderer(webgl: boolean): void {
+  if (webgl && !gpu) {
+    if (gpuMade) freshGlCanvas(); // never reuse a canvas whose context may have been lost
+    try {
+      const c = new GlCompositor(glCanvas);
+      gpuMade = true;
+      gpu = { comp: c, mote: new MoteGlRenderer(c.gl) };
+      gpu.comp.backing = comp.backing;
+      if (state.mask) gpu.comp.setMask(state.mask.pixels);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      rendererNote = /blocked/i.test(why) ? 'Chrome blocked WebGL after a GPU reset: Canvas 2D (reload the Stage for WebGL)' : `WebGL unavailable (${why}); using Canvas 2D`;
+      webgl = false;
+    }
+  }
+  state.renderer = webgl ? 'webgl' : 'canvas';
+  glCanvas.hidden = !webgl;
+  canvas.hidden = webgl;
+  state.stats.drawMs = 0;
+}
+let gpuMade = false;
+/** W: switch renderer by hand (also resets the automatic retry budget). */
+function switchRenderer(): void {
+  glRetries = 0;
+  clearTimeout(glRetryTimer);
+  rendererNote = '';
+  setRenderer(state.renderer !== 'webgl');
+}
+function toggleBacking(): void {
+  comp.backing = !comp.backing;
+  if (gpu) gpu.comp.backing = comp.backing;
+}
 const layer = document.createElement('canvas');
 const lctx = layer.getContext('2d')!;
 /** Each character's own way of moving; a guest uses its own while it fronts (docs/SPATIAL.md). */
@@ -75,7 +152,10 @@ const state = {
   lastVideoTime: -1,
   visionTick: 0,
   timings: [] as string[],
-  stats: { fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
+  renderer: 'canvas' as 'canvas' | 'webgl',
+  /** How many times Chrome dropped the WebGL context (GPU resets) this session. */
+  glLosses: 0,
+  stats: { drawMs: 0, fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
   pose: null as SpatialPose | null,
   /** The latest person mask, kept only in memory and only while it is fresh enough to steer by. */
   mask: null as { pixels: ImageData; at: number; mirrored: boolean } | null,
@@ -117,7 +197,8 @@ const bar = h(
   h('button', { type: 'button', onclick: () => void world.submitPrompt('talk to void') }, 'Void (O)'),
   h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
-  h('button', { type: 'button', onclick: () => (comp.backing = !comp.backing) }, 'Backing (K)'),
+  h('button', { type: 'button', onclick: toggleBacking }, 'Backing (K)'),
+  h('button', { type: 'button', onclick: switchRenderer }, 'Renderer (W)'),
   h('button', { type: 'button', onclick: () => world.dispatch({ type: 'command.delight' }) }, 'Delight (D)'),
   h('button', { type: 'button', onclick: () => setClean(true) }, 'Clean (H)'),
 );
@@ -230,6 +311,7 @@ function stopCamera(_reason: string): void {
   state.camera = null;
   state.mask = null;
   comp.clearMask();
+  gpu?.comp.clearMask();
   refreshUi();
 }
 
@@ -268,7 +350,8 @@ bindShortcuts({
   b: { label: 'go behind to the other side', down: () => companion.setIntent({ kind: 'navigate_behind_user' }) },
   f: { label: 'stay behind', down: toggleStayBehind },
   m: { label: 'mirror', down: toggleMirror },
-  k: { label: 'dark backing', down: () => (comp.backing = !comp.backing) },
+  k: { label: 'dark backing', down: toggleBacking },
+  w: { label: 'renderer: Canvas 2D / WebGL', down: switchRenderer },
   h: { label: 'clean output', down: () => setClean(!state.clean) },
   d: { label: 'delight', down: () => world.dispatch({ type: 'command.delight' }) },
   ...Object.fromEntries((['smile', 'sad', 'angry', 'embarrassed', 'goofy', 'cringe'] as const).map((f, i) => [String(i + 1), { label: f, down: () => void world.submitPrompt(`make a ${f === 'smile' ? 'happy' : f} face`) }])),
@@ -301,6 +384,7 @@ startLoop((dt) => {
     if (extra === 'mask') {
       const r = v.mask(src, performance.now());
       comp.setMask(r.mask);
+      gpu?.comp.setMask(r.mask);
       if (r.mask) state.mask = { pixels: r.mask, at: performance.now(), mirrored: state.mirrored };
       state.stats.maskMs += (r.ms - state.stats.maskMs) * 0.2;
     } else if (extra === 'hands') {
@@ -356,8 +440,17 @@ startLoop((dt) => {
     world.body.setViewport(L, L);
   }
   sendAttention(pose, L);
-  renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
-  comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
+  const t0 = performance.now();
+  if (state.renderer === 'webgl' && gpu) {
+    const plan = planMote(world.body, L, L, DEFAULT_PALETTE, { shadow: false });
+    const g = gpu;
+    g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf));
+  } else {
+    renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
+    comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
+  }
+  // CPU time to draw a frame (GPU work runs after this, asynchronously).
+  state.stats.drawMs += (performance.now() - t0 - state.stats.drawMs) * 0.1;
 
   const s = state.stats;
   s.frames++;
@@ -369,6 +462,7 @@ startLoop((dt) => {
     s.since = now;
     hud.textContent = [
       cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
+      `${state.renderer === 'webgl' ? 'WebGL2' : 'Canvas 2D'} (W) · draw ${s.drawMs.toFixed(1)} ms CPU${state.glLosses ? ` · GPU resets ${state.glLosses}` : ''}${rendererNote ? ` · ${rendererNote}` : ''}`,
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
       `${mover} · ${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
@@ -384,9 +478,10 @@ startLoop((dt) => {
 });
 
 refreshUi();
+setRenderer(params.get('renderer') === 'webgl');
 void fillCameras();
 // For tests and the smoke run (no secrets here): read-only stage state.
-(window as unknown as { swarmStage: unknown }).swarmStage = { state, world, companion, start: startCamera, stop: stopCamera };
+(window as unknown as { swarmStage: unknown }).swarmStage = { state, world, companion, start: startCamera, stop: stopCamera, setRenderer: (webgl: boolean) => (state.renderer === 'webgl') !== webgl && switchRenderer() };
 
 function parseJson(s: string | null): unknown {
   try {
