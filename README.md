@@ -22,9 +22,23 @@ Mote runs entirely in the browser and works offline, with no AI model. Intellige
 - **Notice the world.** Opt-in weather and "what's new" from the GitHub releases your notes watch, with dates, so fresh is never confused with true.
 - **Keep you company.** A focus timer (it becomes a quiet hourglass) and a game of catch.
 - **Make little sounds.** A nonverbal voice: small synthesized sounds, a purr and the occasional "mrrp", with cooldowns so it never nags.
-- **Bring guests.** The swarm can reform into other characters. **Iris** (precise, speaks status reports) and **Void** (fluid, reflective) share the same intelligence with different bodies and personalities.
+- **Bring guests.** When words are the right tool, the swarm hands its dots to another character (below).
 
-### The Stage: Mote in your room
+## The ensemble
+
+Mote isn't alone. Swarm is one shared intelligence with several bodies: the same dots circle up and settle into another character, which takes the front for a moment and then hands the swarm back. Each has its own personality, voice and way of moving.
+
+<p align="center">
+  <img src="docs/assets/readme-ensemble.jpg" alt="Three characters side by side. Mote: an open sphere of blue-white dots joined by faint lines. Iris: a red eye of dots inside a ring of white dots. Void: a black disc with a bright rim, warm streams of light curving off each side." width="100%">
+</p>
+
+- **Mote discovers.** Nonverbal and physical, curious about everything. Its question is *"What's that?"*
+- **Iris examines.** A single red eye: precise, sceptical, deadpan. It speaks, giving status checks and reporting what a search found or didn't find. Its question is *"Is that true?"*
+- **Void interprets.** A black hole with light bending around it: reflective, warm, fond of connecting unrelated ideas. Its question is *"What does it mean?"* Without an AI model, all it can honestly do is introduce itself.
+
+Iris and Void speak with an on-device voice when you turn voice on, and in text otherwise. Both are proposals still under the director's review; their bibles are in [docs/characters/](docs/characters/).
+
+## The Stage: Mote in your room
 
 `stage.html` puts Mote into your live camera picture. It hovers by your shoulder, passes behind you (a person cut-out keeps it occluded), follows you, and responds to your hands. The composited window is meant for OBS, so Mote can join a stream or a video call.
 
