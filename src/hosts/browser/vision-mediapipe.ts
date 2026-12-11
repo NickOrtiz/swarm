@@ -1,5 +1,5 @@
 import { FilesetResolver, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
-import type { PersonPose, Pt } from '../../spatial';
+import type { HandPoint, PersonPose, Pt } from '../../spatial';
 
 /**
  * Local vision with Google MediaPipe Tasks (Apache-2.0): pose landmarks and a
@@ -100,7 +100,11 @@ export class LocalVision {
 
 type Lm = { x: number; y: number; visibility?: number };
 
-/** MediaPipe pose indices: 0 nose, 7/8 ears, 11/12 shoulders (the person's left/right). */
+/**
+ * MediaPipe pose indices: 0 nose, 7/8 ears, 11/12 shoulders, 15/16 wrists, 17/18 pinkies,
+ * 19/20 index fingers (the person's left/right). Hands below this visibility are left out.
+ */
+const HAND_VISIBILITY = 0.5;
 function toPerson(lm: Lm[] | undefined, mirrored: boolean): PersonPose | null {
   if (!lm || lm.length < 13) return null;
   const pt = (i: number): Pt => ({ x: mirrored ? 1 - lm[i]!.x : lm[i]!.x, y: lm[i]!.y });
@@ -109,5 +113,15 @@ function toPerson(lm: Lm[] | undefined, mirrored: boolean): PersonPose | null {
   const b = pt(12);
   const [L, R] = a.x <= b.x ? [a, b] : [b, a];
   const [eL, eR] = pt(7).x <= pt(8).x ? [pt(7), pt(8)] : [pt(8), pt(7)];
-  return { nose: pt(0), shoulderL: L, shoulderR: R, earL: eL, earR: eR, confidence: Math.min(vis(0), vis(11), vis(12)) };
+  const hands: HandPoint[] = [];
+  if (lm.length >= 21) {
+    for (const [id, w, p, i] of [[0, 15, 17, 19], [1, 16, 18, 20]] as const) {
+      const confidence = Math.min(vis(w), vis(i), vis(p));
+      if (confidence < HAND_VISIBILITY) continue;
+      const tip = pt(i);
+      const pk = pt(p);
+      hands.push({ id, tip, palm: { x: (tip.x + pk.x) / 2, y: (tip.y + pk.y) / 2 }, wrist: pt(w), confidence });
+    }
+  }
+  return { nose: pt(0), shoulderL: L, shoulderR: R, earL: eL, earR: eR, confidence: Math.min(vis(0), vis(11), vis(12)), hands };
 }

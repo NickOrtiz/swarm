@@ -72,6 +72,12 @@ await key('p');
 check('P: hold here', (await ev('swarmStage.companion.currentIntent')) === 'hold_position');
 await key('p');
 check('P again: back to hovering', (await ev('swarmStage.companion.currentIntent')) === 'hover_near_user');
+check('touch is on by default and shown', /touch on/.test(await ev(`document.querySelector('.hud').textContent`)));
+await key('t');
+await sleep(600);
+check('T: touch off', /touch off/.test(await ev(`document.querySelector('.hud').textContent`)));
+await key('t');
+await ev(`localStorage.removeItem('swarm.stage.touch')`);
 check('HUD shows the distance readout', /distance /.test(await ev(`document.querySelector('.hud').textContent`)));
 // Live tuning: another same-origin document (as the Laboratory window would) saves a profile.
 await ev(`new Promise((r) => { const f = document.createElement('iframe'); f.src = '/src/stage/stage.css'; f.onload = () => { f.contentWindow.localStorage.setItem('swarm.stage.spatial.mote.v1', JSON.stringify({ stiffness: 30, bob: 99 })); setTimeout(() => { f.remove(); r(); }, 200); }; document.body.append(f); })`);

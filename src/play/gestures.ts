@@ -45,11 +45,18 @@ export const GESTURE = {
   tickleReversals: 4,
   tickleWindow: 700,
   tickleSpeed: 2.5,
-} as const;
+};
+
+/** Recognizer settings: the pointer defaults, or another input's (e.g. tracked hands). */
+export type GestureConfig = { -readonly [K in keyof typeof GESTURE]: number };
 
 type Touch = 'pet' | 'tickle' | 'hold' | 'squish';
 
 export class GestureRecognizer {
+  private readonly g: GestureConfig;
+  constructor(config: Partial<GestureConfig> = {}) {
+    this.g = { ...GESTURE, ...config };
+  }
   private samples: PointerSample[] = [];
   private press: { t: number; x: number; y: number; onBody: boolean } | null = null;
   private active: Touch | null = null;
@@ -74,9 +81,9 @@ export class GestureRecognizer {
     if (this.press) {
       const moved = Math.hypot(s.x - this.press.x, s.y - this.press.y);
       if (s.down) {
-        if (this.press.onBody && !this.active && moved > GESTURE.dragStart) out.push(this.begin('hold'));
-        else if (this.press.onBody && !this.active && s.t - this.press.t >= GESTURE.squishAfter) out.push(this.begin('squish'));
-        else if (this.active === 'squish' && moved > GESTURE.dragStart * 2) out.push(this.finish(), this.begin('hold'));
+        if (this.press.onBody && !this.active && moved > this.g.dragStart) out.push(this.begin('hold'));
+        else if (this.press.onBody && !this.active && s.t - this.press.t >= this.g.squishAfter) out.push(this.begin('squish'));
+        else if (this.active === 'squish' && moved > this.g.dragStart * 2) out.push(this.finish(), this.begin('hold'));
         return out;
       }
       // released
@@ -84,10 +91,10 @@ export class GestureRecognizer {
       this.press = null;
       if (this.active === 'hold') {
         const v = this.velocity(s.t, 100);
-        const thrown = Math.hypot(v.x, v.y) >= GESTURE.flingSpeed;
+        const thrown = Math.hypot(v.x, v.y) >= this.g.flingSpeed;
         out.push(this.finish(thrown ? v : undefined));
       } else if (this.active === 'squish') out.push(this.finish());
-      else if (s.t - press.t <= GESTURE.tapMax || moved < GESTURE.dragStart) out.push({ type: 'tap', onBody: press.onBody });
+      else if (s.t - press.t <= this.g.tapMax || moved < this.g.dragStart) out.push({ type: 'tap', onBody: press.onBody });
       return out;
     }
 
@@ -99,13 +106,13 @@ export class GestureRecognizer {
       const vy = (s.y - prev.y) / dt;
       const speed = Math.hypot(vx, vy);
       // Reversals of direction at speed (wiggles).
-      if (s.onBody && speed >= GESTURE.tickleSpeed) {
+      if (s.onBody && speed >= this.g.tickleSpeed) {
         const dir = { x: vx / speed, y: vy / speed };
         if (this.lastDir && dir.x * this.lastDir.x + dir.y * this.lastDir.y < -0.3) this.reversals.push(s.t);
         this.lastDir = dir;
       }
-      this.reversals = this.reversals.filter((t) => s.t - t <= GESTURE.tickleWindow);
-      const wiggling = this.reversals.length >= GESTURE.tickleReversals;
+      this.reversals = this.reversals.filter((t) => s.t - t <= this.g.tickleWindow);
+      const wiggling = this.reversals.length >= this.g.tickleReversals;
       if (wiggling && this.active !== 'tickle') {
         if (this.active) out.push(this.finish());
         out.push(this.begin('tickle'));
@@ -115,12 +122,12 @@ export class GestureRecognizer {
         if (this.reversals.length < 2) out.push(this.finish());
         return out;
       }
-      const stroking = s.onBody && speed >= GESTURE.petMin && speed <= GESTURE.petMax;
+      const stroking = s.onBody && speed >= this.g.petMin && speed <= this.g.petMax;
       if (stroking) {
         this.strokeSince ??= s.t;
         this.lastStroke = s.t;
-        if (!this.active && s.t - this.strokeSince >= GESTURE.petAfter) out.push(this.begin('pet'));
-      } else if (s.t - this.lastStroke > GESTURE.petGrace) {
+        if (!this.active && s.t - this.strokeSince >= this.g.petAfter) out.push(this.begin('pet'));
+      } else if (s.t - this.lastStroke > this.g.petGrace) {
         this.strokeSince = null;
         if (this.active === 'pet') out.push(this.finish());
       }

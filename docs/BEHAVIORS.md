@@ -63,7 +63,7 @@ New states and expressions built for the owner's play and utility requests. Beha
 
 | State | Visual intent | Trigger / exit |
 |---|---|---|
-| Touched | Pet: melts and purrs. Tickle: squirms and giggles. Held: dangles. Squish: flattens, then boings. Thrown: tumbles, splats, grins | Intentional pointer gestures on the body, or typed equivalents; ends with the gesture (60 s safety timeout) |
+| Touched | Pet: melts and purrs. Tickle: squirms and giggles. Held: dangles. Squish: flattens, then boings. Thrown: tumbles, splats, grins | Intentional pointer gestures on the body, or typed equivalents; on the Stage, also your hands (pet, and a poke as a tap; see `SPATIAL.md`, Touch); ends with the gesture (60 s safety timeout) |
 | Focus | An hourglass of its own dots; the sand drains with the session; silent and still | The owner starts a session; ends when time is up (DONE!) or the owner stops it. Sleep and privacy stop end it |
 | Tuning | The note in big dots with a needle dot leaning flat (left) or sharp (right); straightens and brightens when in tune; silent | The owner presses Tuner (microphone opt-in); ends on Stop tuner, Esc, sleep |
 | Game (catch) | On its toes, leaning toward the ball; runs and jumps to catch; droops on a miss; bounces on a catch | The owner starts catch; ends on request, after 45 s idle, or on sleep/privacy stop |

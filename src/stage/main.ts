@@ -9,7 +9,7 @@ import { h } from '../hosts/browser/dom';
 import { bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
 import { LocalVision } from '../hosts/browser/vision-mediapipe';
-import { CompanionController, sanitizeSpatialProfile, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
+import { CompanionController, HandTouch, sanitizeSpatialProfile, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
 import { maskOccupancy } from './occupancy';
 
@@ -33,6 +33,10 @@ const lctx = layer.getContext('2d')!;
 const PROFILE_KEY = spatialProfileKey('mote');
 const loadProfile = () => sanitizeSpatialProfile(parseJson(storage.getItem(PROFILE_KEY)), MOTE_SPATIAL);
 const companion = new CompanionController(loadProfile());
+/** Poke and pet with your hands (docs/SPATIAL.md, Touch). T switches it off and on. */
+const touch = new HandTouch();
+/** How hard a poke bumps the character (frame widths per second). */
+const POKE_BUMP = 0.6;
 // Movement tuned in the Laboratory (another window) applies here at once.
 window.addEventListener('storage', (e) => {
   if (e.key === PROFILE_KEY) companion.profile = loadProfile();
@@ -52,9 +56,12 @@ const state = {
   pose: null as SpatialPose | null,
   /** The latest person mask, kept only in memory and only while it is fresh enough to steer by. */
   mask: null as { pixels: ImageData; at: number; mirrored: boolean } | null,
+  lastTouch: '',
 };
 /** A person mask older than this is not used to decide behind / in front (the pose outline is). */
 const MASK_FRESH_MS = 250;
+/** Hands seen in the latest pose (for the HUD). */
+let obsHands = 0;
 
 // ── UI: a camera indicator that is always visible, and a control strip (H hides it) ──
 const ui = document.getElementById('stage-ui')!;
@@ -70,6 +77,7 @@ const bar = h(
   h('button', { type: 'button', onclick: () => toggleIntent('follow_user') }, 'Follow (G)'),
   h('button', { type: 'button', onclick: () => toggleIntent('hold_position') }, 'Hold here (P)'),
   h('button', { type: 'button', onclick: () => companion.setIntent({ kind: 'navigate_behind_user' }) }, 'Go behind (B)'),
+  h('button', { type: 'button', onclick: () => toggleTouch() }, 'Touch (T)'),
   h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
   h('button', { type: 'button', onclick: () => (comp.backing = !comp.backing) }, 'Backing (K)'),
@@ -123,7 +131,21 @@ async function startCamera(): Promise<void> {
   refreshUi();
 }
 
+/** End a touch in progress (camera stopped, touch switched off). */
+function releaseTouch(): void {
+  if (touch.touching) world.dispatch({ type: 'touch.end', touch: touch.touching });
+  companion.attending = false;
+  touch.reset();
+}
+function toggleTouch(): void {
+  touch.enabled = !touch.enabled;
+  storage.setItem('swarm.stage.touch', touch.enabled ? 'on' : 'off');
+  if (!touch.enabled) releaseTouch();
+}
+touch.enabled = storage.getItem('swarm.stage.touch') !== 'off';
+
 function stopCamera(_reason: string): void {
+  releaseTouch();
   state.camera?.stop();
   state.camera = null;
   state.mask = null;
@@ -150,6 +172,7 @@ function setClean(on: boolean): void {
 
 bindShortcuts({
   Escape: { label: 'privacy stop: camera off', down: () => stopCamera('privacy stop') },
+  t: { label: 'touch with your hands on / off', down: toggleTouch },
   g: { label: 'follow me (again: hover)', down: () => toggleIntent('follow_user') },
   p: { label: 'hold here (again: hover)', down: () => toggleIntent('hold_position') },
   r: { label: 'take a new distance reference', down: () => companion.resetDepthReference() },
@@ -191,8 +214,26 @@ startLoop((dt) => {
   const m = state.mask;
   const fresh = m && cam && m.mirrored === state.mirrored && performance.now() - m.at < MASK_FRESH_MS;
   if (m && !fresh) state.mask = null;
+  if (obs) obsHands = obs.person?.hands?.length ?? 0;
   const pose = companion.update(dt, obs, fresh ? maskOccupancy(m.pixels, m.mirrored, cam.width / cam.height) : null);
   state.pose = pose;
+  if (obs) {
+    for (const e of touch.update(obs.t, pose, obs.person)) {
+      if (e.kind === 'poke') {
+        world.dispatch({ type: 'interaction.poke', x: pose.x, y: pose.y });
+        companion.nudge(e.dir.x * POKE_BUMP, e.dir.y * POKE_BUMP);
+        state.lastTouch = 'poked';
+      } else if (e.kind === 'start') {
+        world.dispatch({ type: 'touch.start', touch: e.touch });
+        companion.attending = true;
+        state.lastTouch = 'petting';
+      } else {
+        world.dispatch({ type: 'touch.end', touch: e.touch });
+        companion.attending = false;
+        state.lastTouch = 'pet ended';
+      }
+    }
+  }
 
   // Mote draws itself into a square layer sized so it renders near 1:1 on screen.
   const frameW = Math.min(surface.width, (surface.height * 16) / 9);
@@ -218,6 +259,7 @@ startLoop((dt) => {
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
       `${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
+      `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ' · petting' : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}`,
       `distance ${pose.userDepth === null ? 'measuring…' : `×${pose.userDepth.toFixed(2)} of start (R resets)`}`,
       state.error ? `error: ${state.error}` : '',
     ]

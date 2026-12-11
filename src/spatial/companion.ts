@@ -65,6 +65,8 @@ export interface SpatialPose {
  * part of the dark backing glow.
  */
 const CLEAR_RADIUS = 0.65;
+/** The largest bump a poke can give (frame widths per second). */
+const NUDGE_MAX = 1.2;
 /** Below this, a pose is not trusted. */
 const MIN_CONFIDENCE = 0.4;
 /** Hold still this long after tracking drops before settling somewhere safe. */
@@ -111,6 +113,12 @@ export class CompanionController {
   };
   /** Keep the character behind the person while hovering (a director toggle). */
   stayBehind = false;
+  /**
+   * Being touched (petted): stay where it is, under the hand, instead of heading for its
+   * anchor; the standing intent resumes when this is cleared.
+   */
+  attending = false;
+  private attendAt: Pt | null = null;
 
   constructor(
     public profile: SpatialProfile,
@@ -130,6 +138,17 @@ export class CompanionController {
     this.movingMs = 0;
   }
 
+  /**
+   * A physical bump (a poke): a kick of velocity in frame widths per second, which the
+   * spring then brings back. Capped so it can never fling the character off screen.
+   */
+  nudge(vx: number, vy: number): void {
+    const n = Math.hypot(vx, vy);
+    const k = n > NUDGE_MAX ? NUDGE_MAX / n : 1;
+    this.vel.x += vx * k;
+    this.vel.y += vy * k;
+  }
+
   get currentIntent(): SpatialIntent['kind'] {
     return this.intent.kind;
   }
@@ -147,6 +166,7 @@ export class CompanionController {
    */
   update(dtMs: number, obs: VisionObservation | null, occupancy?: PersonOccupancy | null): SpatialPose {
     const dt = Math.min(0.1, Math.max(0, dtMs / 1000));
+    if (!this.attending) this.attendAt = null;
     this.time += dt;
     const p = obs?.person;
     const good = p && p.confidence >= MIN_CONFIDENCE ? p : null;
@@ -207,6 +227,9 @@ export class CompanionController {
         this.side = this.cross.from === 'left' ? 'right' : 'left';
         this.cross = null;
       }
+    } else if (this.attending) {
+      this.attendAt ??= { ...this.pos };
+      target = this.attendAt;
     } else if (this.intent.kind === 'hold_position') {
       this.holdAt ??= { ...this.pos };
       target = this.holdAt;

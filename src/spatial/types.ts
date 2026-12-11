@@ -9,6 +9,19 @@ export interface Pt {
   y: number;
 }
 
+/** A hand, coarsely (from body pose: wrist, index and pinky), in display coordinates. */
+export interface HandPoint {
+  /** Which of the person's hands (stable while it stays visible): 0 or 1. */
+  id: number;
+  /** The index fingertip area: what pokes. */
+  tip: Pt;
+  /** Between the index and pinky: the flat of the hand, what strokes. */
+  palm: Pt;
+  wrist: Pt;
+  /** 0..1 */
+  confidence: number;
+}
+
 /** The parts of a tracked person the spatial layer uses (display coordinates). */
 export interface PersonPose {
   nose: Pt;
@@ -19,6 +32,8 @@ export interface PersonPose {
   earR?: Pt;
   /** 0..1: how sure perception is about this pose. */
   confidence: number;
+  /** Visible hands (zero to two), in no particular order. */
+  hands?: HandPoint[];
 }
 
 /**

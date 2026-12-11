@@ -102,6 +102,7 @@ Latency matters for calls: the target is that tracking and compositing add no mo
 | S0 — Feasibility spike | Camera in the browser, pose and person mask, Mote composited behind and in front of the person; fps measured on this laptop | Occlusion looks convincing; frame rate is usable (target ≥ 24 fps at 720p) |
 | S1 — Stage and output | Stage view, camera picker and resolution, camera privacy controls, OBS window capture → virtual camera checked in Zoom or Meet | Owner sees Mote in a call. **Deferred (2026-12-10):** the owner sets up OBS themselves; the Stage view, camera picker and privacy controls were built in S0; resolution choice is still open |
 | S2 — Spatial core | Spatial model and controller; body anchors; `hover_near_user`, `follow_user`, `navigate_behind_user`, `hold_position`; smoothing and resilience; deterministic tests | POC steps 2–4 |
+| Touch (added 2026-12-10) | Poke and pet with your hands, via the existing touch events; then landing in an open palm (needs the hand model, measured first, and director approval) | Owner pokes and pets Mote on the Stage; nothing triggers by accident |
 | S3 — Room depth | Depth scan, derived background regions, `explore_background`, `observe_region`, `return_to_user`, scene occlusion | POC step 5, in two different rooms |
 | S4 — Characters in space | Spatial profiles for Mote, Iris and Void; in-place transformations; summon by voice, key or gesture | POC step 6; the acceptance list |
 | S5 — Presence polish | Contrast aid, contact shadow, production controls (manual anchors, scale, depth, autonomy on and off) | Milestone draft's controls and acceptance |
@@ -142,6 +143,20 @@ Most of S2 landed with S0 (hover by the roomier shoulder, spring motion, One Eur
 Tests: 10 new deterministic tests on synthetic landmark tracks (18 spatial tests in all); the Stage smoke test covers G, P, the distance readout and live tuning from another window.
 
 **Limitations:** distance is relative, not metric, and assumes the camera doesn't move (press R after moving it or the chair). Looking down while also turning can still read as a little further away. Follow's trailing side comes from head movement only. Not yet tried with the owner at the camera.
+
+## Touch results (2026-12-10, poke and pet)
+
+Hands come from the pose model's wrist, index and pinky points (no extra model). `src/spatial/touch.ts` (`HandTouch`, shared and deterministic) turns them into the touches the Habitat's pointer already makes, so Mote reacts with its existing performances:
+
+- **Poke:** a fingertip going from outside 1.5 character radii to inside 0.85 within 350 ms, at 4 radii/s or more towards the centre → `interaction.poke` (the same as a tap on Mote), plus a physical bump away from the finger that the spring brings back (capped). At most one poke per 0.9 s.
+- **Pet:** the flat of the hand stroking over Mote, recognized by the Habitat's `GestureRecognizer` with hand settings (`HAND_GESTURES`: wider speed band, 600 ms to start, tickle off), and only while the palm has travelled at least 0.6 radii in the last 0.6 s, so tracking jitter on a resting hand never reads as stroking (probed: no false pet up to ±0.5 radii of jitter). → `touch.start`/`touch.end` pet (melts and purrs); Mote stays under the hand while petted, then returns to its spot.
+- **When it counts:** only while Mote is in front of you, not crossing, with good tracking, and touch is on (Stage key **T**, saved). Stopping the camera (and the privacy stop) ends a touch. The runtime's usual arbitration applies: touch only from resting states.
+
+Tests: 12 deterministic tests on synthetic hand tracks (`tests/touch.test.ts`); the Stage smoke test covers T and the HUD's touch line.
+
+**Limitations:** the pose model's hand points are coarse (no fingers or palm direction), so a poke is "the index-finger area", not a fingertip; a fist jab also pokes. Tickle from hands is off until it can be told apart from jitter. Hands only work in front of Mote (you can't reach it while it's behind you). **Not yet tried at the camera.**
+
+**Next in Touch:** landing in an open palm needs MediaPipe's hand landmarker (21 points; open palm vs fist; palm facing up). Measure its cost here first, run it only when a hand is near Mote, and get the director's approval of the behaviour.
 
 ## Technology to evaluate (S0)
 
