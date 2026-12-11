@@ -65,8 +65,10 @@ export interface SpatialPose {
  * part of the dark backing glow.
  */
 const CLEAR_RADIUS = 0.65;
-/** The largest bump a poke can give (frame widths per second). */
-const NUDGE_MAX = 1.2;
+/** The largest bump a poke or a throw can give (normalized units per second). */
+const NUDGE_MAX = 2.5;
+/** Carried: how far above the hand it rides, in character diameters. */
+const CARRY_LIFT = 0.45;
 /** Below this, a pose is not trusted. */
 const MIN_CONFIDENCE = 0.4;
 /** Hold still this long after tracking drops before settling somewhere safe. */
@@ -119,6 +121,19 @@ export class CompanionController {
    */
   attending = false;
   private attendAt: Pt | null = null;
+  private carryAt: Pt | null = null;
+
+  /**
+   * Carried in a hand (display coordinates), or null to let go. While carried it rides just
+   * above the hand on a tighter spring, in front of the person, without bobbing.
+   */
+  carry(at: Pt | null): void {
+    this.carryAt = at ? { ...at } : null;
+  }
+
+  get carried(): boolean {
+    return this.carryAt !== null;
+  }
 
   constructor(
     public profile: SpatialProfile,
@@ -227,6 +242,9 @@ export class CompanionController {
         this.side = this.cross.from === 'left' ? 'right' : 'left';
         this.cross = null;
       }
+    } else if (this.carryAt) {
+      target = { x: this.carryAt.x, y: this.carryAt.y - CARRY_LIFT * this.span * this.profile.size * this.aspect };
+      wantBehind = 0;
     } else if (this.attending) {
       this.attendAt ??= { ...this.pos };
       target = this.attendAt;
@@ -236,11 +254,11 @@ export class CompanionController {
     } else if (a) {
       target = a[this.side];
     }
-    if (!a && this.intent.kind !== 'hold_position') target = START;
+    if (!a && this.intent.kind !== 'hold_position' && !this.carryAt) target = START;
 
     // Spring toward the target (semi-implicit Euler): inertia, a little overshoot, settling.
     const lag = this.intent.kind === 'follow_user' && !this.cross ? 1 - this.profile.followLag : 1;
-    const k = this.profile.stiffness * lag * (tracking === 'lost' && a ? 0.35 : 1);
+    const k = this.carryAt ? Math.max(this.profile.stiffness * 2.5, 30) : this.profile.stiffness * lag * (tracking === 'lost' && a ? 0.35 : 1);
     const c = 2 * this.profile.damping * Math.sqrt(k);
     for (const axis of ['x', 'y'] as const) {
       this.vel[axis] += (k * (target[axis] - this.pos[axis]) - c * this.vel[axis]) * dt;
@@ -249,7 +267,7 @@ export class CompanionController {
     if (a) this.span += (this.robustScale(a) - this.span) * Math.min(1, dt * 3);
     const userDepth = this.ref ? this.ref.span / Math.max(1e-4, this.span) : null;
 
-    const bob = this.profile.bob * this.span * (tracking === 'ok' ? 1 : 0.4);
+    const bob = this.carryAt ? 0 : this.profile.bob * this.span * (tracking === 'ok' ? 1 : 0.4);
     const x = this.pos.x + 0.3 * bob * Math.sin(this.time * Math.PI * 2 * this.profile.bobHz * 0.7);
     const y = this.pos.y + bob * Math.sin(this.time * Math.PI * 2 * this.profile.bobHz);
     const size = this.span * this.profile.size * (1 - scaleDip);

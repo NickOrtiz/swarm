@@ -1,7 +1,7 @@
 import { GestureRecognizer, type GestureConfig } from '../play/gestures';
 import { OneEuro } from './one-euro';
 import type { SpatialPose } from './companion';
-import type { HandPoint, PersonPose, Pt } from './types';
+import type { HandPoint, HandShape, PersonPose, Pt } from './types';
 
 /**
  * Touch with tracked hands (docs/SPATIAL.md, Touch): turns hand movement near the character
@@ -11,12 +11,23 @@ import type { HandPoint, PersonPose, Pt } from './types';
  * - poke: a fingertip jabbing quickly into the character → `poke` (with the jab's direction)
  * - pet: the flat of a hand stroking slowly back and forth over it → `start`/`end` pet,
  *   recognized by the Habitat's pointer recognizer with settings for hands
+ * - hold: an open hand on it closing into a fist picks it up (`start` hold), it rides along
+ *   (`carry`), and opening the hand lets go (`end` hold), thrown if the hand was moving fast.
+ *   Needs the hand model's openness on the hand; a fist that arrives already closed doesn't grab.
+ * - attention: the nearest hand close by, for the character to watch (like a mouse pointer)
  *
  * Deterministic and pure (no DOM, no camera). Touch only counts while the character is in
  * front of the person and tracking is good; hand tracking from body pose is coarse and noisy,
  * so the thresholds lean towards missing a touch rather than inventing one.
  */
-export type HandTouchEvent = { kind: 'poke'; at: Pt; dir: Pt } | { kind: 'start'; touch: 'pet' } | { kind: 'end'; touch: 'pet' };
+export type HandTouchEvent =
+  | { kind: 'poke'; at: Pt; dir: Pt }
+  | { kind: 'start'; touch: 'pet' | 'hold' }
+  | { kind: 'end'; touch: 'pet' }
+  /** While held: where the hand is now (display coordinates). */
+  | { kind: 'carry'; at: Pt }
+  /** Let go: `fling` is the hand's velocity (normalized display units per second) if it was thrown. */
+  | { kind: 'end'; touch: 'hold'; fling?: Pt };
 
 /** Distances are in character radii (body units); speeds in radii per second. */
 export const HAND_TOUCH = {
@@ -28,6 +39,17 @@ export const HAND_TOUCH = {
   pokeSpeed: 4,
   /** No second poke this soon after one (ms). */
   pokeRefractoryMs: 900,
+  /** Grip, from openness (with hysteresis): a fist below `fistBelow`, open above `openAbove`. */
+  fistBelow: 1.35,
+  openAbove: 1.6,
+  /** Openness older than this is forgotten (ms). */
+  gripStaleMs: 500,
+  /** A grab needs the hand to have been seen open on or near the character this recently (ms). */
+  grabOpenWithinMs: 900,
+  /** A hand moving faster than this when it opens throws (normalized display units/s). */
+  throwSpeed: 0.6,
+  /** Hands within this many radii get the character's attention. */
+  attention: 4,
   /** A hand unseen this long is gone: its touch ends (ms). */
   lostMs: 300,
   /** The flat of the hand counts as on the body within this radius… */
@@ -49,11 +71,43 @@ export const HAND_GESTURES: Partial<GestureConfig> = {
   tickleReversals: Number.POSITIVE_INFINITY,
 };
 
+/**
+ * Give each pose hand the openness of the hand-model hand nearest its wrist (each used once),
+ * within `maxDist` (normalized display units). Pure: returns a new pose.
+ */
+export function attachOpenness(person: PersonPose, shapes: readonly HandShape[], maxDist = 0.08): PersonPose {
+  if (!person.hands?.length || !shapes.length) return person;
+  const free = [...shapes];
+  const hands = person.hands.map((h) => {
+    let best = -1;
+    let bestD = maxDist;
+    free.forEach((s, i) => {
+      const d = Math.min(Math.hypot(s.wrist.x - h.wrist.x, s.wrist.y - h.wrist.y), Math.hypot(s.palm.x - h.palm.x, s.palm.y - h.palm.y));
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    if (best < 0) return h;
+    const [s] = free.splice(best, 1);
+    return { ...h, openness: s!.openness };
+  });
+  return { ...person, hands };
+}
+
 interface HandTrack {
   tip: { x: OneEuro; y: OneEuro };
   palm: { x: OneEuro; y: OneEuro };
   /** Filtered palm position, body units. */
   palmAt: Pt;
+  /** Palm in display coordinates, filtered there (stable while the character itself moves). */
+  disp: { x: OneEuro; y: OneEuro };
+  dispTrail: Array<{ t: number; x: number; y: number }>;
+  grip: 'open' | 'fist' | null;
+  gripAt: number;
+  /** When this hand was last seen open within reach of the character. */
+  openNearAt: number;
+  lastGrip: number;
   /** Recent fingertip samples (body units, ms). */
   tips: Array<{ t: number; x: number; y: number; dx: number; dy: number }>;
   seen: number;
@@ -69,6 +123,9 @@ export class HandTouch {
   private palmTrail: Array<{ t: number; x: number; y: number }> = [];
   private lastPoke = Number.NEGATIVE_INFINITY;
   private lastT = 0;
+  private holdHand: number | null = null;
+  /** The nearest hand close to the character (display coordinates), or null. */
+  attention: Pt | null = null;
 
   constructor(private readonly aspect = 16 / 9) {}
 
@@ -77,12 +134,14 @@ export class HandTouch {
     this.hands.clear();
     this.petting = false;
     this.petHand = null;
+    this.holdHand = null;
+    this.attention = null;
     this.palmTrail = [];
     this.gestures = new GestureRecognizer(HAND_GESTURES);
   }
 
-  get touching(): 'pet' | null {
-    return this.petting ? 'pet' : null;
+  get touching(): 'pet' | 'hold' | null {
+    return this.holdHand !== null ? 'hold' : this.petting ? 'pet' : null;
   }
 
   /**
@@ -95,8 +154,10 @@ export class HandTouch {
     const out: HandTouchEvent[] = [];
     const open = this.enabled && char.tracking === 'ok' && !char.crossing && char.behind === 0;
     if (!open) {
+      this.endHold(out, null);
       this.endPet(t, out);
       this.hands.clear();
+      this.attention = null;
       return out;
     }
     const radius = Math.max(1e-3, char.size / 2);
@@ -107,6 +168,42 @@ export class HandTouch {
       if (t - h.seen > HAND_TOUCH.lostMs) {
         this.hands.delete(id);
         if (id === this.petHand) this.endPet(t, out);
+        if (id === this.holdHand) this.endHold(out, null); // lost the hand: dropped, not thrown
+      }
+    }
+
+    // Holding: ride along with the hand; let go when it opens (thrown if it was moving fast).
+    if (this.holdHand !== null) {
+      const h = this.hands.get(this.holdHand)!;
+      const last = h.dispTrail.at(-1)!;
+      if (h.grip === 'open') {
+        const first = h.dispTrail.find((p) => last.t - p.t <= 150) ?? last;
+        const secs = (last.t - first.t) / 1000;
+        const v = secs > 0 ? { x: (last.x - first.x) / secs, y: (last.y - first.y) / secs } : { x: 0, y: 0 };
+        this.endHold(out, Math.hypot(v.x, v.y) >= HAND_TOUCH.throwSpeed ? v : null);
+      } else {
+        out.push({ kind: 'carry', at: { x: last.x, y: last.y } });
+      }
+      this.attention = null;
+      return out;
+    }
+
+    // Grabbing: an open hand on the character closes into a fist.
+    for (const hand of person?.hands ?? []) {
+      const h = this.hands.get(hand.id);
+      if (!h || h.seen !== t) continue;
+      const near = Math.hypot(h.palmAt.x, h.palmAt.y) < HAND_TOUCH.onBody;
+      if (!near) continue;
+      if (h.grip === 'open') h.openNearAt = t;
+      if (h.grip === 'fist' && h.gripAt === t && t - h.openNearAt <= HAND_TOUCH.grabOpenWithinMs) {
+        this.endPet(t, out);
+        this.holdHand = hand.id;
+        h.tips = [];
+        out.push({ kind: 'start', touch: 'hold' });
+        const last = h.dispTrail.at(-1)!;
+        out.push({ kind: 'carry', at: { x: last.x, y: last.y } });
+        this.attention = null;
+        return out;
       }
     }
 
@@ -118,6 +215,12 @@ export class HandTouch {
       const p = h.palmAt;
       const d = Math.hypot(p.x, p.y);
       if (!near || d < near.d) near = { id: hand.id, ...p, d };
+    }
+    this.attention = null;
+    if (near && near.d < HAND_TOUCH.attention) {
+      const h = this.hands.get(near.id)!;
+      const last = h.dispTrail.at(-1)!;
+      this.attention = { x: last.x, y: last.y };
     }
     if (!near) {
       this.endPet(t, out);
@@ -146,7 +249,8 @@ export class HandTouch {
   private observe(t: number, dt: number, hand: HandPoint, toUnits: (p: Pt) => Pt, char: SpatialPose, out: HandTouchEvent[]): void {
     let h = this.hands.get(hand.id);
     if (!h) {
-      h = { tip: { x: new OneEuro(1.5, 0.3), y: new OneEuro(1.5, 0.3) }, palm: { x: new OneEuro(1, 0.2), y: new OneEuro(1, 0.2) }, palmAt: { x: 0, y: 0 }, tips: [], seen: t };
+      h = { tip: { x: new OneEuro(1.5, 0.3), y: new OneEuro(1.5, 0.3) }, palm: { x: new OneEuro(1, 0.2), y: new OneEuro(1, 0.2) }, palmAt: { x: 0, y: 0 }, tips: [], seen: t,
+        disp: { x: new OneEuro(1.2, 0.4), y: new OneEuro(1.2, 0.4) }, dispTrail: [], grip: null, gripAt: -Infinity, openNearAt: -Infinity, lastGrip: -Infinity };
       this.hands.set(hand.id, h);
     }
     h.seen = t;
@@ -155,11 +259,23 @@ export class HandTouch {
     const tx = h.tip.x.filter(tip.x, dt);
     const ty = h.tip.y.filter(tip.y, dt);
     h.palmAt = { x: h.palm.x.filter(palm.x, dt), y: h.palm.y.filter(palm.y, dt) };
+    h.dispTrail.push({ t, x: h.disp.x.filter(hand.palm.x, dt), y: h.disp.y.filter(hand.palm.y, dt) });
+    while (t - h.dispTrail[0]!.t > 300) h.dispTrail.shift();
+    // Grip, with hysteresis; forgotten when the hand model hasn't spoken for a while.
+    if (hand.openness !== undefined) {
+      const was = h.grip;
+      const g = hand.openness < HAND_TOUCH.fistBelow ? 'fist' : hand.openness > HAND_TOUCH.openAbove ? 'open' : h.grip;
+      h.grip = g;
+      h.lastGrip = t;
+      if (g !== was) h.gripAt = t;
+    } else if (t - h.lastGrip > HAND_TOUCH.gripStaleMs) {
+      h.grip = null;
+    }
     h.tips.push({ t, x: tx, y: ty, dx: hand.tip.x, dy: hand.tip.y });
     while (h.tips.length && t - h.tips[0]!.t > HAND_TOUCH.pokeWindowMs) h.tips.shift();
 
-    // Poke: in from outside, quickly, heading for the centre. Not while being petted.
-    if (this.petting || t - this.lastPoke < HAND_TOUCH.pokeRefractoryMs) return;
+    // Poke: in from outside, quickly, heading for the centre. Not while being petted or held.
+    if (this.petting || this.holdHand !== null || t - this.lastPoke < HAND_TOUCH.pokeRefractoryMs) return;
     const now = h.tips.at(-1)!;
     if (Math.hypot(now.x, now.y) > HAND_TOUCH.pokeInto) return;
     const from = h.tips.find((s) => Math.hypot(s.x, s.y) > HAND_TOUCH.pokeFrom);
@@ -174,6 +290,12 @@ export class HandTouch {
     const n = Math.hypot(ddx, ddy) || 1;
     out.push({ kind: 'poke', at: { x: char.x, y: char.y }, dir: { x: ddx / n, y: ddy / n } });
     h.tips = [];
+  }
+
+  private endHold(out: HandTouchEvent[], fling: Pt | null): void {
+    if (this.holdHand === null) return;
+    this.holdHand = null;
+    out.push(fling ? { kind: 'end', touch: 'hold', fling } : { kind: 'end', touch: 'hold' });
   }
 
   private endPet(t: number, out: HandTouchEvent[]): void {

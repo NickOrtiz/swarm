@@ -11,7 +11,7 @@ import { startLoop } from '../hosts/browser/loop';
 import { LocalVision } from '../hosts/browser/vision-mediapipe';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
-import { CompanionController, HandTouch, sanitizeSpatialProfile, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
+import { attachOpenness, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
 import { maskOccupancy } from './occupancy';
 
@@ -62,12 +62,23 @@ const state = {
   lastVideoTime: -1,
   visionTick: 0,
   timings: [] as string[],
-  stats: { fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
+  stats: { fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
   pose: null as SpatialPose | null,
   /** The latest person mask, kept only in memory and only while it is fresh enough to steer by. */
   mask: null as { pixels: ImageData; at: number; mirrored: boolean } | null,
   lastTouch: '',
+  /** Latest hand shapes from the hand model, and when it last ran. */
+  handShapes: { shapes: [] as HandShape[], at: -Infinity },
+  lastPerson: null as PersonPose | null,
+  /** Whether Mote was last told a hand is about (pointer-style attention). */
+  attentionSentAt: -Infinity,
+  attending: false,
 };
+/** The hand model runs at most this often (ms), and only while a hand is near or Mote is held. */
+const HAND_INTERVAL_MS = 100;
+/** "Near": a pose hand within this many character radii. */
+const HAND_NEAR_RADII = 3;
+const FRAME_ASPECT = 16 / 9;
 /** A person mask older than this is not used to decide behind / in front (the pose outline is). */
 const MASK_FRESH_MS = 250;
 /** Hands seen in the latest pose (for the HUD). */
@@ -142,9 +153,39 @@ async function startCamera(): Promise<void> {
   refreshUi();
 }
 
+/** Is a pose hand within reach of the character (so the hand model is worth running)? */
+function handNear(person: PersonPose | null, p: SpatialPose): boolean {
+  const r = (p.size / 2) * HAND_NEAR_RADII;
+  return (person?.hands ?? []).some((h) => Math.hypot(h.palm.x - p.x, (h.palm.y - p.y) / FRAME_ASPECT) < r);
+}
+
+/**
+ * Mote watches a hand that comes close, as it watches the mouse in the Habitat: the hand's
+ * position goes to the runtime as a pointer over Mote's own drawing layer.
+ */
+function sendAttention(pose: SpatialPose, L: number): void {
+  const a = touch.attention;
+  const now = performance.now();
+  if (!a) {
+    if (state.attending) world.dispatch({ type: 'pointer.leave' });
+    state.attending = false;
+    return;
+  }
+  if (now - state.attentionSentAt < 50) return;
+  state.attentionSentAt = now;
+  state.attending = true;
+  const layerW = (L * pose.size) / (1.6 * unitPx(L, L)); // the drawing layer's width, in frame widths
+  const x = 0.5 + (a.x - pose.x) / layerW;
+  const y = 0.5 + (a.y - pose.y) / FRAME_ASPECT / layerW;
+  world.dispatch({ type: 'pointer.move', x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
+}
+
 /** End a touch in progress (camera stopped, touch switched off). */
 function releaseTouch(): void {
   if (touch.touching) world.dispatch({ type: 'touch.end', touch: touch.touching });
+  if (state.attending) world.dispatch({ type: 'pointer.leave' });
+  state.attending = false;
+  companion.carry(null);
   companion.attending = false;
   touch.reset();
 }
@@ -229,15 +270,30 @@ startLoop((dt) => {
     const src = v.prepare(cam.video);
     const p = state.pose;
     const needMask = companion.stayBehind || (p !== null && (p.crossing || p.behind > 0.01));
+    // The hand model (open hand or fist) is the costliest: only when a hand is near Mote or Mote is held.
+    const needHands =
+      touch.enabled &&
+      p !== null &&
+      performance.now() - state.handShapes.at >= HAND_INTERVAL_MS &&
+      (touch.touching === 'hold' || handNear(state.lastPerson, p));
     state.visionTick++;
-    if (needMask && state.visionTick % 2 === 1) {
+    // Pose every other frame; the frames between go to the mask and/or the hand model.
+    const odd = state.visionTick % 2 === 1;
+    const extra = !odd ? null : needMask && needHands ? (state.visionTick % 4 === 1 ? 'mask' : 'hands') : needMask ? 'mask' : needHands ? 'hands' : null;
+    if (extra === 'mask') {
       const r = v.mask(src, performance.now());
       comp.setMask(r.mask);
       if (r.mask) state.mask = { pixels: r.mask, at: performance.now(), mirrored: state.mirrored };
       state.stats.maskMs += (r.ms - state.stats.maskMs) * 0.2;
+    } else if (extra === 'hands') {
+      const r = v.hands(src, performance.now(), state.mirrored, cam.width / cam.height);
+      state.handShapes = { shapes: r.hands, at: performance.now() };
+      state.stats.handMs += (r.ms - state.stats.handMs) * 0.3;
     } else {
       const r = v.pose(src, performance.now(), state.mirrored);
-      obs = { t: performance.now(), person: r.person };
+      state.lastPerson = r.person;
+      const shapesFresh = performance.now() - state.handShapes.at < 250;
+      obs = { t: performance.now(), person: r.person && shapesFresh ? attachOpenness(r.person, state.handShapes.shapes) : r.person };
       state.stats.poseMs += (r.ms - state.stats.poseMs) * 0.2;
     }
     state.stats.visionFrames++;
@@ -256,8 +312,15 @@ startLoop((dt) => {
         state.lastTouch = 'poked';
       } else if (e.kind === 'start') {
         world.dispatch({ type: 'touch.start', touch: e.touch });
-        companion.attending = true;
-        state.lastTouch = 'petting';
+        if (e.touch === 'pet') companion.attending = true;
+        state.lastTouch = e.touch === 'pet' ? 'petting' : 'held';
+      } else if (e.kind === 'carry') {
+        companion.carry(e.at);
+      } else if (e.touch === 'hold') {
+        world.dispatch({ type: 'touch.end', touch: 'hold', ...(e.fling ? { fling: { vx: e.fling.x, vy: e.fling.y } } : {}) });
+        companion.carry(null);
+        if (e.fling) companion.nudge(e.fling.x, e.fling.y);
+        state.lastTouch = e.fling ? 'thrown' : 'let go';
       } else {
         world.dispatch({ type: 'touch.end', touch: e.touch });
         companion.attending = false;
@@ -274,6 +337,7 @@ startLoop((dt) => {
     layer.width = layer.height = L;
     world.body.setViewport(L, L);
   }
+  sendAttention(pose, L);
   renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
   comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
 
@@ -291,7 +355,8 @@ startLoop((dt) => {
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
       `${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
       `sound ${world.voiceEnabled ? 'on' : 'off'}${world.voiceEnabled && performance.now() - caption.at < 2500 ? ` · ${caption.text}` : ''}`,
-      `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ' · petting' : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}`,
+      `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ` · ${touch.touching === 'hold' ? 'held' : 'petting'}` : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}${handGrips()}`,
+      `hand model ${performance.now() - state.handShapes.at < 1000 ? `${s.handMs.toFixed(0)} ms` : 'idle'}`,
       `distance ${pose.userDepth === null ? 'measuring…' : `×${pose.userDepth.toFixed(2)} of start (R resets)`}`,
       state.error ? `error: ${state.error}` : '',
     ]
@@ -321,4 +386,10 @@ function safeStorage() {
     const mem = new Map<string, string>();
     return { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
   }
+}
+
+function handGrips(): string {
+  const fresh = performance.now() - state.handShapes.at < 500;
+  if (!fresh || !state.handShapes.shapes.length) return '';
+  return ' (' + state.handShapes.shapes.map((h) => (h.openness < HAND_TOUCH.fistBelow ? 'fist' : h.openness > HAND_TOUCH.openAbove ? 'open' : '…')).join(', ') + ')';
 }

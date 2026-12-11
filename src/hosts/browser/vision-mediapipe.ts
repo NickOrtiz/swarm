@@ -1,5 +1,5 @@
-import { FilesetResolver, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
-import type { HandPoint, PersonPose, Pt } from '../../spatial';
+import { FilesetResolver, HandLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { HandPoint, HandShape, PersonPose, Pt } from '../../spatial';
 
 /**
  * Local vision with Google MediaPipe Tasks (Apache-2.0): pose landmarks and a
@@ -12,7 +12,8 @@ export class LocalVision {
   private constructor(
     private readonly poseTask: PoseLandmarker,
     private readonly seg: ImageSegmenter,
-    /** Where pose runs; the person mask always runs on the CPU. */
+    private readonly handTask: HandLandmarker,
+    /** Where pose runs; the person mask and the hand model always run on the CPU. */
     readonly delegate: 'GPU' | 'CPU',
   ) {}
 
@@ -33,7 +34,13 @@ export class LocalVision {
         outputConfidenceMasks: true,
         outputCategoryMask: false,
       });
-      return new LocalVision(pose, seg, delegate);
+      // The hand model runs on the CPU for the same reason as the segmenter (same GPU abort, measured).
+      const hands = await HandLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: `${base}/models/hand_landmarker.task`, delegate: 'CPU' },
+        runningMode: 'VIDEO',
+        numHands: 2,
+      });
+      return new LocalVision(pose, seg, hands, delegate);
     };
     if (prefer === 'CPU') return make('CPU');
     try {
@@ -45,6 +52,7 @@ export class LocalVision {
 
   private lastPoseT = -1;
   private lastSegT = -1;
+  private lastHandT = -1;
   private readonly small = document.createElement('canvas');
   private readonly sctx = this.small.getContext('2d')!;
 
@@ -92,7 +100,21 @@ export class LocalVision {
     return { mask, ms: performance.now() - t0 };
   }
 
+  /** Hand shapes (open or closed), for when a hand is near the character. `mirrored` flips x. */
+  hands(src: TexImageSource, tMs: number, mirrored: boolean, aspect: number): { hands: HandShape[]; ms: number } {
+    const t = (this.lastHandT = Math.max(tMs, this.lastHandT + 1));
+    const t0 = performance.now();
+    const res = this.handTask.detectForVideo(src, t);
+    const hands: HandShape[] = [];
+    res.landmarks?.forEach((lm, i) => {
+      const shape = toHandShape(lm, mirrored, aspect, res.handedness?.[i]?.[0]?.score ?? 1);
+      if (shape) hands.push(shape);
+    });
+    return { hands, ms: performance.now() - t0 };
+  }
+
   close(): void {
+    this.handTask.close();
     this.poseTask.close();
     this.seg.close();
   }
@@ -124,4 +146,21 @@ function toPerson(lm: Lm[] | undefined, mirrored: boolean): PersonPose | null {
     }
   }
   return { nose: pt(0), shoulderL: L, shoulderR: R, earL: eL, earR: eR, confidence: Math.min(vis(0), vis(11), vis(12)), hands };
+}
+
+/**
+ * MediaPipe hand indices: 0 wrist; 5, 9, 13, 17 the knuckles; 8, 12, 16, 20 the fingertips.
+ * Openness = mean fingertip distance from the wrist over the wrist-to-middle-knuckle distance,
+ * measured with x scaled by the aspect so it doesn't depend on the frame shape.
+ */
+function toHandShape(lm: Lm[], mirrored: boolean, aspect: number, confidence: number): HandShape | null {
+  if (lm.length < 21) return null;
+  const pt = (i: number): Pt => ({ x: mirrored ? 1 - lm[i]!.x : lm[i]!.x, y: lm[i]!.y });
+  const d = (a: number, b: number) => Math.hypot((lm[a]!.x - lm[b]!.x) * aspect, lm[a]!.y - lm[b]!.y);
+  const palmSize = d(0, 9);
+  if (palmSize < 1e-4) return null;
+  const reach = ([8, 12, 16, 20].reduce((s, i) => s + d(0, i), 0) / 4) / palmSize;
+  const palmIdx = [0, 5, 9, 13, 17];
+  const palm = palmIdx.map(pt).reduce((s, p) => ({ x: s.x + p.x / palmIdx.length, y: s.y + p.y / palmIdx.length }), { x: 0, y: 0 });
+  return { wrist: pt(0), palm, openness: reach, confidence };
 }

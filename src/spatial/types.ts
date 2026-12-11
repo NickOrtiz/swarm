@@ -20,6 +20,21 @@ export interface HandPoint {
   wrist: Pt;
   /** 0..1 */
   confidence: number;
+  /**
+   * How open the hand is, from the hand model when it ran on this hand: fingertip reach over
+   * palm size (about 2 open, about 1 a fist). Undefined when unknown.
+   */
+  openness?: number;
+}
+
+/** A hand seen by a hand model (finer than the pose's hand points), in display coordinates. */
+export interface HandShape {
+  wrist: Pt;
+  /** Centre of the palm. */
+  palm: Pt;
+  /** Fingertip reach over palm size: about 2 open, about 1 a fist. */
+  openness: number;
+  confidence: number;
 }
 
 /** The parts of a tracked person the spatial layer uses (display coordinates). */

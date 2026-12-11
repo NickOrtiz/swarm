@@ -62,6 +62,8 @@ console.log('INFO  ' + stats);
 console.log('INFO  start-up: ' + (await ev('swarmStage.state.timings.join(", ")')));
 const s = JSON.parse(stats);
 check('vision runs every camera frame', s.visionFps > 5, `${s.visionFps.toFixed(1)} fps`);
+// The hand model only runs when a hand is near the character; time it directly (no hands in the fake picture, so this is its palm search).
+console.log('INFO  hand model: ' + (await ev(`(() => { const v = swarmStage.state.vision, cam = swarmStage.state.camera; const src = v.prepare(cam.video); const ms = []; for (let i = 0; i < 20; i++) ms.push(v.hands(src, performance.now() + i * 40, true, 16 / 9).ms); ms.sort((a, b) => a - b); return 'median ' + ms[10].toFixed(1) + ' ms, worst ' + ms[19].toFixed(1) + ' ms (CPU)'; })()`)));
 const key = async (k) => {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: `Key${k.toUpperCase()}`, text: k });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: `Key${k.toUpperCase()}` });

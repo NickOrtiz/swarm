@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CompanionController, HandTouch, type HandTouchEvent, type PersonPose, type SpatialPose } from '../src/spatial';
+import { attachOpenness, CompanionController, HandTouch, type HandTouchEvent, type PersonPose, type SpatialPose } from '../src/spatial';
 import { MOTE_SPATIAL } from '../src/characters/mote';
 
 const ASPECT = 16 / 9;
@@ -8,16 +8,20 @@ const CHAR: SpatialPose = { x: 0.62, y: 0.45, size: 0.14, behind: 0, side: 'righ
 const R = CHAR.size / 2;
 
 /** A person with one hand, its fingertip and palm at (u, v) character radii from the character's centre. */
-function withHand(u: number, v: number, pu = u, pv = v, id = 0): PersonPose {
+function withHand(u: number, v: number, pu = u, pv = v, id = 0, openness?: number): PersonPose {
   const at = (a: number, b: number) => ({ x: CHAR.x + a * R, y: CHAR.y + b * R * ASPECT });
   return {
     nose: { x: 0.4, y: 0.4 },
     shoulderL: { x: 0.3, y: 0.6 },
     shoulderR: { x: 0.5, y: 0.6 },
     confidence: 0.9,
-    hands: [{ id, tip: at(u, v), palm: at(pu, pv), wrist: at(pu + 0.5, pv + 1), confidence: 0.9 }],
+    hands: [{ id, tip: at(u, v), palm: at(pu, pv), wrist: at(pu + 0.5, pv + 1), confidence: 0.9, ...(openness === undefined ? {} : { openness }) }],
   };
 }
+const OPEN = 2;
+const FIST = 1;
+/** A hand with its palm at (u, v) radii, open or closed. */
+const handAt = (u: number, v: number, openness: number) => withHand(u, v, u, v, 0, openness);
 const noHands = (): PersonPose => ({ ...withHand(0, 0), hands: [] });
 
 /** Run the detector at 30 vision frames per second; collect every event. */
@@ -139,7 +143,7 @@ describe('the character’s body answers a touch', () => {
     const after = run(c, 3000, () => 0.4, 3000);
     const furthest = Math.max(...after.map((p) => Math.abs(p.x - rest.x)));
     expect(furthest).toBeGreaterThan(0.02);
-    expect(furthest).toBeLessThan(0.15);
+    expect(furthest).toBeLessThan(0.35);
     expect(Math.abs(after.at(-1)!.x - rest.x)).toBeLessThan(0.02);
   });
 
@@ -152,5 +156,109 @@ describe('the character’s body answers a touch', () => {
     c.attending = false;
     const back = run(c, 3000, () => 0.3, 5000).at(-1)!;
     expect(Math.abs(back.x - (rest.x - 0.1))).toBeLessThan(0.03);
+  });
+});
+
+describe('Touch with hands: pick up, carry, throw (fist)', () => {
+  const kinds = (ev: Array<HandTouchEvent & { t: number }>) => ev.map((e) => (e.kind === 'carry' ? 'carry' : e.kind === 'poke' ? 'poke' : `${e.kind} ${e.touch}`));
+
+  it('an open hand on it closing into a fist picks it up; it rides along; opening lets go', () => {
+    const d = new HandTouch();
+    feed(d, 600, () => handAt(0.3, 0.2, OPEN));
+    const grab = feed(d, 300, () => handAt(0.3, 0.2, FIST), 600);
+    expect(kinds(grab)[0]).toBe('start hold');
+    expect(d.touching).toBe('hold');
+    // Carry it 3 radii to the left, slowly.
+    const carry = feed(d, 1500, (t) => handAt(0.3 - (3 * (t - 900)) / 1500, 0.2, FIST), 900);
+    const at = carry.filter((e) => e.kind === 'carry').at(-1)! as Extract<HandTouchEvent, { kind: 'carry' }>;
+    expect(at.at.x).toBeLessThan(CHAR.x - 2 * R);
+    expect(carry.some((e) => e.kind === 'poke' || e.kind === 'start')).toBe(false);
+    // Open the hand, still: let go, not thrown.
+    const drop = feed(d, 300, () => handAt(-2.7, 0.2, OPEN), 2400);
+    const end = drop.find((e) => e.kind === 'end')!;
+    expect(end).toMatchObject({ kind: 'end', touch: 'hold' });
+    expect('fling' in end && end.fling).toBeFalsy();
+    expect(d.touching).toBeNull();
+  });
+
+  it('opening the hand while swinging it throws, in the direction of the swing', () => {
+    const d = new HandTouch();
+    feed(d, 600, () => handAt(0, 0, OPEN));
+    feed(d, 300, () => handAt(0, 0, FIST), 600);
+    // Swing right fast (6 radii in 200 ms ≈ 2 frame widths/s), opening at the end.
+    const ev = feed(d, 400, (t) => handAt(Math.min(6, (6 * (t - 900)) / 200), 0, t < 1080 ? FIST : OPEN), 900);
+    const end = ev.find((e) => e.kind === 'end') as Extract<HandTouchEvent, { kind: 'end'; touch: 'hold' }>;
+    expect(end?.fling).toBeDefined();
+    expect(end.fling!.x).toBeGreaterThan(0.6);
+  });
+
+  it('a fist that arrives already closed, or closes away from it, does not pick it up', () => {
+    const d = new HandTouch();
+    const ev = feed(d, 2000, (t) => handAt(Math.max(0.2, 3 - (3 * t) / 1500), 0.2, FIST)); // slow, so no poke either
+    expect(kinds(ev)).not.toContain('start hold');
+    const far = new HandTouch();
+    feed(far, 600, () => handAt(3, 0, OPEN));
+    expect(kinds(feed(far, 600, () => handAt(3, 0, FIST), 600))).not.toContain('start hold');
+  });
+
+  it('without the hand model (no openness) nothing is picked up', () => {
+    const d = new HandTouch();
+    expect(kinds(feed(d, 2000, () => withHand(0.3, 0.2)))).not.toContain('start hold');
+  });
+
+  it('losing the hand while holding drops it (not thrown); being switched off lets go too', () => {
+    const d = new HandTouch();
+    feed(d, 600, () => handAt(0, 0, OPEN));
+    feed(d, 300, () => handAt(0, 0, FIST), 600);
+    const lost = feed(d, 600, () => noHands(), 900);
+    expect(lost.find((e) => e.kind === 'end')).toEqual({ kind: 'end', touch: 'hold', t: expect.any(Number) });
+    const e = new HandTouch();
+    feed(e, 600, () => handAt(0, 0, OPEN));
+    feed(e, 300, () => handAt(0, 0, FIST), 600);
+    e.enabled = false;
+    expect(kinds(feed(e, 100, () => handAt(0, 0, FIST), 900))).toEqual(['end hold']);
+  });
+
+  it('a hand close by gets its attention (like a mouse pointer); far away, none', () => {
+    const d = new HandTouch();
+    feed(d, 300, () => handAt(2.5, 0, OPEN));
+    expect(d.attention).not.toBeNull();
+    expect(d.attention!.x).toBeGreaterThan(CHAR.x);
+    feed(d, 600, () => handAt(8, 0, OPEN), 300);
+    expect(d.attention).toBeNull();
+  });
+
+  it('the hand model’s shapes are matched to the pose’s hands by position', () => {
+    const p = withHand(0, 0);
+    const wrist = p.hands![0]!.wrist;
+    const matched = attachOpenness(p, [
+      { wrist: { x: wrist.x + 0.5, y: wrist.y }, palm: { x: 0.9, y: 0.9 }, openness: 1, confidence: 1 },
+      { wrist: { x: wrist.x + 0.01, y: wrist.y }, palm: { x: 0, y: 0 }, openness: 2, confidence: 1 },
+    ]);
+    expect(matched.hands![0]!.openness).toBe(2);
+    expect(attachOpenness(p, [{ wrist: { x: 0.99, y: 0.01 }, palm: { x: 0.99, y: 0.01 }, openness: 1, confidence: 1 }]).hands![0]!.openness).toBeUndefined();
+  });
+});
+
+describe('the character’s body when carried', () => {
+  const person = (cx: number): PersonPose => ({ nose: { x: cx, y: 0.56 }, shoulderL: { x: cx - 0.11, y: 0.72 }, shoulderR: { x: cx + 0.11, y: 0.72 }, confidence: 0.95 });
+  it('rides just above the hand, in front, without bobbing; let go, it springs back to its spot', () => {
+    const c = new CompanionController(MOTE_SPATIAL);
+    let rest!: SpatialPose;
+    for (let t = 0; t < 3000; t += 1000 / 60) rest = c.update(1000 / 60, { t, person: person(0.4) });
+    const hand = { x: 0.2, y: 0.5 };
+    let held!: SpatialPose;
+    for (let t = 3000; t < 4500; t += 1000 / 60) {
+      c.carry(hand);
+      held = c.update(1000 / 60, { t, person: person(0.4) });
+    }
+    expect(Math.abs(held.x - hand.x)).toBeLessThan(0.01);
+    expect(held.y).toBeLessThan(hand.y);
+    expect(held.y).toBeGreaterThan(hand.y - 0.15);
+    expect(held.behind).toBe(0);
+    c.carry(null);
+    let back!: SpatialPose;
+    for (let t = 4500; t < 7500; t += 1000 / 60) back = c.update(1000 / 60, { t, person: person(0.4) });
+    expect(Math.hypot(back.x - rest.x, back.y - rest.y)).toBeLessThan(0.03);
   });
 });

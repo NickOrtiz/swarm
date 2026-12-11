@@ -156,7 +156,19 @@ Tests: 12 deterministic tests on synthetic hand tracks (`tests/touch.test.ts`); 
 
 **Limitations:** the pose model's hand points are coarse (no fingers or palm direction), so a poke is "the index-finger area", not a fingertip; a fist jab also pokes. Tickle from hands is off until it can be told apart from jitter. Hands only work in front of Mote (you can't reach it while it's behind you). **Not yet tried at the camera.**
 
-**Next in Touch:** landing in an open palm needs MediaPipe's hand landmarker (21 points; open palm vs fist; palm facing up). Measure its cost here first, run it only when a hand is near Mote, and get the director's approval of the behaviour.
+### Watch, pick up, carry, throw (2026-12-10; grab gesture: a fist, director decision)
+
+- **Watching:** a hand within 4 radii goes to the runtime as a pointer over Mote's drawing layer (`pointer.move`, then `pointer.leave`), so Mote watches your hand the way it watches the mouse in the Habitat.
+- **Hand model:** MediaPipe's hand landmarker (`hand_landmarker.task`, float16 v1, Apache-2.0, SHA-256 pinned in `pnpm vision:setup`). It gives each hand an **openness**: fingertip reach over palm size, about 2 open and about 1 a fist, with hysteresis (fist below 1.35, open above 1.6). It **aborts on the GPU** here like the segmenter, so it runs on the CPU: **~46–48 ms median, ~100–117 ms worst** per run in the headless test (no hands in the picture, so every run searches the whole frame; with a hand in view it tracks and should be cheaper; not yet measured). So it runs **only while a pose hand is within 3 radii of Mote or Mote is held, at most 10 times a second**, on the frames between pose frames. The HUD shows its cost.
+- **Pick up:** an open hand on Mote that closes into a fist → `touch.start` hold (the Habitat's "held" performance). A fist that arrives already closed, or closes away from Mote, doesn't pick it up; without the hand model nothing does.
+- **Carry:** Mote rides just above the fist on a tighter spring, in front of you, without bobbing.
+- **Let go / throw:** opening the hand lets go (`touch.end` hold). If the hand was moving faster than 0.6 frame widths/s, it's a throw: the end carries the hand's velocity (the "thrown" performance) and Mote flies off with it (capped), then springs back. Losing the hand drops it; T, Esc and stopping the camera let go too.
+
+Tests: 7 more in `tests/touch.test.ts` (synthetic tracks with openness values).
+
+**Limits:** the openness cue is 2D, so a hand seen edge-on can read as half-closed (the hysteresis band absorbs some of it). The hand model's cost with a real hand is unmeasured; if the frame rate drops while a hand is near, it can move to a worker.
+
+**Next in Touch:** landing in an open palm (palm facing up, held still) uses the same hand model; needs the director's approval of the behaviour.
 
 ## Sound on the Stage (2026-12-10)
 
