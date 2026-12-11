@@ -1,50 +1,102 @@
-# Swarm — embodied intelligence platform
+<p align="center">
+  <img src="docs/assets/readme-banner.jpg" alt="mote — Swarm / Character 001. A small form of intelligence. Beside the wordmark, Mote: a soft glowing cluster of linked particles." width="100%">
+</p>
 
-**Revision:** 2.0 — consolidated product and implementation handoff, December 8, 2026. This supersedes the original starter pack and the separate platform addendum.
-**Status:** Greenfield personal project; experimental samples only. No established repository or implemented integrations assumed.
-**Working names:** Swarm (platform), Mote (first character; provisional), Habitat (everyday experience), Laboratory (character development environment).
-**Initial target:** Browser on a personal laptop. Future desktop, mobile and presentation hosts are capability-dependent.
+**Swarm** is a platform for embodied intelligence: characters that live on your screen, react to you and the world around them, and help you think, learn and make things.
 
-## North star
+**Mote** is its first character: a small, curious, nonverbal creature made of particles. It doesn't talk. It breathes, fidgets and wanders. It perks up when you come near, purrs when you pet it, dances to your guitar, and answers questions with signs, symbols and a glowing dot that points at the right note. Its central question is *"What's that?"*
 
-Build a reusable system for expressive, embodied intelligence. Mote is its first reference character: a slightly adorable, nonverbal particle creature that reacts to music, communicates through signs and motion, learns from a second brain, and helps its owner create. Future characters may speak or inhabit animated 2D/3D bodies. The shared platform must not assume particles, silence or any one embodiment.
+Mote runs entirely in the browser and works offline, with no AI model. Intelligence is an add-on, not a requirement: the character should feel alive even when nothing is connected.
 
-Build for one character; design explicit boundaries for multiple characters. The character should feel alive even when AI is unavailable. When intelligence is connected, search existing knowledge first, acquire missing or stale information when permitted, and retain reusable findings with evidence. Cultural awareness adds freshness, not personality drift: timely news, memes and visual references should serve the character's purpose and be used selectively.
+<p align="center">
+  <img src="docs/assets/readme-expressions.jpg" alt="Three stills of Mote: idle, a loose glowing cluster; a happy face formed from its dots; and an hourglass shape it takes during a focus session." width="100%">
+</p>
+
+## What Mote can do
+
+- **Be a creature.** It has idle habits: hops, peeks, yawns and stretches, zoomies, a stray particle that wanders off. It reacts physically: squash, stretch, inertia and settling. Faces and emotions come from the density and shape of the swarm, and its particles never pop in or out.
+- **Be touched.** Click to poke, stroke slowly to pet, wiggle to tickle, drag to pick it up and flick to throw. On the Stage you can do the same with your hands, including closing your fist around it and letting it escape.
+- **Listen to music.** In music mode (microphone, opt-in) it moves to bands and beats. A guitar tuner mode shows the note you play.
+- **Answer from your notes.** It searches a Markdown vault first (a fixture vault, or your own, read-only), cites what it found and says when the evidence is missing or stale. If you allow it, it does bounded research and drafts a sourced note for your Inbox.
+- **Help you make things.** It suggests cross-domain ideas and turns one into a brief, an outline or a shot list.
+- **Notice the world.** Opt-in weather and "what's new" from the GitHub releases your notes watch, with dates, so fresh is never confused with true.
+- **Keep you company.** A focus timer (it becomes a quiet hourglass) and a game of catch.
+- **Make little sounds.** A nonverbal voice: small synthesized sounds, a purr and the occasional "mrrp", with cooldowns so it never nags.
+- **Bring guests.** The swarm can reform into other characters. **Iris** (precise, speaks status reports) and **Void** (fluid, reflective) share the same intelligence with different bodies and personalities.
+
+### The Stage: Mote in your room
+
+`stage.html` puts Mote into your live camera picture. It hovers by your shoulder, passes behind you (a person cut-out keeps it occluded), follows you, and responds to your hands. The composited window is meant for OBS, so Mote can join a stream or a video call.
+
+Camera use is opt-in and stays on your machine. An on-screen indicator shows while it's on; Esc stops it instantly. Pose, segmentation and hand models (MediaPipe Tasks Vision) are bundled locally, with no CDN. Frames, masks and depth are never stored or sent anywhere. There is no face recognition and no emotion inference.
 
 ## Quick start
 
+Requires Node.js and pnpm.
+
 ```sh
 pnpm install
-pnpm dev     # http://127.0.0.1:5173 — Mote wakes after a moment; L toggles the Laboratory
-pnpm check   # typecheck + tests
+pnpm dev            # http://127.0.0.1:5173: Mote wakes after a moment
+pnpm check          # typecheck + tests
 ```
 
-Implemented so far: M0–M8, all local and with no AI model:
-- **M5:** knowledge-first answers over a labelled fixture vault, or your own vault, read-only.
-- **M6:** opt-in Wikipedia research with provisional Inbox notes.
-- **M7:** template-based creative ideas, with briefs and shot lists.
-- **M8:** opt-in "what's new" from GitHub releases your notes watch.
+- **L** opens the Laboratory: live tuning, triggers, faces, scenarios and replay.
+- Type into the prompt: *"Why is my canvas blurry on retina screens?"*, *"Give me an experiment involving guitar, AI and video"*, or *"what's new?"*.
+- A reproducible demo: `http://127.0.0.1:5173/?scenario=first-contact`.
 
-Live weather is opt-in. Try "Why is my canvas blurry on retina screens?", "Give me an experiment involving guitar, AI and video" or "what's new?". Every network feature is off until you turn it on in the Habitat.
+For the camera Stage, fetch the local vision models once (SHA-256 pinned), then open the Stage:
 
-Demo: `http://127.0.0.1:5173/?scenario=first-contact`. Current status, decisions, limitations and next step: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+```sh
+pnpm vision:setup
+open http://127.0.0.1:5173/stage.html
+```
 
-## Start here
+Every network feature (weather, research, release checks) is off until you turn it on.
 
-Read AGENTS.md, this README and all docs before scaffolding. Use KICKOFF.md as the initial coding-agent prompt. Start M0–M2 only; no model, research or media API is needed to prove the character. Preserve the scope and avoid speculative infrastructure.
+## How it's built
+
+TypeScript, Vite and Canvas 2D (with an experimental WebGL2 renderer), tested with Vitest using seeded randomness and recorded numbers, never video.
+
+The core is split into clear layers so that more characters can share it:
+
+| Layer | What it does |
+|---|---|
+| `core` | Events, runtime state machine, validation. Knows nothing about particles or Mote |
+| `characters/` | Each character's identity, performances, body and voice (`mote/` is the reference) |
+| `communication` | Signs, symbols, text alternatives, sound |
+| `perception`, `spatial` | Audio features; camera pose, hands, touch and the companion controller |
+| `knowledge`, `cognition`, `creative`, `culture` | Retrieval, research, ideas and freshness |
+| `hosts/browser`, `habitat`, `laboratory`, `stage` | The browser host and its three views |
+
+Expressions are semantic intents ("delight", "touch: pet"); each character translates them into its own performance. No model ever drives animation directly.
+
+## Principles
+
+- **Character first.** Consistent, endearing behaviour matters more than feature count. Mote's personality and rituals live in a character bible, and the owner directs changes to them.
+- **Local and private by default.** Microphone, camera and filesystem access are opt-in with visible indicators and an immediate privacy stop (Esc). No ambient audio or video is kept or streamed.
+- **Knowledge first.** Search what you already know, judge whether it's enough and still fresh, research gaps only when permitted, and never invent a citation.
+- **Accessible.** Reduced motion, keyboard control throughout, and a readable text alternative for everything Mote does.
+
+## Documentation
 
 | Document | Purpose |
 |---|---|
-| AGENTS.md | Development constraints and definition of done |
-| KICKOFF.md | Initial coding-agent instructions |
-| docs/VISION.md | Platform/product scope and representative experiences |
-| docs/characters/ | Character bibles, one per character: MOTE.md (Mote), IRIS.md (Iris, proposed) |
-| docs/BEHAVIORS.md | Behavioral grammar, state arbitration, audio and laboratory |
-| docs/ARCHITECTURE.md | Shared core, character/embodiment boundaries, capability contracts |
-| docs/KNOWLEDGE.md | Second-brain retrieval, research, retention and curation |
-| docs/CULTURE.md | News, topical context, humor, GIFs, media provenance and freshness |
-| docs/ROADMAP.md | Milestones, demos and acceptance gates |
+| [docs/VISION.md](docs/VISION.md) | Platform and product scope, representative experiences |
+| [docs/characters/](docs/characters/) | Character bibles: [Mote](docs/characters/MOTE.md), [Iris](docs/characters/IRIS.md), [Void](docs/characters/VOID.md), and the [ensemble](docs/characters/ENSEMBLE.md) |
+| [docs/BEHAVIORS.md](docs/BEHAVIORS.md) | Behavioural grammar, state arbitration, audio and the Laboratory |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Shared core, character and embodiment boundaries, capability contracts |
+| [docs/SPATIAL.md](docs/SPATIAL.md) | The camera Stage: pose, occlusion, touch and hands |
+| [docs/PRESENCE.md](docs/PRESENCE.md) | Proposals for making Mote feel like it's really in the room |
+| [docs/KNOWLEDGE.md](docs/KNOWLEDGE.md) | Second-brain retrieval, research, retention and curation |
+| [docs/CULTURE.md](docs/CULTURE.md) | News, humour, media provenance and freshness |
+| [docs/DISPLAYS.md](docs/DISPLAYS.md) | Faces and other displays |
+| [docs/BRAND.md](docs/BRAND.md) | Visual identity: palette, type, marks |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones, demos and acceptance gates |
+| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | What's built, decisions, measurements, known limitations and next steps |
+| [AGENTS.md](AGENTS.md) | Rules for coding agents working in this repository |
 
-## Decisions still open
+## Status
 
-Mote's name and final silhouette, exact stack, physics tuning, wake phrase, model/research/media providers, vault path, audio classifier and native shell. No subscriptions, provider access, trademarks or integrations are verified by this brief. All defaults are proposals. This is personal work; company data stays in approved company environments. Only explicitly permitted, human-reviewed generalized technical knowledge may cross that boundary.
+A personal, experimental project. Milestones M0–M8 are implemented, all local and without an AI model: the creature, the Laboratory, music, communication, knowledge-first answers, the learning loop, creative help and cultural awareness. The camera Stage (spatial embodiment) is in progress. Next up: landing on an open palm, contact shadows, and voice activity, so Mote notices when you talk.
+
+**Still open:** Mote's final name and silhouette, a wake phrase, model and research providers, and a desktop shell. Names are working names, not trademark-cleared.
