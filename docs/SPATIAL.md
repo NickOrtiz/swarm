@@ -177,7 +177,7 @@ Tests: 7 more in `tests/touch.test.ts` (synthetic tracks with openness values).
 - **Not yet measured:** tracking cost with a real hand, which is where looking for one hand should pay off. The HUD's hand-model line now splits it: runs per second, how often a hand was found, and the **tracking** and **searching** times. Read those at the camera to settle it.
 - Touch behaviour is unchanged: same openness rules, same thresholds. Tests: 5 in `tests/hand-crop.test.ts` (square in pixels, holds the hand, grows within limits, stays in frame, maps back correctly mirrored or not).
 
-**Director direction (2026-12-11):** later, Mote should feel **more present** in touch: sitting on your hand, and flourishes when interacted with. Not built. Proposals to come, for approval.
+**Director direction (2026-12-11):** later, Mote should feel **more present** in touch: sitting on your hand, and flourishes when interacted with. Not built. Proposals: `docs/PRESENCE.md` (for approval).
 
 **Next in Touch:** landing in an open palm (palm facing up, held still) uses the same hand model; needs the director's approval of the behaviour. It fits the "sits on my hand" direction above.
 
