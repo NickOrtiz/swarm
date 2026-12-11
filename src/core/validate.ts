@@ -144,8 +144,8 @@ export function parseInputEvent(raw: unknown): InputEvent {
       if (raw.fling === undefined) return { type, touch: raw.touch as TouchKind };
       const f = raw.fling;
       const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 20;
-      if (!isObj(f) || !ok(f.vx) || !ok(f.vy) || raw.touch !== 'hold') throw new ValidationError('fling needs vx, vy within ±20 (hold only)');
-      return { type, touch: 'hold', fling: { vx: f.vx as number, vy: f.vy as number } };
+      if (!isObj(f) || !ok(f.vx) || !ok(f.vy) || (raw.touch !== 'hold' && raw.touch !== 'grasp')) throw new ValidationError('fling needs vx, vy within ±20 (hold or grasp only)');
+      return { type, touch: raw.touch, fling: { vx: f.vx as number, vy: f.vy as number } };
     }
     case 'focus.start':
       if (typeof raw.durationMs !== 'number' || !Number.isFinite(raw.durationMs) || raw.durationMs < FOCUS_MIN_MS || raw.durationMs > FOCUS_MAX_MS) {

@@ -201,6 +201,25 @@ describe('Touch with hands: pick up, carry, throw (fist)', () => {
     expect(kinds(feed(far, 600, () => handAt(3, 0, FIST), 600))).not.toContain('start hold');
   });
 
+  it('cupping: an open hand on it closing around it reads 0 → 1; a fist that arrived closed, a far hand or being held read 0', () => {
+    const d = new HandTouch();
+    feed(d, 500, () => handAt(0, 0, OPEN));
+    expect(d.cupping).toBe(0);
+    feed(d, 100, () => handAt(0, 0, 1.62), 500);
+    expect(d.cupping).toBeGreaterThan(0.4);
+    expect(d.cupping).toBeLessThan(0.8);
+    feed(d, 100, () => handAt(0, 0, FIST), 600);
+    expect(d.touching).toBe('hold');
+    expect(d.cupping).toBe(0); // the grasp takes over
+    const closed = new HandTouch();
+    feed(closed, 1500, () => handAt(0.2, 0.2, FIST));
+    expect(closed.cupping).toBe(0);
+    const far = new HandTouch();
+    feed(far, 500, () => handAt(3, 0, OPEN));
+    feed(far, 100, () => handAt(3, 0, 1.5), 500);
+    expect(far.cupping).toBe(0);
+  });
+
   it('without the hand model (no openness) nothing is picked up', () => {
     const d = new HandTouch();
     expect(kinds(feed(d, 2000, () => withHand(0.3, 0.2)))).not.toContain('start hold');

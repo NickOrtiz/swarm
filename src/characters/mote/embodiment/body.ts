@@ -198,6 +198,17 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   /** Where the centre was `lagS` seconds ago (interpolated), written to `this.anchor`. */
   private readonly anchor = { x: 0, y: 0 };
+  /** Held inside a hand (0..1, smoothed): packed in and dark, with a few strays wriggling out. */
+  private enclosedAmt = 0;
+  /** A hand closing around it (host input, and smoothed). */
+  private cupWant = 0;
+  private cupAmt = 0;
+  /** Which way it swirls into the hand this time (chosen as the hand starts to close). */
+  private swirlDir = 1;
+  /** How far round it has swirled: follows the grasp in, unwinds slowly after the burst. */
+  private swirlAmt = 0;
+  /** The current grasp: when it began, the edge dots that may slip out, its seed, and whether it has burst. */
+  private enclosure: { start: number; pool: number[]; seed: number; burst: boolean } | null = null;
   private trailAt(lagS: number): void {
     const steps = Math.min(TRAIL_N - 2, Math.max(0, lagS / FIXED_DT));
     const i0 = Math.floor(steps);
@@ -229,6 +240,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         .filter((p) => p.vis > 0.5)
         .sort((a, b) => b.hx * d.x + b.hy * d.y - (a.hx * d.x + a.hy * d.y) || a.id - b.id)
         .slice(0, 8);
+      // Nothing visible to lead (all hidden, e.g. held inside a hand): no leaders this time.
+      if (!front.length) return this.moving;
       const pick = Math.floor(hash01(Math.round(this.time * 120), this.seed) * front.length);
       this.leaders = [front[pick]!.id];
       if (!reduced && hash01(Math.round(this.time * 120) + 7, this.seed) < 0.6) {
@@ -314,6 +327,15 @@ export class MoteBody implements Embodiment, AudioReactive {
   setTravel(t: (SurfacePoint & { mode: 'held' | 'run' }) | null): void {
     this.travel = t ? { ...this.toWorld(t), mode: t.mode } : null;
     if (t) this.flight = null;
+  }
+
+  /**
+   * A hand closing around it (0 open or away … 1 about to be a fist), from the host's hand
+   * tracking. It huddles smaller and starts to turn as the fingers curl; the grasp itself
+   * comes from the runtime (`touch` grasp).
+   */
+  setCupped(amount: number): void {
+    this.cupWant = Number.isFinite(amount) ? clamp01(amount) : 0;
   }
 
   /** Thrown with a velocity in surface widths/heights per second. */
@@ -617,6 +639,33 @@ export class MoteBody implements Embodiment, AudioReactive {
     const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
     const n = this.particles.length;
+    // In a hand: pack in and go dark (quick to burst out, a little slower to close).
+    const encWant = pose.enclosed;
+    const wasEnc = this.enclosedAmt;
+    // Swirls in over ~0.6 s; bursts out in ~60 ms.
+    this.enclosedAmt += (encWant - this.enclosedAmt) * Math.min(1, dt * (encWant > this.enclosedAmt ? 3.6 : 16));
+    // The hand model speaks ~10×/s and jitters: follow it smoothly, let go a little slower.
+    const cupWas = this.cupAmt;
+    this.cupAmt += (this.cupWant - this.cupAmt) * Math.min(1, dt * (this.cupWant > this.cupAmt ? 6 : 3));
+    if (cupWas < 0.01 && wasEnc < 0.01 && (this.cupAmt >= 0.01 || this.enclosedAmt >= 0.01)) {
+      this.swirlDir = hash01(Math.round(this.time * 10), this.seed) < 0.5 ? 1 : -1; // not always the same way
+    }
+    if (encWant > 0.5 && !this.enclosure) {
+      this.enclosure = { start: this.time, pool: this.enclosureStrays(), seed: (hash(this.perf.intent.requestId) ^ this.seed) >>> 0, burst: false };
+    }
+    // Let go: the moment a packed-in body opens, every dot gets one outward kick (once).
+    const burst = encWant < 0.5 && wasEnc > 0.6 && this.enclosure !== null && !this.enclosure.burst;
+    if (burst) this.enclosure!.burst = true;
+    const burstSeed = burst ? this.enclosure!.seed : 0;
+    if (encWant < 0.5 && this.enclosedAmt < 0.02) this.enclosure = null;
+    const enc = this.enclosedAmt;
+    const cup = this.cupAmt * (1 - enc);
+    // The swirl follows the grasp in; on the way out it unwinds slowly, so the burst stays
+    // straight out and it unspools while it regroups.
+    this.swirlAmt = enc >= this.swirlAmt ? enc : this.swirlAmt + (enc - this.swirlAmt) * Math.min(1, dt * 2.5);
+    const swirlIn = this.swirlAmt;
+    const swirlScale = reduced ? 0.3 : 1;
+    const leaking = enc > 0.001 && this.enclosure ? this.leakingStrays(reduced) : null;
     // Camera: zoom toward the highlighted result dot (much gentler with reduced motion).
     const zoomTarget = reduced ? 1 + (pose.zoom - 1) * 0.06 : pose.zoom;
     this.camera.zoom += (zoomTarget - this.camera.zoom) * Math.min(1, dt * 5);
@@ -735,6 +784,32 @@ export class MoteBody implements Embodiment, AudioReactive {
         ty2 = lerp(ty2, c.y + pt.y, glassAmt);
         if (st >= 0 && above === 0) visTarget = 1 - glassAmt;
       }
+      // In a hand: packed into a small ball and hidden; a stray that slips out between the
+      // fingers shows as it pokes out, wriggles, and is pulled back in.
+      const leak = leaking?.get(p.id);
+      if (enc > 0.001 || cup > 0.001 || swirlIn > 0.001) {
+        if (leak && enc > 0.001) {
+          const r = 0.34 + 0.75 * leak.out;
+          const wig = 0.07 * leak.wiggle * leak.out;
+          tx2 = lerp(tx2, c.x + leak.dx * r - leak.dy * wig, enc);
+          ty2 = lerp(ty2, c.y + leak.dy * r + leak.dx * wig, enc);
+          visTarget = Math.min(visTarget, 1 - enc * (1 - smooth(clamp01(leak.out * 3))));
+        } else {
+          // Swirl in like water down a drain (inner dots turn further), shrinking as it goes;
+          // a hand only closing around it gives a huddle and a first quarter-turn. Dots fade
+          // only near the end, as they reach the middle of the fist.
+          const dx = tx2 - c.x;
+          const dy = ty2 - c.y;
+          const rn = clamp01(Math.hypot(dx, dy) / 1.1);
+          const ang = this.swirlDir * swirlScale * (swirlIn * (1.4 + 1.6 * (1 - rn)) + cup * (0.25 + 0.35 * (1 - rn)));
+          const s = lerp(lerp(1, 0.6, cup), 0.28, enc);
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          tx2 = c.x + (dx * ca - dy * sa) * s;
+          ty2 = c.y + (dx * sa + dy * ca) * s;
+          visTarget = Math.min(visTarget, 1 - smooth(clamp01((enc - 0.4) / 0.55)));
+        }
+      }
       p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);
 
       let lumTarget = 1;
@@ -759,6 +834,7 @@ export class MoteBody implements Embodiment, AudioReactive {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
+      if (leak) lumTarget *= 1 + 0.5 * enc;
       if (faceRole === 1) lumTarget *= 1 + 0.8 * smileAmt;
       else if (faceRole === -1) lumTarget *= 1 - 0.4 * smileAmt;
       if (roles) {
@@ -889,9 +965,61 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.vx += (dx / d) * kick;
         p.vy += (dy / d) * kick;
       }
+      if (burst) {
+        // Bursting out of the hand: outward from the centre, each dot a little differently.
+        const dx = p.x - c.x;
+        const dy = p.y - c.y;
+        const d = Math.hypot(dx, dy);
+        const a = d > 1e-4 ? Math.atan2(dy, dx) : hash01(p.id, 7) * TAU;
+        const kick = (reduced ? 1.2 : 9) * (0.6 + 0.8 * hash01(p.id, burstSeed)); // ~1.2× its size at the peak; 12 reads as an explosion
+        p.vx += Math.cos(a) * kick;
+        p.vy += Math.sin(a) * kick;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
+  }
+
+  /** Edge dots that may slip out of a closed hand (deterministic for the grasp). */
+  private enclosureStrays(): number[] {
+    const rng = createRng((hash(this.perf.intent.requestId) ^ this.seed) >>> 0);
+    const edge = this.particles.filter((p) => Math.hypot(p.hx, p.hy) > 0.55).map((p) => p.id);
+    const pool: number[] = [];
+    while (edge.length && pool.length < 14) pool.push(edge.splice(Math.floor(rng.next() * edge.length), 1)[0]!);
+    return pool;
+  }
+
+  /**
+   * Which strays are slipping out right now, which way, and how far (0..1). A few slots each
+   * run attempts of their own lengths, with pauses, a different dot and direction each time,
+   * and now and then a near-escape, so it never repeats the same move (director rule, 2026-12-11).
+   */
+  private leakingStrays(reduced: boolean): Map<number, { dx: number; dy: number; out: number; wiggle: number }> {
+    const e = this.enclosure!;
+    const out = new Map<number, { dx: number; dy: number; out: number; wiggle: number }>();
+    const slots = reduced ? 1 : 3;
+    const elapsed = this.time - e.start;
+    const len = (s: number, k: number) => (1.1 + 1.4 * hash01(e.seed ^ (s * 7919), k * 3 + 1)) * (reduced ? 1.8 : 1);
+    for (let s = 0; s < slots; s++) {
+      let u = elapsed - (0.35 + s * 0.55); // the first tries come a moment after the hand closes
+      if (u < 0) continue;
+      let k = 0;
+      while (u > len(s, k) && k < 1000) {
+        u -= len(s, k);
+        k++;
+      }
+      const ph = u / len(s, k) / 0.72; // out and back in the first 72%, then a pause
+      if (ph >= 1) continue;
+      const r1 = hash01(e.seed ^ (s * 104729), k * 3);
+      const r2 = hash01(e.seed ^ (s * 15485863), k * 3 + 2);
+      const id = e.pool[Math.floor(r1 * e.pool.length)];
+      if (id === undefined || out.has(id)) continue;
+      const far = r2 < 0.18 ? 1 : 0.5 + 0.2 * r2; // now and then it nearly gets away
+      const o = smooth(clamp01(ph / 0.45)) * (1 - smooth(clamp01((ph - 0.6) / 0.4)));
+      const ang = r2 * TAU * 5.3 + r1 * TAU;
+      out.set(id, { dx: Math.cos(ang), dy: Math.sin(ang), out: o * far * (reduced ? 0.6 : 1), wiggle: reduced ? 0 : Math.sin(this.time * (9 + 5 * r1) + s * 2) });
+    }
+    return out;
   }
 
   private currentPose(): Pose {

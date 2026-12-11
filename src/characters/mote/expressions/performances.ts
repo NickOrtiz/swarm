@@ -56,6 +56,11 @@ export interface Pose {
   hourglass: number;
   /** 0..1 — the dots hand themselves over to a guest character's formation. */
   guest: number;
+  /**
+   * 0..1 — held inside a hand: the dots pack into a tight ball and go dark, a few strays wriggle
+   * out between the fingers. Not crossfaded: the body smooths it itself (quick to burst out).
+   */
+  enclosed: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -86,6 +91,7 @@ export const NEUTRAL: Pose = {
   juggle: 0,
   hourglass: 0,
   guest: 0,
+  enclosed: 0,
 };
 
 export interface PerformanceContext {
@@ -560,6 +566,31 @@ function touchPose(ctx: PerformanceContext): Pose {
     case 'tickled':
       // Catches its breath: a last wiggle or two, then settles with a grin.
       return { ...NEUTRAL, tilt: 0.18 * Math.sin(t * 12) * (1 - p), jitter: 0.3 * (1 - p), sx: 1 + 0.05 * (1 - p), smile: 1 - seg(p, 0.6, 1), brightness: 1 };
+    case 'grasp':
+      // Inside a hand: packed in and hidden, squirming; strays try to get out (the body does those).
+      return { ...NEUTRAL, enclosed: 1, jitter: 0.2, liveliness: 1.3, brightness: 1 };
+    case 'escaped': {
+      // Bursts out of the hand (the body gives the dots their outward kick), overshoots,
+      // regroups, shakes itself off, and looks pleased with itself.
+      const spin = ctx.variation < 0.5 ? 1 : -1;
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1.5, sy: 1.5, jitter: 0.5, brightness: 1 },
+          { p: 0.16, sx: 0.9, sy: 0.92, jitter: 0.2 },
+          { p: 0.3, sx: 1.07, sy: 1.04, jitter: 0 },
+          { p: 0.42, sx: 1, sy: 1, tilt: 0 },
+          { p: 0.52, tilt: 0.26 * spin },
+          { p: 0.6, tilt: -0.24 * spin },
+          { p: 0.68, tilt: 0.16 * spin },
+          { p: 0.76, tilt: -0.08 * spin },
+          { p: 0.84, tilt: 0 },
+          { p: 1, sx: 1, sy: 1, tilt: 0, brightness: 0.88 },
+        ],
+        NEUTRAL,
+      );
+      return { ...pose, smile: 0.8 * envelope(p, 0.82, 0.88, 0.96, 1) };
+    }
     case 'hold':
       // Dangles: stretched, kicking a little.
       return { ...NEUTRAL, sx: 0.84, sy: 1.22, jitter: 0.12, liveliness: 1.3, tilt: 0.08 * Math.sin(t * 5), brightness: 1 };

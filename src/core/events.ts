@@ -100,7 +100,11 @@ export type InputEvent =
   | { type: 'guest.front'; guest: string }
   | { type: 'guest.release' };
 
-export const TOUCH_KINDS = ['pet', 'tickle', 'hold', 'squish'] as const;
+/**
+ * hold: picked up and dangling (a pointer drag). grasp: held inside a hand (a closed fist on the
+ * Stage); letting go is an escape. Characters perform each their own way.
+ */
+export const TOUCH_KINDS = ['pet', 'tickle', 'hold', 'squish', 'grasp'] as const;
 export type TouchKind = (typeof TOUCH_KINDS)[number];
 export const GAMES = ['catch'] as const;
 export type GameId = (typeof GAMES)[number];

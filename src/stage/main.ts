@@ -297,14 +297,23 @@ function sendAttention(pose: SpatialPose, L: number): void {
   world.dispatch({ type: 'pointer.move', x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
 }
 
+/**
+ * On the Stage a hand holds Mote in a closed fist: a grasp (inside the hand, escaping when the
+ * hand opens), not the Habitat's pointer hold (dangling). Pet stays pet.
+ */
+function stageTouch(t: 'pet' | 'hold'): 'pet' | 'grasp' {
+  return t === 'hold' ? 'grasp' : 'pet';
+}
+
 /** End a touch in progress (camera stopped, touch switched off). */
 function releaseTouch(): void {
-  if (touch.touching) world.dispatch({ type: 'touch.end', touch: touch.touching });
+  if (touch.touching) world.dispatch({ type: 'touch.end', touch: stageTouch(touch.touching) });
   if (state.attending) world.dispatch({ type: 'pointer.leave' });
   state.attending = false;
   companion.carry(null);
   companion.attending = false;
   touch.reset();
+  world.body.setCupped(0);
 }
 /** Sound on/off. Browsers only start audio from a click or key press, which this always is. */
 async function setSound(on: boolean): Promise<void> {
@@ -442,6 +451,7 @@ startLoop((dt) => {
   state.pose = pose;
   if (obs) {
     const touchEvents = touch.update(obs.t, pose, obs.person);
+    world.body.setCupped(touch.cupping); // huddles and starts to turn as a hand closes around it
     lab.frame(obs.t, pose, obs.person, touchEvents);
     for (const e of touchEvents) {
       if (e.kind === 'poke') {
@@ -449,13 +459,13 @@ startLoop((dt) => {
         companion.nudge(e.dir.x * POKE_BUMP, e.dir.y * POKE_BUMP);
         state.lastTouch = 'poked';
       } else if (e.kind === 'start') {
-        world.dispatch({ type: 'touch.start', touch: e.touch });
+        world.dispatch({ type: 'touch.start', touch: stageTouch(e.touch) });
         if (e.touch === 'pet') companion.attending = true;
         state.lastTouch = e.touch === 'pet' ? 'petting' : 'held';
       } else if (e.kind === 'carry') {
-        companion.carry(e.at);
+        companion.carry(e.at, true); // inside the fist
       } else if (e.touch === 'hold') {
-        world.dispatch({ type: 'touch.end', touch: 'hold', ...(e.fling ? { fling: { vx: e.fling.x, vy: e.fling.y } } : {}) });
+        world.dispatch({ type: 'touch.end', touch: 'grasp', ...(e.fling ? { fling: { vx: e.fling.x, vy: e.fling.y } } : {}) });
         companion.carry(null);
         if (e.fling) companion.nudge(e.fling.x, e.fling.y);
         state.lastTouch = e.fling ? 'thrown' : 'let go';

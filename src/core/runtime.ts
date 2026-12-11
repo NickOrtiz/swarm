@@ -116,7 +116,7 @@ const TOUCH_TIMEOUT_MS = 60_000;
 /** States from which the owner can pick up, stroke or squeeze the character. */
 const TOUCHABLE: ReadonlySet<RuntimeState> = new Set(['idle', 'curious', 'celebrating', 'playing', 'music', 'focus', 'touched']);
 /** After-effects of a touch (ms): a thrown flight, a giggle, springing back from a squeeze. */
-const TOUCH_AFTER: Record<string, number> = { flung: 2400, tickled: 1000, unsquish: 700 };
+const TOUCH_AFTER: Record<string, number> = { flung: 2400, tickled: 1000, unsquish: 700, escaped: 1600 };
 /** How long a game moment's reaction lasts before play resumes (ms). */
 const MOMENT_MS: Partial<Record<GameMoment, number>> = { caught: 1100, missed: 1300, 'owner-caught': 700, 'owner-missed': 1100, toss: 600 };
 const MIN_POINTER_STEP = 0.002;
@@ -465,7 +465,7 @@ export class CharacterRuntime {
       case 'touch.end': {
         if (this.state !== 'touched' || this.current?.variant !== event.touch) return this.drop(event.type, 'no matching touch');
         this.markActivity();
-        const after = event.fling ? 'flung' : event.touch === 'tickle' ? 'tickled' : event.touch === 'squish' ? 'unsquish' : null;
+        const after = event.fling ? 'flung' : event.touch === 'tickle' ? 'tickled' : event.touch === 'squish' ? 'unsquish' : event.touch === 'grasp' ? 'escaped' : null;
         if (!after) return this.settle(`${event.touch} ended`);
         return this.enter('touched', after === 'flung' ? 'thrown' : `${event.touch} ended`, { touch: { variant: after, durationMs: TOUCH_AFTER[after]! } });
       }

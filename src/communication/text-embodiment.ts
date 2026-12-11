@@ -130,6 +130,10 @@ export function describeIntent(intent: ExpressionIntent, name = 'The character')
           return `You pick ${name} up; it dangles, kicking a little.`;
         case 'squish':
           return `You squeeze ${name}; it squishes flat.`;
+        case 'grasp':
+          return `You close your hand around ${name}; it hides inside, and a few dots wriggle out between your fingers.`;
+        case 'escaped':
+          return `${name} bursts out of your hand, regroups and shakes itself off.`;
         case 'unsquish':
           return `${name} springs back into shape — boing.`;
         case 'flung':

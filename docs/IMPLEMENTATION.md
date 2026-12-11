@@ -1048,3 +1048,19 @@ Pet was hard to trigger at the camera, and touch had only been tuned on invented
 **Not verified / limitations:** no real-hand recordings yet. Replay is open-loop: it uses where Mote was during recording, so if new settings change a touch (say, no poke), Mote's recorded movement doesn't change with it. The 2D cues remain (no palm direction from the pose model).
 
 **Smallest next step:** the owner records about 10 natural pets and a few that shouldn't count (rest, wave, pass, poke), saves them into `recordings/`, and we read the tuning report together, then tune.
+
+## In your fist — grasp and escape (director request, 2026-12-11)
+
+Request: "make it look like Mote is IN my hand when I grab it… particles disappear with some strays getting out, then have it escape when I open my fist."
+
+- **Core:** a new touch kind, `grasp` (held inside a hand), next to `hold` (picked up, dangling). Fling is allowed on both. Ending a grasp without a throw gives the after-effect `escaped` (1.6 s). The Stage turns the hand model's fist hold into a grasp; `HandTouch` and the Habitat's pointer hold are unchanged.
+- **Performance:** a new pose field, `enclosed` (0..1), which the body smooths itself (closes in ~0.2 s, opens in ~60 ms) instead of crossfading. While enclosed the dots pack to 28% of their spread and fade out; up to 3 strays (seeded per grasp, from 14 edge dots) poke out, wiggle and get pulled back, each try different. On opening, each dot gets one outward kick (seeded strength); the `escaped` keyframes overshoot, regroup, shake and smile.
+- **Companion:** `carry(at, inside)`: inside a fist Mote centres on the hand instead of riding above it.
+- **Fix found on the way:** the body picked a movement "leader" from visible dots only, and crashed when none were visible and it moved (hidden in a hand, carried). It now skips leaders then. Regression test included.
+- **Verified:** `pnpm check` (390 tests pass, 2 skipped); headless Stage frames: held = 1 of 300 dots visible with strays at the edge, the burst at 160 ms, regrouped by 1.7 s; no console errors.
+- **Not verified:** how it looks around a real hand on camera. The ball centres on the fist, not the exact gap between the fingers, so strays leave in any direction rather than between the knuckles. The camera's pose hand stands in for the fist centre.
+- **Character note:** this is a new touch performance requested by the director, not a change to identity or rituals. The escape fits physical comedy and independence; it doesn't sulk.
+- **Owner feedback, same day:** "hold and release look especially good; grabbing looks like it disappears into my fist." Two changes, release untouched:
+  - **Swirl in:** closing now takes ~0.6 s (was ~0.45 s). The dots spiral inward (inner dots turn up to ~3 rad, outer ~1.4 rad), and fade only past 40% closed. The swirl direction is chosen per grab. On release the swirl unwinds over ~0.4 s *after* the burst, so the burst stays straight out (unwinding in the same 60 ms had cut the peak from 1.2× to 1.1×).
+  - **Huddle as the hand closes:** `HandTouch.cupping` (0..1, from openness 1.9 → 1.35, only for a hand seen open on the body within the grab window) goes to `MoteBody.setCupped` each Stage frame: down to 60% size and a first quarter-turn, all dots visible. A body input like `setTravel`, not a runtime state, since it is continuous and has no meaning of its own until the grab.
+  - Verified: 1 more test in `tests/touch.test.ts`, 2 more in `tests/grasp.test.ts`; headless frames show the huddle, the shrinking swirl and the fade. Not verified: how it feels with the hand model's ~10 Hz, jittery openness on a real hand (smoothed in the body); `cupFrom` 1.9 is a guess.

@@ -42,6 +42,8 @@ export const HAND_TOUCH = {
   /** Grip, from openness (with hysteresis): a fist below `fistBelow`, open above `openAbove`. */
   fistBelow: 1.35,
   openAbove: 1.6,
+  /** A hand on the character that was open closes around it from this openness down to `fistBelow` (`cupping` 0 → 1). */
+  cupFrom: 1.9,
   /** Openness older than this is forgotten (ms). */
   gripStaleMs: 500,
   /** A grab needs the hand to have been seen open on or near the character this recently (ms). */
@@ -137,6 +139,8 @@ interface HandTrack {
   /** When this hand was last seen open within reach of the character. */
   openNearAt: number;
   lastGrip: number;
+  /** The hand model's latest openness for this hand. */
+  openness: number | null;
   /** Recent fingertip samples (body units, ms). */
   tips: Array<{ t: number; x: number; y: number; dx: number; dy: number }>;
   seen: number;
@@ -157,6 +161,11 @@ export class HandTouch {
   attention: Pt | null = null;
   /** The latest readout (see TouchReadout). */
   readout: TouchReadout = { t: 0, blocked: null, state: null, hand: null, lastPoke: null };
+  /**
+   * How far a hand that was open on the character has closed around it (0..1), for the body to
+   * huddle and start swirling before the grab. 0 while held (the grasp takes over) or with no hand.
+   */
+  cupping = 0;
   private prevNear: { t: number; id: number; x: number; y: number } | null = null;
 
   constructor(private readonly aspect = 16 / 9) {}
@@ -169,6 +178,7 @@ export class HandTouch {
     this.holdHand = null;
     this.attention = null;
     this.palmTrail = [];
+    this.cupping = 0;
     this.gestures = new GestureRecognizer(HAND_GESTURES);
   }
 
@@ -184,6 +194,7 @@ export class HandTouch {
     const dt = Math.max(1e-3, (t - this.lastT) / 1000);
     this.lastT = t;
     const out: HandTouchEvent[] = [];
+    this.cupping = 0;
     const open = this.enabled && char.tracking === 'ok' && !char.crossing && char.behind === 0;
     const lastPoke = Number.isFinite(this.lastPoke) ? this.lastPoke : null;
     if (!open) {
@@ -232,6 +243,10 @@ export class HandTouch {
       const near = Math.hypot(h.palmAt.x, h.palmAt.y) < HAND_TOUCH.onBody;
       if (!near) continue;
       if (h.grip === 'open') h.openNearAt = t;
+      if (h.openness !== null && t - h.openNearAt <= HAND_TOUCH.grabOpenWithinMs) {
+        const c = Math.min(1, Math.max(0, (HAND_TOUCH.cupFrom - h.openness) / (HAND_TOUCH.cupFrom - HAND_TOUCH.fistBelow)));
+        this.cupping = Math.max(this.cupping, c);
+      }
       if (h.grip === 'fist' && h.gripAt === t && t - h.openNearAt <= HAND_TOUCH.grabOpenWithinMs) {
         this.endPet(t, out);
         this.holdHand = hand.id;
@@ -304,7 +319,7 @@ export class HandTouch {
     let h = this.hands.get(hand.id);
     if (!h) {
       h = { tip: { x: new OneEuro(1.5, 0.3), y: new OneEuro(1.5, 0.3) }, palm: { x: new OneEuro(1, 0.2), y: new OneEuro(1, 0.2) }, palmAt: { x: 0, y: 0 }, tips: [], seen: t,
-        disp: { x: new OneEuro(1.2, 0.4), y: new OneEuro(1.2, 0.4) }, dispTrail: [], grip: null, gripAt: -Infinity, openNearAt: -Infinity, lastGrip: -Infinity };
+        disp: { x: new OneEuro(1.2, 0.4), y: new OneEuro(1.2, 0.4) }, dispTrail: [], grip: null, gripAt: -Infinity, openNearAt: -Infinity, lastGrip: -Infinity, openness: null };
       this.hands.set(hand.id, h);
     }
     h.seen = t;
@@ -321,9 +336,11 @@ export class HandTouch {
       const g = hand.openness < HAND_TOUCH.fistBelow ? 'fist' : hand.openness > HAND_TOUCH.openAbove ? 'open' : h.grip;
       h.grip = g;
       h.lastGrip = t;
+      h.openness = hand.openness;
       if (g !== was) h.gripAt = t;
     } else if (t - h.lastGrip > HAND_TOUCH.gripStaleMs) {
       h.grip = null;
+      h.openness = null;
     }
     h.tips.push({ t, x: tx, y: ty, dx: hand.tip.x, dy: hand.tip.y });
     while (h.tips.length && t - h.tips[0]!.t > HAND_TOUCH.pokeWindowMs) h.tips.shift();

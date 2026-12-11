@@ -134,12 +134,16 @@ export class CompanionController {
   private attendAt: Pt | null = null;
   private carryAt: Pt | null = null;
 
+  private carryInside = false;
+
   /**
-   * Carried in a hand (display coordinates), or null to let go. While carried it rides just
-   * above the hand on a tighter spring, in front of the person, without bobbing.
+   * Carried in a hand (display coordinates), or null to let go. While carried it rides on a
+   * tighter spring, in front of the person, without bobbing: just above the hand, or `inside`
+   * it (held in a fist), centred on the hand.
    */
-  carry(at: Pt | null): void {
+  carry(at: Pt | null, inside = false): void {
     this.carryAt = at ? { ...at } : null;
+    this.carryInside = inside;
   }
 
   get carried(): boolean {
@@ -254,7 +258,7 @@ export class CompanionController {
         this.cross = null;
       }
     } else if (this.carryAt) {
-      target = { x: this.carryAt.x, y: this.carryAt.y - CARRY_LIFT * this.span * this.profile.size * this.aspect };
+      target = { x: this.carryAt.x, y: this.carryAt.y - (this.carryInside ? 0 : CARRY_LIFT * this.span * this.profile.size * this.aspect) };
       wantBehind = 0;
     } else if (this.attending) {
       this.attendAt ??= { ...this.pos };
