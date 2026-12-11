@@ -11,7 +11,9 @@ import { startLoop } from '../hosts/browser/loop';
 import { LocalVision } from '../hosts/browser/vision-mediapipe';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
-import { attachOpenness, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
+import { IRIS_SPATIAL } from '../characters/iris';
+import { VOID_SPATIAL } from '../characters/void';
+import { attachOpenness, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
 import { maskOccupancy } from './occupancy';
 
@@ -40,16 +42,27 @@ const surface = new CanvasSurface(canvas, () => {});
 const comp = new Compositor();
 const layer = document.createElement('canvas');
 const lctx = layer.getContext('2d')!;
-const PROFILE_KEY = spatialProfileKey('mote');
-const loadProfile = () => sanitizeSpatialProfile(parseJson(storage.getItem(PROFILE_KEY)), MOTE_SPATIAL);
-const companion = new CompanionController(loadProfile());
+/** Each character's own way of moving; a guest uses its own while it fronts (docs/SPATIAL.md). */
+const PROFILES: Record<string, SpatialProfile> = { mote: MOTE_SPATIAL, iris: IRIS_SPATIAL, void: VOID_SPATIAL };
+const loadProfile = (id: string) => sanitizeSpatialProfile(parseJson(storage.getItem(spatialProfileKey(id))), PROFILES[id] ?? MOTE_SPATIAL);
+/** Who is moving now: Mote, or the guest at the front. */
+let mover = 'mote';
+const companion = new CompanionController(loadProfile(mover));
+/** Switch to the fronting guest's movement (and back), as the transformation happens in place. */
+function syncMover(): void {
+  const id = world.guest.current?.definition.id ?? 'mote';
+  const next = PROFILES[id] ? id : 'mote';
+  if (next === mover) return;
+  mover = next;
+  companion.profile = loadProfile(mover);
+}
 /** Poke and pet with your hands (docs/SPATIAL.md, Touch). T switches it off and on. */
 const touch = new HandTouch();
 /** How hard a poke bumps the character (frame widths per second). */
 const POKE_BUMP = 0.6;
 // Movement tuned in the Laboratory (another window) applies here at once.
 window.addEventListener('storage', (e) => {
-  if (e.key === PROFILE_KEY) companion.profile = loadProfile();
+  if (e.key === spatialProfileKey(mover)) companion.profile = loadProfile(mover);
 });
 
 const state = {
@@ -100,6 +113,8 @@ const bar = h(
   h('button', { type: 'button', onclick: () => companion.setIntent({ kind: 'navigate_behind_user' }) }, 'Go behind (B)'),
   h('button', { type: 'button', onclick: () => toggleTouch() }, 'Touch (T)'),
   h('button', { type: 'button', onclick: () => void setSound(!world.voiceEnabled) }, 'Sound (V)'),
+  h('button', { type: 'button', onclick: () => void world.submitPrompt('talk to iris') }, 'Iris (I)'),
+  h('button', { type: 'button', onclick: () => void world.submitPrompt('talk to void') }, 'Void (O)'),
   h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
   h('button', { type: 'button', onclick: () => (comp.backing = !comp.backing) }, 'Backing (K)'),
@@ -245,6 +260,8 @@ bindShortcuts({
   },
   t: { label: 'touch with your hands on / off', down: toggleTouch },
   v: { label: 'sound on / off', down: () => void setSound(!world.voiceEnabled) },
+  i: { label: 'bring out Iris', down: () => void world.submitPrompt('talk to iris') },
+  o: { label: 'bring out Void', down: () => void world.submitPrompt('talk to void') },
   g: { label: 'follow me (again: hover)', down: () => toggleIntent('follow_user') },
   p: { label: 'hold here (again: hover)', down: () => toggleIntent('hold_position') },
   r: { label: 'take a new distance reference', down: () => companion.resetDepthReference() },
@@ -260,6 +277,7 @@ bindShortcuts({
 // ── the loop: vision (when the camera has a new frame) → spatial → Mote → composite ──
 startLoop((dt) => {
   world.tick(dt);
+  syncMover();
   let obs: VisionObservation | null = null;
   const cam = state.camera;
   const v = state.vision;
@@ -353,7 +371,7 @@ startLoop((dt) => {
       cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
-      `${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
+      `${mover} · ${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
       `sound ${world.voiceEnabled ? 'on' : 'off'}${world.voiceEnabled && performance.now() - caption.at < 2500 ? ` · ${caption.text}` : ''}`,
       `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ` · ${touch.touching === 'hold' ? 'held' : 'petting'}` : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}${handGrips()}`,
       `hand model ${performance.now() - state.handShapes.at < 1000 ? `${s.handMs.toFixed(0)} ms` : 'idle'}`,

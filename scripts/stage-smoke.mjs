@@ -96,6 +96,13 @@ if (process.env.SMOKE_SHOTS) {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   writeFileSync(join(process.env.SMOKE_SHOTS, 'stage.png'), Buffer.from(r.result.data, 'base64'));
 }
+await key('i');
+check('I: Iris fronts, and moves as Iris', Boolean(await until(`swarmStage.state.pose && /^iris/.test(document.querySelector('.hud').textContent.split('\\n')[3] ?? '')`, 4000)), await ev(`document.querySelector('.hud').textContent.split('\\n')[3]`));
+check('…and the dots form Iris', Boolean(await until('swarmStage.world.body.formationAmount > 0.9', 4000)), 'formation ' + (await ev('swarmStage.world.body.formationAmount.toFixed(2)')));
+if (process.env.SMOKE_SHOTS) {
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  writeFileSync(join(process.env.SMOKE_SHOTS, 'stage-iris.png'), Buffer.from(r.result.data, 'base64'));
+}
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 check('Esc stops the camera at once', Boolean(await until('swarmStage.state.camera === null', 1000)));

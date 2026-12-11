@@ -34,7 +34,9 @@ import {
 import { startLoop } from './hosts/browser/loop';
 import { mountLaboratory } from './laboratory/lab';
 import type { LabStageTuning } from './laboratory/types';
-import { SPATIAL_PROFILE_CONTROLS, sanitizeSpatialProfile, spatialProfileKey } from './spatial';
+import { SPATIAL_PROFILE_CONTROLS, sanitizeSpatialProfile, spatialProfileKey, type SpatialProfile } from './spatial';
+import { IRIS_SPATIAL } from './characters/iris';
+import { VOID_SPATIAL } from './characters/void';
 import { SoundPlayer } from './hosts/browser/sound-player';
 import { createVoiceLab } from './app/voice-lab';
 import { describeReading } from './perception/pitch';
@@ -266,12 +268,18 @@ const habitat = mountHabitat(habitatEl, {
     interim: () => world.speechInterim,
   },
 });
+const STAGE_PROFILES: Record<string, SpatialProfile> = { mote: MOTE_SPATIAL, iris: IRIS_SPATIAL, void: VOID_SPATIAL };
+const approved = (id: string) => STAGE_PROFILES[id] ?? MOTE_SPATIAL;
 const stageTuning: LabStageTuning = {
-  characterName: 'Mote',
+  characters: [
+    { id: 'mote', name: 'Mote' },
+    { id: 'iris', name: 'Iris' },
+    { id: 'void', name: 'Void' },
+  ],
   controls: SPATIAL_PROFILE_CONTROLS,
-  get: () => ({ ...sanitizeSpatialProfile(parseJson(storage.getItem(spatialProfileKey('mote'))), MOTE_SPATIAL) }),
-  set: (v) => storage.setItem(spatialProfileKey('mote'), JSON.stringify(sanitizeSpatialProfile(v, MOTE_SPATIAL))),
-  reset: () => storage.setItem(spatialProfileKey('mote'), JSON.stringify(MOTE_SPATIAL)),
+  get: (id) => ({ ...sanitizeSpatialProfile(parseJson(storage.getItem(spatialProfileKey(id))), approved(id)) }),
+  set: (id, v) => storage.setItem(spatialProfileKey(id), JSON.stringify(sanitizeSpatialProfile(v, approved(id)))),
+  reset: (id) => storage.setItem(spatialProfileKey(id), JSON.stringify(approved(id))),
 };
 mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoice), stage: stageTuning });
 setLab(labOpen);

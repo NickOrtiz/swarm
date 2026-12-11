@@ -24,7 +24,14 @@ export interface BodyAnchors {
   confidence: number;
 }
 
-export function bodyAnchors(p: PersonPose, aspect: number): BodyAnchors {
+/** Where the hover points sit, in shoulder widths: out to the side of each shoulder, and up. */
+export interface AnchorPlacement {
+  out: number;
+  up: number;
+}
+export const DEFAULT_PLACEMENT: AnchorPlacement = { out: 0.55, up: 0.45 };
+
+export function bodyAnchors(p: PersonPose, aspect: number, place: AnchorPlacement = DEFAULT_PLACEMENT): BodyAnchors {
   // Work in a square space (x scaled by aspect) so offsets are equal in both directions.
   const sx = (pt: Pt) => ({ x: pt.x * aspect, y: pt.y });
   const L = sx(p.shoulderL);
@@ -32,8 +39,8 @@ export function bodyAnchors(p: PersonPose, aspect: number): BodyAnchors {
   const N = sx(p.nose);
   const w = Math.max(0.02, Math.hypot(R.x - L.x, R.y - L.y));
   const back = (pt: Pt): Pt => ({ x: pt.x / aspect, y: pt.y });
-  const out = 0.55 * w;
-  const up = 0.45 * w;
+  const out = place.out * w;
+  const up = place.up * w;
   const head = back(N);
   return {
     left: back({ x: L.x - out, y: L.y - up }),

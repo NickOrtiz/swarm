@@ -13,4 +13,7 @@ export const MOTE_SPATIAL: SpatialProfile = {
   bob: 0.06,
   bobHz: 0.45,
   size: 0.62,
+  out: 0.55,
+  lift: 0.45,
+  deadband: 0,
 };

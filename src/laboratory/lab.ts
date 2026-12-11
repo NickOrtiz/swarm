@@ -351,6 +351,8 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
   // ── Stage (spatial embodiment, S0) ───────────────────────────────────────
   const stageSliders = new Map<string, { input: HTMLInputElement; out: HTMLOutputElement }>();
   const st = extras.stage;
+  const stageWho = h('select', { 'aria-label': 'Whose movement' }, ...(st?.characters ?? []).map((c) => h('option', { value: c.id }, c.name)));
+  const who = () => stageWho.value || st?.characters[0]?.id || '';
   const stageRows = (st?.controls ?? []).map((c) => {
     const id = `stage-${c.key}`;
     const input = h('input', {
@@ -361,7 +363,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
       step: c.step,
       'aria-describedby': `${id}-hint`,
       oninput: () => {
-        st!.set({ ...st!.get(), [c.key]: Number(input.value) });
+        st!.set(who(), { ...st!.get(who()), [c.key]: Number(input.value) });
         out.value = fmt(Number(input.value));
       },
     });
@@ -375,9 +377,10 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     h('div', { class: 'grid-buttons' }, h('button', { type: 'button', onclick: () => void window.open('/stage.html', 'swarm-stage', 'width=1280,height=760') }, 'Open Stage')),
     ...(st
       ? [
-          h('p', { class: 'sub' }, `How ${st.characterName} moves around you there. Changes apply live in an open Stage window.`),
+          h('p', { class: 'sub' }, 'How each character moves around you there (a guest uses its own while it fronts). Changes apply live in an open Stage window.'),
+          h('label', { class: 'row' }, 'Movement of ', stageWho),
           ...stageRows,
-          h('div', { class: 'grid-buttons' }, btn('Reset movement to approved', () => st.reset())),
+          h('div', { class: 'grid-buttons' }, btn('Reset movement to approved', () => st.reset(who()))),
         ]
       : []),
   );
@@ -560,7 +563,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     }
     reduced.checked = Boolean(t.reducedMotion);
     if (st) {
-      const sv = st.get();
+      const sv = st.get(who());
       for (const [key, { input, out }] of stageSliders) {
         if (document.activeElement !== input) input.value = String(sv[key]);
         out.value = fmt(Number(sv[key]));

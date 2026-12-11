@@ -20,6 +20,14 @@ export interface SpatialProfile {
   bobHz: number;
   /** Apparent size as a fraction of the person's shoulder span. */
   size: number;
+  /** Where it sits: out from the shoulder and up, in shoulder widths. */
+  out: number;
+  lift: number;
+  /**
+   * How far its spot must move (in shoulder widths) before it follows: 0 follows every move;
+   * larger holds a stable observation point and only relocates for real moves.
+   */
+  deadband: number;
 }
 
 /**
@@ -103,6 +111,9 @@ export class CompanionController {
   private time = 0;
   private sidePicked = false;
   private holdAt: Pt | null = null;
+  /** The spot it's settled on, for profiles with a deadband. */
+  private settled: Pt | null = null;
+  private settledSide: 'left' | 'right' | null = null;
   private headVx = 0;
   private lastHead: { x: number; t: number } | null = null;
   private movingMs = 0;
@@ -186,7 +197,7 @@ export class CompanionController {
     const p = obs?.person;
     const good = p && p.confidence >= MIN_CONFIDENCE ? p : null;
     if (good) {
-      const a = bodyAnchors(good, this.aspect);
+      const a = bodyAnchors(good, this.aspect, { out: this.profile.out, up: this.profile.lift });
       this.lastGood = {
         ...a,
         left: { x: this.f.lx.filter(a.left.x, dt), y: this.f.ly.filter(a.left.y, dt) },
@@ -252,7 +263,7 @@ export class CompanionController {
       this.holdAt ??= { ...this.pos };
       target = this.holdAt;
     } else if (a) {
-      target = a[this.side];
+      target = this.settle(a[this.side], a.span);
     }
     if (!a && this.intent.kind !== 'hold_position' && !this.carryAt) target = START;
 
@@ -291,6 +302,21 @@ export class CompanionController {
       userDepth,
       depth: userDepth === null ? null : userDepth * (1 + BEHIND_GAP * this.behindAmt),
     };
+  }
+
+  /**
+   * With a deadband, keep the settled spot until the anchor has moved far enough away, then
+   * jump the target there in one go (the spring makes it one deliberate move).
+   */
+  private settle(anchor: Pt, span: number): Pt {
+    const band = this.profile.deadband * span;
+    if (band <= 0) return anchor;
+    const s = this.settled;
+    if (!s || this.settledSide !== this.side || Math.hypot(anchor.x - s.x, (anchor.y - s.y) / this.aspect) > band) {
+      this.settled = { ...anchor };
+      this.settledSide = this.side;
+    }
+    return this.settled!;
   }
 
   /** Collect the first good sightings into a distance reference (medians, so one bad frame can't skew it). */

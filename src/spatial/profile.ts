@@ -19,6 +19,9 @@ export const SPATIAL_PROFILE_CONTROLS: readonly SpatialControl[] = [
   { key: 'bob', label: 'Bob', min: 0, max: 0.2, step: 0.005, hint: 'hover bob, relative to your shoulder width' },
   { key: 'bobHz', label: 'Bob rate', min: 0.1, max: 1.5, step: 0.05, hint: 'bobs per second' },
   { key: 'size', label: 'Size', min: 0.2, max: 1.4, step: 0.01, hint: 'relative to your shoulder width' },
+  { key: 'out', label: 'Distance out', min: 0.15, max: 1.2, step: 0.01, hint: 'how far out from your shoulder it sits' },
+  { key: 'lift', label: 'Height', min: 0, max: 1.4, step: 0.01, hint: 'how high above your shoulder (about 0.8 is eye level)' },
+  { key: 'deadband', label: 'Stillness', min: 0, max: 0.8, step: 0.01, hint: 'how far you must move before it relocates (0 follows every move)' },
 ];
 
 /** Take a stored or edited profile and return a safe one: unknown keys dropped, numbers clamped. */

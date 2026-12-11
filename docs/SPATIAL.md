@@ -170,6 +170,23 @@ Tests: 7 more in `tests/touch.test.ts` (synthetic tracks with openness values).
 
 **Next in Touch:** landing in an open palm (palm facing up, held still) uses the same hand model; needs the director's approval of the behaviour.
 
+## Personalities on the Stage (2026-12-10)
+
+**I** and **O** (or the buttons) ask for Iris or Void, the same as "talk to Iris" / "meet Void" in the Habitat: the guest forms from Mote's dots where Mote is, introduces itself, and hands back. While a guest is at the front (forming, speaking, leaving), the controller uses **that character's spatial profile**; the HUD shows who is moving. Each profile is tunable in the Laboratory (Stage section → "Movement of"), saved per character.
+
+Three settings were added to every profile: **distance out** and **height** (where it sits beside you, in shoulder widths) and **stillness** (a deadband: how far you must move before it relocates). Mote's values keep its approved behaviour (0.55, 0.45, 0).
+
+| | Mote (exploratory) | Iris (deliberate) | Void (fluid) |
+|---|---|---|---|
+| Motion | springy, a little overshoot | snaps there and stops exactly (critically damped, stiffness 36) | slow, long transitions (stiffness 4.5) |
+| Where | by the shoulder | about eye level (height 0.8) | closer and lower (out 0.35, height 0.3) |
+| Small moves | follows them | ignores them (stillness 0.35) | follows loosely (0.08) |
+| Idle | bobs | almost still | slow breathing sway, about every 7 s (as its breathing light) |
+
+Iris's and Void's values are **proposals for the director** (`src/characters/iris/spatial.ts`, `src/characters/void/spatial.ts`). Tests: 5 in `tests/spatial.test.ts`.
+
+**Limit:** a guest stays only for its turn (its bible: it ends when it finishes speaking, 90 s safety timeout). Keeping a guest on camera longer would be a behaviour change for the director.
+
 ## Sound on the Stage (2026-12-10)
 
 Mote's nonverbal voice (and a guest's on-device speech) plays in the Stage window too: **V** or **Sound (V)**, **off until turned on**, as in the Habitat. Each sound's text alternative shows in the HUD (not in the clean output). Esc turns sound off with the camera.

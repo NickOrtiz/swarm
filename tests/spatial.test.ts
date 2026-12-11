@@ -321,3 +321,61 @@ describe('Stage: reading the person mask', () => {
     expect(mirror.touches({ x: 0.1, y: 0.5 }, 0.05)).toBe(false);
   });
 });
+
+describe('spatial personalities: Mote, Iris and Void move differently', async () => {
+  const { IRIS_SPATIAL } = await import('../src/characters/iris');
+  const { VOID_SPATIAL } = await import('../src/characters/void');
+  const settle = (profile: typeof MOTE_SPATIAL, cx = 0.35) => {
+    const c = new CompanionController(profile);
+    const end = run(c, 4000, () => person(cx)).at(-1)!;
+    return { c, end };
+  };
+
+  it('every approved profile sits inside the director’s slider ranges', () => {
+    for (const [name, p] of Object.entries({ MOTE_SPATIAL, IRIS_SPATIAL, VOID_SPATIAL })) {
+      expect(sanitizeSpatialProfile(p, p), name).toEqual(p);
+    }
+  });
+
+  it('Iris holds a stable observation point: small sways don’t move it', () => {
+    const { c, end } = settle(IRIS_SPATIAL);
+    const sway = run(c, 4000, (t) => person(0.35 + 0.02 * Math.sin(t / 300)), 4000);
+    for (const p of sway) expect(Math.abs(p.x - end.x)).toBeLessThan(0.006);
+    // Mote, by contrast, follows the same sway.
+    const m = settle(MOTE_SPATIAL);
+    const ms = run(m.c, 4000, (t) => person(0.35 + 0.02 * Math.sin(t / 300)), 4000);
+    expect(Math.max(...ms.map((p) => Math.abs(p.x - m.end.x)))).toBeGreaterThan(0.01);
+  });
+
+  it('Iris relocates for a real move in one deliberate motion, stopping without overshoot', () => {
+    const { c } = settle(IRIS_SPATIAL);
+    const move = run(c, 3000, () => person(0.5), 4000);
+    const final = move.at(-1)!.x;
+    expect(final).toBeGreaterThan(0.6);
+    expect(Math.max(...move.map((p) => p.x))).toBeLessThan(final + 0.004); // no overshoot
+    const t90 = move.findIndex((p) => p.x > final - 0.1 * (final - move[0]!.x));
+    expect(t90 / 60).toBeLessThan(0.9); // gets there quickly
+  });
+
+  it('Iris sits at about eye level; Void sits closer, and lower', () => {
+    const m = settle(MOTE_SPATIAL).end;
+    const i = settle(IRIS_SPATIAL).end;
+    const v = settle(VOID_SPATIAL).end;
+    expect(i.y).toBeLessThan(m.y - 0.03); // higher on screen
+    expect(i.y).toBeLessThan(0.72 - 0.22 * (16 / 9) * 0.4); // above the nose line
+    const shoulderR = 0.35 + 0.11;
+    expect(v.x - shoulderR).toBeLessThan(m.x - shoulderR); // closer to you
+    expect(v.y).toBeGreaterThan(m.y);
+  });
+
+  it('Void drifts: slower to arrive, with a slow, deep breathing sway', () => {
+    const m = settle(MOTE_SPATIAL).c;
+    const v = settle(VOID_SPATIAL).c;
+    const mm = run(m, 600, () => person(0.5), 4000);
+    const vv = run(v, 600, () => person(0.5), 4000);
+    expect(vv.at(-1)!.x - vv[0]!.x).toBeLessThan((mm.at(-1)!.x - mm[0]!.x) * 0.7);
+    const still = run(v, 15000, () => person(0.5), 4600).slice(-60 * 8);
+    const ys = still.map((p) => p.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.02); // visible breathing
+  });
+});

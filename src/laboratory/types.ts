@@ -39,12 +39,13 @@ export interface LabAudioStatus {
  * Changes are saved and applied live in an open Stage window.
  */
 export interface LabStageTuning {
-  readonly characterName: string;
+  /** The characters that can appear on the Stage, each with its own movement. */
+  readonly characters: ReadonlyArray<{ id: string; name: string }>;
   readonly controls: ReadonlyArray<LabControl>;
-  get(): Record<string, number>;
-  set(values: Record<string, number>): void;
+  get(id: string): Record<string, number>;
+  set(id: string, values: Record<string, number>): void;
   /** Back to the character's approved profile. */
-  reset(): void;
+  reset(id: string): void;
 }
 
 export interface LabWorld {
