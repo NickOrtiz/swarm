@@ -154,7 +154,7 @@ Hands come from the pose model's wrist, index and pinky points (no extra model).
 
 Tests: 12 deterministic tests on synthetic hand tracks (`tests/touch.test.ts`); the Stage smoke test covers T and the HUD's touch line.
 
-**Limitations:** the pose model's hand points are coarse (no fingers or palm direction), so a poke is "the index-finger area", not a fingertip; a fist jab also pokes. Tickle from hands is off until it can be told apart from jitter. Hands only work in front of Mote (you can't reach it while it's behind you). **Not yet tried at the camera.**
+**Limitations:** the pose model's hand points are coarse (no fingers or palm direction), so a poke is "the index-finger area", not a fingertip; a fist jab also pokes. Tickle from hands is off until it can be told apart from jitter. Hands only work in front of Mote (you can't reach it while it's behind you). **Owner check (2026-12-11, real webcam):** poke, pet, pick up, carry and throw "feel good and work well as-is". Keep the current behaviour as the approved baseline; tuning is welcome but optional.
 
 ### Watch, pick up, carry, throw (2026-12-10; grab gesture: a fist, director decision)
 
@@ -166,9 +166,20 @@ Tests: 12 deterministic tests on synthetic hand tracks (`tests/touch.test.ts`); 
 
 Tests: 7 more in `tests/touch.test.ts` (synthetic tracks with openness values).
 
+**Owner check (2026-12-11):** approved as-is with the real webcam (see above). Hand-model cost with a real hand still not recorded.
+
 **Limits:** the openness cue is 2D, so a hand seen edge-on can read as half-closed (the hysteresis band absorbs some of it). The hand model's cost with a real hand is unmeasured; if the frame rate drops while a hand is near, it can move to a worker.
 
-**Next in Touch:** landing in an open palm (palm facing up, held still) uses the same hand model; needs the director's approval of the behaviour.
+### Hand model: crop and measurement (2026-12-11, owner-approved items 1 and 2)
+
+- **Crop (default):** the hand model now reads a 256 px square around the pose hand nearest Mote (`spatial/hand-crop.ts`, `handCrop`: 3.4× the wrist-to-fingertip distance, kept inside the frame), cut from the **full-resolution** camera picture (before, the whole frame downscaled to 640 px), and looks for **one** hand. MediaPipe runs its palm search every frame until it has found as many hands as it was asked for. With 2 and one hand in view, it never settled into its cheaper tracking. `?handcrop=off` restores the old whole-frame, two-hand mode for comparison.
+- **Measured (headless, fake camera, no hand, CPU):** the palm search costs the same either way (crop median ~47 ms, whole frame ~48–50 ms; the model resizes to its own input). The crop **halves the worst case** (~57 ms vs ~106–112 ms).
+- **Not yet measured:** tracking cost with a real hand, which is where looking for one hand should pay off. The HUD's hand-model line now splits it: runs per second, how often a hand was found, and the **tracking** and **searching** times. Read those at the camera to settle it.
+- Touch behaviour is unchanged: same openness rules, same thresholds. Tests: 5 in `tests/hand-crop.test.ts` (square in pixels, holds the hand, grows within limits, stays in frame, maps back correctly mirrored or not).
+
+**Director direction (2026-12-11):** later, Mote should feel **more present** in touch: sitting on your hand, and flourishes when interacted with. Not built. Proposals to come, for approval.
+
+**Next in Touch:** landing in an open palm (palm facing up, held still) uses the same hand model; needs the director's approval of the behaviour. It fits the "sits on my hand" direction above.
 
 ## Personalities on the Stage (2026-12-10)
 

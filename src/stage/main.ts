@@ -13,7 +13,7 @@ import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
 import { IRIS_SPATIAL } from '../characters/iris';
 import { VOID_SPATIAL } from '../characters/void';
-import { attachOpenness, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
+import { attachOpenness, handCrop, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
 import { GlCompositor } from './compositor-gl';
 import { maskOccupancy } from './occupancy';
@@ -155,7 +155,7 @@ const state = {
   renderer: 'canvas' as 'canvas' | 'webgl',
   /** How many times Chrome dropped the WebGL context (GPU resets) this session. */
   glLosses: 0,
-  stats: { drawMs: 0, fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
+  stats: { drawMs: 0, handTrackMs: 0, handSearchMs: 0, handRuns: 0, handRate: 0, handFound: 0, handFoundRate: 0, fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
   pose: null as SpatialPose | null,
   /** The latest person mask, kept only in memory and only while it is fresh enough to steer by. */
   mask: null as { pixels: ImageData; at: number; mirrored: boolean } | null,
@@ -237,7 +237,7 @@ async function startCamera(): Promise<void> {
     lap('camera');
     await fillCameras(); // labels appear once permission is granted
     lap('devices');
-    state.vision ??= await LocalVision.create('/vision', params.get('vision') === 'cpu' ? 'CPU' : 'GPU');
+    state.vision ??= await LocalVision.create('/vision', params.get('vision') === 'cpu' ? 'CPU' : 'GPU', params.get('handcrop') === 'off' ? 'full' : 'crop');
     lap('vision');
   } catch (e) {
     state.error = e instanceof Error ? e.message : String(e);
@@ -247,6 +247,20 @@ async function startCamera(): Promise<void> {
   state.starting = false;
   state.lastVideoTime = -1;
   refreshUi();
+}
+
+/** The pose hand nearest the character (the one the hand model looks at in crop mode). */
+function nearestHand(person: PersonPose | null, p: SpatialPose) {
+  let best = null;
+  let bestD = Infinity;
+  for (const h of person?.hands ?? []) {
+    const d = Math.hypot(h.palm.x - p.x, (h.palm.y - p.y) / FRAME_ASPECT);
+    if (d < bestD) {
+      bestD = d;
+      best = h;
+    }
+  }
+  return best;
 }
 
 /** Is a pose hand within reach of the character (so the hand model is worth running)? */
@@ -388,9 +402,18 @@ startLoop((dt) => {
       if (r.mask) state.mask = { pixels: r.mask, at: performance.now(), mirrored: state.mirrored };
       state.stats.maskMs += (r.ms - state.stats.maskMs) * 0.2;
     } else if (extra === 'hands') {
-      const r = v.hands(src, performance.now(), state.mirrored, cam.width / cam.height);
+      // Crop mode: one hand, in a square around the pose hand nearest the character, cut from the
+      // full-resolution picture. Full mode (?handcrop=off): two hands in the whole (downscaled) frame.
+      const near = v.handMode === 'crop' && p ? nearestHand(state.lastPerson, p) : null;
+      const r = near ? v.handInCrop(cam.video, handCrop(near, cam.width / cam.height), performance.now(), state.mirrored) : v.hands(src, performance.now(), state.mirrored, cam.width / cam.height);
       state.handShapes = { shapes: r.hands, at: performance.now() };
-      state.stats.handMs += (r.ms - state.stats.handMs) * 0.3;
+      const s = state.stats;
+      s.handMs += (r.ms - s.handMs) * 0.3;
+      // Found a hand: MediaPipe tracks it (cheap). None: it searched the whole input (costly).
+      if (r.hands.length) s.handTrackMs = s.handTrackMs ? s.handTrackMs + (r.ms - s.handTrackMs) * 0.2 : r.ms;
+      else s.handSearchMs = s.handSearchMs ? s.handSearchMs + (r.ms - s.handSearchMs) * 0.2 : r.ms;
+      s.handRuns++;
+      if (r.hands.length) s.handFound++;
     } else {
       const r = v.pose(src, performance.now(), state.mirrored);
       state.lastPerson = r.person;
@@ -458,7 +481,9 @@ startLoop((dt) => {
   if (now - s.since > 500) {
     s.fps = (s.frames * 1000) / (now - s.since);
     s.visionFps = (s.visionFrames * 1000) / (now - s.since);
-    s.frames = s.visionFrames = 0;
+    s.handRate = (s.handRuns * 1000) / (now - s.since);
+    s.handFoundRate = s.handRuns ? s.handFound / s.handRuns : 0;
+    s.frames = s.visionFrames = s.handRuns = s.handFound = 0;
     s.since = now;
     hud.textContent = [
       cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
@@ -468,7 +493,7 @@ startLoop((dt) => {
       `${mover} · ${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
       `sound ${world.voiceEnabled ? 'on' : 'off'}${world.voiceEnabled && performance.now() - caption.at < 2500 ? ` · ${caption.text}` : ''}`,
       `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ` · ${touch.touching === 'hold' ? 'held' : 'petting'}` : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}${handGrips()}`,
-      `hand model ${performance.now() - state.handShapes.at < 1000 ? `${s.handMs.toFixed(0)} ms` : 'idle'}`,
+      `hand model (${state.vision?.handMode ?? '—'}) ${performance.now() - state.handShapes.at < 1000 ? `${s.handRate.toFixed(0)}/s · found ${Math.round(s.handFoundRate * 100)}%` : 'idle'} · tracking ${s.handTrackMs ? `${s.handTrackMs.toFixed(0)} ms` : '—'} · searching ${s.handSearchMs ? `${s.handSearchMs.toFixed(0)} ms` : '—'}`,
       `distance ${pose.userDepth === null ? 'measuring…' : `×${pose.userDepth.toFixed(2)} of start (R resets)`}`,
       state.error ? `error: ${state.error}` : '',
     ]

@@ -1,5 +1,5 @@
 import { FilesetResolver, HandLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
-import type { HandPoint, HandShape, PersonPose, Pt } from '../../spatial';
+import { cropInSource, shapeFromCrop, type CropRect, type HandPoint, type HandShape, type PersonPose, type Pt } from '../../spatial';
 
 /**
  * Local vision with Google MediaPipe Tasks (Apache-2.0): pose landmarks and a
@@ -15,9 +15,11 @@ export class LocalVision {
     private readonly handTask: HandLandmarker,
     /** Where pose runs; the person mask and the hand model always run on the CPU. */
     readonly delegate: 'GPU' | 'CPU',
+    /** Hand model mode: one hand in a crop around a pose hand (default), or two in the whole frame. */
+    readonly handMode: 'crop' | 'full',
   ) {}
 
-  static async create(base = '/vision', prefer: 'GPU' | 'CPU' = 'GPU'): Promise<LocalVision> {
+  static async create(base = '/vision', prefer: 'GPU' | 'CPU' = 'GPU', handMode: 'crop' | 'full' = 'crop'): Promise<LocalVision> {
     const fileset = await FilesetResolver.forVisionTasks(`${base}/wasm`);
     const make = async (delegate: 'GPU' | 'CPU') => {
       const pose = await PoseLandmarker.createFromOptions(fileset, {
@@ -35,12 +37,14 @@ export class LocalVision {
         outputCategoryMask: false,
       });
       // The hand model runs on the CPU for the same reason as the segmenter (same GPU abort, measured).
+      // In crop mode it looks for one hand: MediaPipe keeps running its palm search every frame until
+      // it has found numHands hands, so with 2 and one hand in view it never settles into tracking.
       const hands = await HandLandmarker.createFromOptions(fileset, {
         baseOptions: { modelAssetPath: `${base}/models/hand_landmarker.task`, delegate: 'CPU' },
         runningMode: 'VIDEO',
-        numHands: 2,
+        numHands: handMode === 'crop' ? 1 : 2,
       });
-      return new LocalVision(pose, seg, hands, delegate);
+      return new LocalVision(pose, seg, hands, delegate, handMode);
     };
     if (prefer === 'CPU') return make('CPU');
     try {
@@ -109,6 +113,33 @@ export class LocalVision {
     res.landmarks?.forEach((lm, i) => {
       const shape = toHandShape(lm, mirrored, aspect, res.handedness?.[i]?.[0]?.score ?? 1);
       if (shape) hands.push(shape);
+    });
+    return { hands, ms: performance.now() - t0 };
+  }
+
+  /** Side of the patch the hand model reads, in pixels (its own input is 224×224). */
+  static readonly CROP_PX = 256;
+  private readonly crop = Object.assign(document.createElement('canvas'), { width: LocalVision.CROP_PX, height: LocalVision.CROP_PX });
+  private readonly cctx = this.crop.getContext('2d', { willReadFrequently: false })!;
+
+  /**
+   * The hand in a crop (display coordinates, from handCrop), cut from the full-resolution
+   * camera picture. Returns at most one hand, in display coordinates. Crop mode only.
+   */
+  handInCrop(video: HTMLVideoElement, rect: CropRect, tMs: number, mirrored: boolean): { hands: HandShape[]; ms: number } {
+    const t = (this.lastHandT = Math.max(tMs, this.lastHandT + 1));
+    const t0 = performance.now();
+    const src = cropInSource(rect, mirrored);
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const n = LocalVision.CROP_PX;
+    this.cctx.drawImage(video, src.x * vw, src.y * vh, src.w * vw, src.h * vh, 0, 0, n, n);
+    const res = this.handTask.detectForVideo(this.crop, t);
+    const hands: HandShape[] = [];
+    res.landmarks?.forEach((lm, i) => {
+      // Measured in the (unmirrored, pixel-square) crop, then moved to display coordinates.
+      const shape = toHandShape(lm, false, 1, res.handedness?.[i]?.[0]?.score ?? 1);
+      if (shape) hands.push(shapeFromCrop(shape, rect, mirrored));
     });
     return { hands, ms: performance.now() - t0 };
   }

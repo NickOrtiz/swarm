@@ -1028,3 +1028,13 @@ Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next t
 - **No new visuals yet:** this is parity only. Lensing, contact shadow and more dots come next.
 
 **Smallest next step:** try the Stage in a real Chrome window with the webcam: `stage.html?renderer=webgl`, toggling W, once with `&vision=cpu`. Watch the HUD's frame rate and GPU reset count, and judge by eye. If it holds up, Void's gravitational lensing is the first GPU-only feature (a distortion of the video around Void in the compositor pass).
+
+## Hand model: crop and measurement (owner-approved, 2026-12-11)
+
+The owner tried touch at the camera: approved as-is ("feels good and works well"). Two refinements followed that don't change how it feels. Details are in `docs/SPATIAL.md` (Touch → Hand model: crop and measurement).
+
+**Built:** `spatial/hand-crop.ts` (pure crop geometry); `LocalVision.handInCrop`, which crops the full-resolution video and looks for one hand; Stage HUD split into tracking and searching cost; `?handcrop=off` for the old mode; the smoke test times both modes.
+
+**Verified:** `pnpm check`: 374 tests pass (5 new). Stage smoke: no failures, no console errors. Headless (no hand): the search costs the same (~47 ms), and the worst case drops from ~106–112 ms to ~57 ms.
+
+**Not verified:** tracking cost and detection reliability with a real hand, including at a distance, where the higher-resolution crop should help; read the HUD at the camera. The crop follows the pose model's hand. If the pose model loses the hand, the hand model falls back to the whole frame.

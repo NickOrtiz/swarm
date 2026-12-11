@@ -80,8 +80,18 @@ if (wantGl && !back && /blocked WebGL/.test(hudLine)) {
   console.log(`WARN  renderer: WebGL2 blocked by Chrome after a GPU reset; Canvas 2D fallback is drawing — ${hudLine}`);
 } else check(`renderer: ${wantGl ? 'WebGL2' : 'Canvas 2D'} is drawing`, back, `${s.fps.toFixed(0)} fps, draw ${s.drawMs.toFixed(2)} ms CPU` + (wantGl ? `, GPU resets ${losses}` : ''));
 check('vision runs every camera frame', s.visionFps > 5, `${s.visionFps.toFixed(1)} fps`);
-// The hand model only runs when a hand is near the character; time it directly (no hands in the fake picture, so this is its palm search).
-console.log('INFO  hand model: ' + (await ev(`(() => { const v = swarmStage.state.vision, cam = swarmStage.state.camera; const src = v.prepare(cam.video); const ms = []; for (let i = 0; i < 20; i++) ms.push(v.hands(src, performance.now() + i * 40, true, 16 / 9).ms); ms.sort((a, b) => a - b); return 'median ' + ms[10].toFixed(1) + ' ms, worst ' + ms[19].toFixed(1) + ' ms (CPU)'; })()`)));
+// The hand model only runs when a hand is near the character; time it directly. The fake picture has no hands,
+// so these are its palm search (the costly case). Crop mode (default) also gets a crop the size a hand would have.
+console.log('INFO  hand model (' + (await ev('swarmStage.state.vision.handMode')) + ' mode, no hand in view, CPU): ' + (await ev(`(() => {
+  const v = swarmStage.state.vision, cam = swarmStage.state.camera;
+  const stat = (ms) => { ms.sort((a, b) => a - b); return 'median ' + ms[10].toFixed(1) + ' ms, worst ' + ms[19].toFixed(1) + ' ms'; };
+  const full = [], crop = [];
+  for (let i = 0; i < 20; i++) full.push(v.hands(v.prepare(cam.video), performance.now() + i * 40, true, 16 / 9).ms);
+  if (v.handMode !== 'crop') return 'whole frame ' + stat(full);
+  const rect = { x: 0.55, y: 0.35, w: 0.3 * 9 / 16, h: 0.3 };
+  for (let i = 0; i < 20; i++) crop.push(v.handInCrop(cam.video, rect, performance.now() + 1000 + i * 40, true).ms);
+  return 'whole frame ' + stat(full) + ' · crop ' + stat(crop);
+})()`)));
 const key = async (k) => {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: `Key${k.toUpperCase()}`, text: k });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: `Key${k.toUpperCase()}` });
