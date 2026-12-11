@@ -9,6 +9,8 @@ import { h } from '../hosts/browser/dom';
 import { bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
 import { LocalVision } from '../hosts/browser/vision-mediapipe';
+import { SoundPlayer } from '../hosts/browser/sound-player';
+import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
 import { CompanionController, HandTouch, sanitizeSpatialProfile, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
 import { maskOccupancy } from './occupancy';
@@ -22,7 +24,15 @@ import { maskOccupancy } from './occupancy';
 const storage = safeStorage();
 const params = new URLSearchParams(location.search);
 const tuning = sanitizeTuning(parseJson(storage.getItem('swarm.mote.tuning.current.v2')), DEFAULT_TUNING);
-const world = new World({ seed: Number(params.get('seed') ?? 1) >>> 0, tuning: { ...tuning }, storage });
+// Mote's nonverbal voice (and a guest's speech): synthesized here, off until the owner turns it on (V).
+const voicePlayer = new SoundPlayer();
+const world = new World({
+  seed: Number(params.get('seed') ?? 1) >>> 0,
+  tuning: { ...tuning },
+  storage,
+  voiceOutput: voicePlayer,
+  speechOutput: new BrowserSpeech(),
+});
 world.dispatch({ type: 'command.wake' });
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
@@ -78,6 +88,7 @@ const bar = h(
   h('button', { type: 'button', onclick: () => toggleIntent('hold_position') }, 'Hold here (P)'),
   h('button', { type: 'button', onclick: () => companion.setIntent({ kind: 'navigate_behind_user' }) }, 'Go behind (B)'),
   h('button', { type: 'button', onclick: () => toggleTouch() }, 'Touch (T)'),
+  h('button', { type: 'button', onclick: () => void setSound(!world.voiceEnabled) }, 'Sound (V)'),
   h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
   h('button', { type: 'button', onclick: () => (comp.backing = !comp.backing) }, 'Backing (K)'),
@@ -137,6 +148,19 @@ function releaseTouch(): void {
   companion.attending = false;
   touch.reset();
 }
+/** Sound on/off. Browsers only start audio from a click or key press, which this always is. */
+async function setSound(on: boolean): Promise<void> {
+  if (on && !SoundPlayer.supported()) return;
+  if (on) await voicePlayer.enable();
+  else await voicePlayer.disable();
+  world.setVoiceEnabled(on);
+}
+// The text alternative for each sound, shown in the HUD (not in the clean output).
+let caption = { text: '', at: 0 };
+world.onVoice((d) => {
+  if (d.voiced) caption = { text: d.utterance.caption, at: performance.now() };
+});
+
 function toggleTouch(): void {
   touch.enabled = !touch.enabled;
   storage.setItem('swarm.stage.touch', touch.enabled ? 'on' : 'off');
@@ -171,8 +195,15 @@ function setClean(on: boolean): void {
 }
 
 bindShortcuts({
-  Escape: { label: 'privacy stop: camera off', down: () => stopCamera('privacy stop') },
+  Escape: {
+    label: 'privacy stop: camera and sound off',
+    down: () => {
+      stopCamera('privacy stop');
+      void setSound(false);
+    },
+  },
   t: { label: 'touch with your hands on / off', down: toggleTouch },
+  v: { label: 'sound on / off', down: () => void setSound(!world.voiceEnabled) },
   g: { label: 'follow me (again: hover)', down: () => toggleIntent('follow_user') },
   p: { label: 'hold here (again: hover)', down: () => toggleIntent('hold_position') },
   r: { label: 'take a new distance reference', down: () => companion.resetDepthReference() },
@@ -259,6 +290,7 @@ startLoop((dt) => {
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
       `${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
+      `sound ${world.voiceEnabled ? 'on' : 'off'}${world.voiceEnabled && performance.now() - caption.at < 2500 ? ` · ${caption.text}` : ''}`,
       `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ' · petting' : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}`,
       `distance ${pose.userDepth === null ? 'measuring…' : `×${pose.userDepth.toFixed(2)} of start (R resets)`}`,
       state.error ? `error: ${state.error}` : '',

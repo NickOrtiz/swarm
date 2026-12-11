@@ -78,6 +78,12 @@ await sleep(600);
 check('T: touch off', /touch off/.test(await ev(`document.querySelector('.hud').textContent`)));
 await key('t');
 await ev(`localStorage.removeItem('swarm.stage.touch')`);
+check('sound is off until asked', /sound off/.test(await ev(`document.querySelector('.hud').textContent`)));
+await key('v');
+check('V: sound on', Boolean(await until('swarmStage.world.voiceEnabled === true', 2000)));
+await ev(`swarmStage.world.dispatch({ type: 'command.delight' })`);
+await sleep(1500);
+console.log('INFO  HUD sound line: ' + (await ev(`document.querySelector('.hud').textContent.split('\\n').find((l) => l.startsWith('sound'))`)));
 check('HUD shows the distance readout', /distance /.test(await ev(`document.querySelector('.hud').textContent`)));
 // Live tuning: another same-origin document (as the Laboratory window would) saves a profile.
 await ev(`new Promise((r) => { const f = document.createElement('iframe'); f.src = '/src/stage/stage.css'; f.onload = () => { f.contentWindow.localStorage.setItem('swarm.stage.spatial.mote.v1', JSON.stringify({ stiffness: 30, bob: 99 })); setTimeout(() => { f.remove(); r(); }, 200); }; document.body.append(f); })`);
@@ -91,6 +97,7 @@ if (process.env.SMOKE_SHOTS) {
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 check('Esc stops the camera at once', Boolean(await until('swarmStage.state.camera === null', 1000)));
+check('…and the sound', (await ev('swarmStage.world.voiceEnabled')) === false);
 check('…and every track is stopped', (await ev(`document.querySelector('.cam-indicator').textContent`)).includes('Camera off'));
 
 console.log(problems.length ? problems.join('\n') : 'No console errors, warnings or exceptions.');

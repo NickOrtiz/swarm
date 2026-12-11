@@ -158,6 +158,14 @@ Tests: 12 deterministic tests on synthetic hand tracks (`tests/touch.test.ts`); 
 
 **Next in Touch:** landing in an open palm needs MediaPipe's hand landmarker (21 points; open palm vs fist; palm facing up). Measure its cost here first, run it only when a hand is near Mote, and get the director's approval of the behaviour.
 
+## Sound on the Stage (2026-12-10)
+
+Mote's nonverbal voice (and a guest's on-device speech) plays in the Stage window too: **V** or **Sound (V)**, **off until turned on**, as in the Habitat. Each sound's text alternative shows in the HUD (not in the clean output). Esc turns sound off with the camera.
+
+Getting the sound out (not verified here):
+- **OBS:** Window Capture carries no audio. Add an application audio capture source for the browser (OBS 30+ on macOS 13+ has "macOS Audio Capture"); it carries all of that browser's audio, so keep other tabs quiet.
+- **Zoom / Meet:** the virtual camera carries no audio. Either let the call's microphone hear the speakers (echo cancellation may suppress Mote), or route OBS's audio to a virtual audio device and pick that as the microphone. Decide once tried.
+
 ## Technology to evaluate (S0)
 
 - **Pose, person mask and gestures:** Google's MediaPipe Tasks for the web (pose landmarker, image segmenter, gesture recognizer). They run locally in the browser on WASM or WebGL, under the Apache-2.0 licence. The model files would be self-hosted.
