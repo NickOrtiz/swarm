@@ -15,6 +15,7 @@ Build for one character, design for more. This is greenfield. Milestones are ord
 | M8 — Cultural awareness | On-demand relevant discoveries, optional curated feeds, original gags, optional media adapter | Fresh dated sources, restrained initiative, media rights/fallback and character consistency |
 | M9 — Desktop presence | Shell feasibility, floating view, global shortcut, local wake-word experiment, native permissions | Character available across apps; intentional activation/pause; no hidden capture |
 | M10 — Expanded presence | OBS refinement, mobile foreground access, optional further embodiments/delegation | Each solves demonstrated need; second real character can reuse core without modifying Mote |
+| Spatial embodiment (proposed 2026-12-10, `SPATIAL.md`) | Mote, Iris and Void in a live camera feed: pose, person mask, room depth, spatial intents, occlusion, in-place transformations, Stage output to OBS, Zoom and Meet | Owner's POC sequence works in two rooms without manual anchors; composited output usable for streaming and calls; camera stays local |
 
 A basic transparent presentation mode can move earlier. Automatic audio classification, wake-word detection and system-audio capture are separate feasibility spikes. M5/M6 are adjacent to prevent a generic chatbot becoming the permanent intelligence layer. An on-demand topical research adapter may reuse M6 research before M8; do not build another research system. Mote-specific gags can be scripted fixtures at M2, without real news or media claims.
 

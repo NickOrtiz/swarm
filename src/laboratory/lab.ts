@@ -348,6 +348,12 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
   };
   refreshIris();
   setTimeout(refreshIris, 1500); // voices load asynchronously in some browsers
+  // ── Stage (spatial embodiment, S0) ───────────────────────────────────────
+  const stage = section(
+    'Stage (camera)',
+    h('p', { class: 'sub' }, 'Opens a separate window with your camera picture and Mote in it, for OBS to capture (Window Capture, then Virtual Camera for Zoom or Meet). The camera starts only when you press Start camera there; vision runs on this machine; nothing is recorded or uploaded. Esc in that window stops the camera. First run: pnpm vision:setup.'),
+    h('div', { class: 'grid-buttons' }, h('button', { type: 'button', onclick: () => void window.open('/stage.html', 'swarm-stage', 'width=1280,height=760') }, 'Open Stage')),
+  );
   // ── Void (guest character) ───────────────────────────────────────────────
   const voidInfo = h('p', { class: 'sub mono' });
   const voidSection = section(
@@ -484,6 +490,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     triggers,
     tuning,
     knowledge,
+    stage,
     iris,
     voidSection,
     seasons,

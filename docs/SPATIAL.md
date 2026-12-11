@@ -1,0 +1,143 @@
+# Spatial embodiment — Mote in the room (proposed 2026-12-10)
+
+**Status: approved direction (2026-12-10); building from S0.** It comes from the owner's milestone draft "Spatial Embodiment" and the "Spatial Embodiment POC" (2026-12-10), merged with the existing architecture and display ideas. Guiding principle (owner): *the character should not appear to be displayed on the screen; it should appear to exist in the room.*
+
+## What the owner wants
+
+- **See it on screen**, and send the same composited picture to OBS for recording and streaming, and to Zoom and Google Meet calls.
+- **Mote sees the owner** and interacts with them and the room: it hovers by a shoulder, follows, goes behind them (hidden by their body), explores the background (getting smaller), comes back when called, and turns into Iris or Void in place.
+- **Cameras:** the laptop webcam now; later a Sony ZV-E10 or an external webcam. Always stationary.
+- **Environment-agnostic:** no hand-placed room anchors needed for the demo. Anchors come from perception; manual anchors are only a production override.
+- No projector or physical displays.
+
+## Two drafts, one plan
+
+The milestone draft lists hand-configured anchors (desk, shelf…). The POC says nothing may depend on them. **Proposed resolution:** anchors are **derived from perception by default** (body-relative ones from pose; "background region" ones from scene depth). **Manual anchors are an optional director override** for predictable productions: pin "desk" here and the character goes there when told. Both feed the same spatial model.
+
+## Constraint that shapes everything: this laptop
+
+The current machine is a **2020 Intel MacBook Pro (Core i5-1038NG7, integrated Iris Plus graphics)**, not Apple Silicon. Budget:
+
+- **Pose and person segmentation every frame:** realistic. These are small, real-time models built for this.
+- **Scene depth every frame:** not realistic here. But **the camera is stationary**, so the room's depth barely changes. **Scan the room's depth once** (on start and on request, with the person masked out), keep it, and refresh occasionally. The person's own depth comes from their pose every frame (shoulder width and position give a relative distance). This makes the POC feasible on this machine.
+- **Measure before committing:** the first spike measures frame rate with camera, pose, segmentation and Mote together.
+
+If a newer (Apple Silicon) machine is planned for streaming, the budget gets much more room; the design doesn't change.
+
+## Architecture (the owner's five layers, mapped onto the repo)
+
+```
+Camera (host adapter)            browser getUserMedia; device + resolution chosen by the owner
+  │ frames (stay local, never stored, never sent to a model)
+Perception (perception/vision)   pose landmarks, person mask, (occasional) scene depth, confidence
+  │ normalized events / maps — no DOM, no model objects leak out
+Spatial model (spatial/)         camera-relative 2.5D space: image x,y + relative depth;
+  │                              user entity, derived anchors, occupancy, character state
+Spatial behavior (spatial/)      deterministic controller: intents → destination, path, depth,
+  │                              speed; per-character motion profile; resilience rules
+Embodiment (characters/*)        unchanged: Mote's body, Iris's eye, Void's black hole,
+  │                              faces, displays — now told *where* and *how big*
+Compositing (stage/)             video → characters behind the person → person cutout → characters
+                                  in front; contrast aid; clean full-frame output for OBS
+```
+
+- **Intents, not coordinates.** Character cognition (scripted now, a model later) chooses a spatial intent from the POC's list: `approach_user`, `hover_near_user`, `follow_user`, `navigate_behind_user`, `explore_background`, `observe_region`, `return_to_user`, `hold_position`. The controller resolves the path frame by frame, **with no model in the loop**. This matches the existing rule that a model never controls animation physics.
+- **Embodiments barely change.** Mote's body already has a centre, travel, a camera zoom and depth shading. Spatial adds a position in the frame, a depth, and a scale. The figure performances (faces, signs, guests) stay in body-local units.
+- **Transformations stay in place for free.** Guests already form where Mote's body is, so Iris and Void appear at Mote's spatial position, depth and scale.
+- **Shared core stays clean.** Spatial is a new shared module (like perception), with no imports from Mote or particles. Character spatial profiles live with each character.
+
+## How each POC step would work
+
+| POC step | Approach |
+|---|---|
+| 1. Perception | Pose landmarks (head, shoulders, upper body) and a person mask every frame; the room's depth scanned once with the person masked out; a confidence value per observation |
+| 2. Position near the user | Anchors computed from the shoulders (just outside them, a little above, slightly in front or behind). Mote picks the free side with more room |
+| 3. Follow | Spring-damper motion toward a smoothed anchor (One Euro-style filtering on landmarks), so it lags and overshoots naturally, never glued to tracking points |
+| 4. Behind the user | The path arcs behind the user's depth. While Mote's depth is behind the person, it is drawn **under** the person cutout, so the body hides it. Scale eases with depth |
+| 5. Explore the background | Pick a region from the depth scan: far, inside the frame, not the person, preferably with visual detail ("interesting" without knowing what it is). The path is checked against the depth map, so Mote travels through free air. Where Mote's depth is behind the scene's depth at a pixel, it is hidden, so it can drift behind a monitor or chair. Then a short look-around |
+| 6. Recall and transform | Summoned by voice or typed command first, then a gesture (an open palm or a wave). It returns, then becomes Iris or Void with position, depth and scale kept |
+| Resilience | Low confidence → hold the last good state, pause navigation, ease to a safe spot near the last known user position, resume when confidence recovers. Never teleport |
+
+## Spatial personalities
+
+Data profiles (speed, acceleration, preferred distance, hover amplitude, wander rate, rest behaviour), each director-tunable in the Laboratory:
+
+- **Mote, exploratory:** springy, curious detours, occasional background trips, hops onto a shoulder, reacts to music.
+- **Iris, deliberate:** few moves, fast-then-stopped (controlled ease), holds stable observation points at eye level, minimal idle drift.
+- **Void, fluid:** slow drifts, closer conversational distance, long, gentle transitions, breathing sway.
+
+## Looking like it's in the room
+
+- **Contrast:** Mote was designed for a dark stage; pale dots vanish against a bright wall. Proposed: a soft dark backing glow behind the dots, plus contrast that adapts to the local brightness behind Mote.
+- **Faces:** the round-rim faces give their own backdrop, so they read well over video.
+- **Void's dark centre** becomes a real dark disk over the room, and could later bend the video around it like gravitational lensing (needs WebGL).
+- **Later (in the drafts' "future" list):** contact shadow on the shoulder or desk, light spill onto the user, matching the room's colour temperature, depth of field.
+- **Rendering:** start with the existing Canvas 2D pipeline plus mask compositing, and measure. Move to WebGL when profiling or Void's lensing needs it (`ARCHITECTURE.md` already says "WebGL only if profiling justifies it").
+
+## Getting the picture to OBS, Zoom and Meet
+
+1. **On screen:** a **Stage** view: the full-frame composited camera picture, no panels, with a small hideable control strip.
+2. **OBS:** capture that Stage window (Window Capture) as a scene source. OBS records and streams it.
+3. **Zoom and Meet:** **OBS Virtual Camera** turns the OBS scene into a camera that Zoom and Meet can select. One path covers all three.
+4. **Cameras:** the browser picks the device (laptop webcam now). The ZV-E10 or an external webcam appears as another camera, either as a USB webcam (USB streaming) or through an HDMI capture card. Verify when that hardware arrives.
+5. **Not relied on:** having OBS's own browser source open the camera directly. That's unverified, so the plan doesn't depend on it. A desktop wrapper (M9) or native virtual camera are later options if window capture is not enough.
+
+Latency matters for calls: the target is that tracking and compositing add no more than a frame or two.
+
+## Privacy and the project rules
+
+**Approved 2026-12-10 and added to `AGENTS.md`:**
+- Camera access is opt-in, with a clear on-screen indicator and an immediate stop (the privacy stop covers it).
+- All vision processing is local. Frames, masks and depth maps are never stored by Swarm and never sent to a model or service.
+- No face recognition or identity, and no inferring emotions as fact.
+- Recording happens only in OBS, at the owner's command.
+- Model files are bundled locally, like the fonts, with no CDN at runtime.
+
+**Tests without personal video:** the spatial controller is tested headlessly on recorded *numbers* (landmark tracks and synthetic depth maps), not video of the owner. Any reference video stays local and git-ignored.
+
+## Proposed slices (smallest first)
+
+| Slice | Delivers | Gate |
+|---|---|---|
+| S0 — Feasibility spike | Camera in the browser, pose and person mask, Mote composited behind and in front of the person; fps measured on this laptop | Occlusion looks convincing; frame rate is usable (target ≥ 24 fps at 720p) |
+| S1 — Stage and output | Stage view, camera picker and resolution, camera privacy controls, OBS window capture → virtual camera checked in Zoom or Meet | Owner sees Mote in a call |
+| S2 — Spatial core | Spatial model and controller; body anchors; `hover_near_user`, `follow_user`, `navigate_behind_user`, `hold_position`; smoothing and resilience; deterministic tests | POC steps 2–4 |
+| S3 — Room depth | Depth scan, derived background regions, `explore_background`, `observe_region`, `return_to_user`, scene occlusion | POC step 5, in two different rooms |
+| S4 — Characters in space | Spatial profiles for Mote, Iris and Void; in-place transformations; summon by voice, key or gesture | POC step 6; the acceptance list |
+| S5 — Presence polish | Contrast aid, contact shadow, production controls (manual anchors, scale, depth, autonomy on and off) | Milestone draft's controls and acceptance |
+
+**How earlier ideas fit in:**
+- **Gestures:** the 6-7 bit could start from your hand motion.
+- **3D objects** make more sense in a real room.
+- **Data displays** become captions beside you.
+- **Meme bits** suit streaming. Their taste and freshness rules matter more in public.
+
+## S0 results (2026-12-10)
+
+Built: `stage.html` (camera off until **Start camera**; "Camera on · local only" indicator; Esc stops every track), `src/hosts/browser/camera.ts`, `src/hosts/browser/vision-mediapipe.ts` (MediaPipe Tasks Vision 1.3.0, pose landmarker lite and selfie segmenter, served from `public/vision/` by `pnpm vision:setup`, SHA-256 pinned, no CDN), `src/spatial/` (One Euro smoothing, body anchors, a companion controller with `hover_near_user`, `navigate_behind_user` and hold-on-lost; deterministic tests on synthetic landmark tracks), `src/stage/compositor.ts` (video → Mote behind → person cutout → Mote in front, with dark backing), and an **Open Stage** button in the Laboratory.
+
+Measured headless on this laptop (Chrome, ANGLE Metal on Iris Plus, Chrome's fake 1280×720 camera, so **no person in frame**):
+
+| Setup | Vision rate | Pose | Mask |
+|---|---|---|---|
+| Pose GPU, mask GPU | crashes: the segmenter aborts the WASM runtime on its first frame ("tensor can't fit into OpenGL Texture2D View"); the abort can't be caught | — | — |
+| Pose CPU, mask CPU | ~33 fps | ~31 ms | ~23 ms |
+| **Pose GPU, mask CPU (chosen)** | 40–59 fps | 5–21 ms | 15–23 ms |
+
+Models alternate one per camera frame, and the mask runs only while Mote is behind (or crossing behind) the person. Vision stays on the main thread: an earlier attempt in this spike found a worker slower here (not re-measured since).
+
+**Owner check (2026-12-10, real webcam):** occlusion "not perfect but convincing enough for a first run". Gate passed for occlusion. **Not yet recorded:** frame rates with a real person in frame (the Stage HUD shows them; pose costs more while tracking). Note them on the next run; if they fall below 24 fps, deal with that before S2.
+
+## Technology to evaluate (S0)
+
+- **Pose, person mask and gestures:** Google's MediaPipe Tasks for the web (pose landmarker, image segmenter, gesture recognizer). They run locally in the browser on WASM or WebGL, under the Apache-2.0 licence. The model files would be self-hosted.
+- **Room depth:** a small monocular depth model run occasionally, for example Depth Anything V2 Small (Apache-2.0; the larger variants are non-commercial). It runs in the browser via ONNX Runtime Web or Transformers.js. Check WebGPU or WASM speed on this Intel Mac for a one-off scan.
+- Check licences and versions at selection time. No paid APIs, no accounts, nothing hosted.
+
+## Director decisions (2026-12-10)
+
+1. **Camera rule:** approved and added to `AGENTS.md`.
+2. **Machine:** this 2020 Intel MacBook is the primary. Other machines should work later, so nothing should be hard-wired to it; budget for it as the slowest target.
+3. **Summon:** voice and a key, both. A gesture can come later.
+4. **Stage:** a separate window for OBS to capture.
+5. **Order:** spatial embodiment comes **before** the display-library slices.

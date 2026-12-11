@@ -158,7 +158,7 @@ export function renderMote(
   widthPx: number,
   heightPx: number,
   palette: MotePalette = DEFAULT_PALETTE,
-  options: { transparent?: boolean } = {},
+  options: { transparent?: boolean; /** Draw the soft floor shadow (off when composited in mid-air over video). */ shadow?: boolean } = {},
 ): void {
   if (options.transparent) ctx.clearRect(0, 0, widthPx, heightPx);
   else {
@@ -214,7 +214,7 @@ export function renderMote(
   const lift = Math.max(0, -c.y);
   const shadowAlpha = (0.09 * b) / (1 + 1.5 * lift) / zoom ** 2;
   const rx = u * zoom * (0.95 - Math.min(0.35, lift * 0.25));
-  if (shadowAlpha > 0.005) {
+  if (shadowAlpha > 0.005 && options.shadow !== false) {
     ctx.save();
     ctx.translate(sx(c.x), sy(1.3));
     ctx.scale(1, 0.16);

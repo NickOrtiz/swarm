@@ -1,0 +1,223 @@
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/space-grotesk/500.css';
+import './stage.css';
+import { World } from '../app/world';
+import { DEFAULT_PALETTE, DEFAULT_TUNING, MOTE_SPATIAL, renderMote, sanitizeTuning, unitPx } from '../characters/mote';
+import { CanvasSurface } from '../hosts/browser/canvas';
+import { listCameras, openCamera, type OpenCamera } from '../hosts/browser/camera';
+import { h } from '../hosts/browser/dom';
+import { bindShortcuts } from '../hosts/browser/input';
+import { startLoop } from '../hosts/browser/loop';
+import { LocalVision } from '../hosts/browser/vision-mediapipe';
+import { CompanionController, type SpatialPose, type VisionObservation } from '../spatial';
+import { Compositor } from './compositor';
+
+/**
+ * Stage: the camera picture with Mote in it (docs/SPATIAL.md, slice S0).
+ * Opens in its own window so OBS can capture it (Window Capture → Virtual
+ * Camera for Zoom / Meet). Camera is opt-in; vision runs locally; nothing is
+ * recorded or uploaded here. Esc stops the camera at once.
+ */
+const storage = safeStorage();
+const params = new URLSearchParams(location.search);
+const tuning = sanitizeTuning(parseJson(storage.getItem('swarm.mote.tuning.current.v2')), DEFAULT_TUNING);
+const world = new World({ seed: Number(params.get('seed') ?? 1) >>> 0, tuning: { ...tuning }, storage });
+world.dispatch({ type: 'command.wake' });
+
+const canvas = document.getElementById('stage') as HTMLCanvasElement;
+const surface = new CanvasSurface(canvas, () => {});
+const comp = new Compositor();
+const layer = document.createElement('canvas');
+const lctx = layer.getContext('2d')!;
+const companion = new CompanionController(MOTE_SPATIAL);
+
+const state = {
+  camera: null as OpenCamera | null,
+  vision: null as LocalVision | null,
+  starting: false,
+  mirrored: storage.getItem('swarm.stage.mirror') !== 'off',
+  clean: false,
+  error: '',
+  lastVideoTime: -1,
+  visionTick: 0,
+  timings: [] as string[],
+  stats: { fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
+  pose: null as SpatialPose | null,
+};
+
+// ── UI: a camera indicator that is always visible, and a control strip (H hides it) ──
+const ui = document.getElementById('stage-ui')!;
+const indicator = h('div', { class: 'cam-indicator', role: 'status', 'aria-live': 'polite' });
+const hud = h('div', { class: 'hud mono' });
+const camSel = h('select', { 'aria-label': 'Camera' });
+const startBtn = h('button', { type: 'button', onclick: () => void (state.camera ? stopCamera('stopped') : startCamera()) });
+const bar = h(
+  'div',
+  { class: 'bar' },
+  startBtn,
+  camSel,
+  h('button', { type: 'button', onclick: () => companion.setIntent({ kind: 'navigate_behind_user' }) }, 'Go behind (B)'),
+  h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
+  h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
+  h('button', { type: 'button', onclick: () => (comp.backing = !comp.backing) }, 'Backing (K)'),
+  h('button', { type: 'button', onclick: () => world.dispatch({ type: 'command.delight' }) }, 'Delight (D)'),
+  h('button', { type: 'button', onclick: () => setClean(true) }, 'Clean (H)'),
+);
+ui.append(indicator, hud, bar);
+
+function refreshUi(): void {
+  const on = state.camera !== null;
+  indicator.textContent = on ? '● Camera on · local only' : state.starting ? '○ Starting camera…' : '○ Camera off';
+  indicator.classList.toggle('on', on);
+  startBtn.textContent = on ? 'Stop camera (Esc)' : 'Start camera';
+  bar.hidden = state.clean;
+  hud.hidden = state.clean;
+}
+
+async function fillCameras(): Promise<void> {
+  const cams = await listCameras().catch(() => []);
+  const keep = camSel.value || storage.getItem('swarm.stage.camera') || '';
+  camSel.replaceChildren(...cams.map((c) => h('option', { value: c.deviceId }, c.label)));
+  if (cams.some((c) => c.deviceId === keep)) camSel.value = keep;
+}
+camSel.addEventListener('change', () => {
+  storage.setItem('swarm.stage.camera', camSel.value);
+  if (state.camera) void startCamera();
+});
+
+async function startCamera(): Promise<void> {
+  if (state.starting) return;
+  state.starting = true;
+  state.error = '';
+  refreshUi();
+  const t0 = performance.now();
+  const lap = (what: string) => state.timings.push(`${what} ${Math.round(performance.now() - t0)} ms`);
+  try {
+    state.camera?.stop();
+    state.camera = await openCamera({ deviceId: camSel.value || undefined });
+    lap('camera');
+    await fillCameras(); // labels appear once permission is granted
+    lap('devices');
+    state.vision ??= await LocalVision.create('/vision', params.get('vision') === 'cpu' ? 'CPU' : 'GPU');
+    lap('vision');
+  } catch (e) {
+    state.error = e instanceof Error ? e.message : String(e);
+    state.camera?.stop();
+    state.camera = null;
+  }
+  state.starting = false;
+  state.lastVideoTime = -1;
+  refreshUi();
+}
+
+function stopCamera(_reason: string): void {
+  state.camera?.stop();
+  state.camera = null;
+  comp.clearMask();
+  refreshUi();
+}
+
+function toggleMirror(): void {
+  state.mirrored = !state.mirrored;
+  storage.setItem('swarm.stage.mirror', state.mirrored ? 'on' : 'off');
+}
+function toggleStayBehind(): void {
+  companion.stayBehind = !companion.stayBehind;
+}
+function setClean(on: boolean): void {
+  state.clean = on;
+  refreshUi();
+}
+
+bindShortcuts({
+  Escape: { label: 'privacy stop: camera off', down: () => stopCamera('privacy stop') },
+  b: { label: 'go behind to the other side', down: () => companion.setIntent({ kind: 'navigate_behind_user' }) },
+  f: { label: 'stay behind', down: toggleStayBehind },
+  m: { label: 'mirror', down: toggleMirror },
+  k: { label: 'dark backing', down: () => (comp.backing = !comp.backing) },
+  h: { label: 'clean output', down: () => setClean(!state.clean) },
+  d: { label: 'delight', down: () => world.dispatch({ type: 'command.delight' }) },
+  ...Object.fromEntries((['smile', 'sad', 'angry', 'embarrassed', 'goofy', 'cringe'] as const).map((f, i) => [String(i + 1), { label: f, down: () => void world.submitPrompt(`make a ${f === 'smile' ? 'happy' : f} face`) }])),
+});
+
+// ── the loop: vision (when the camera has a new frame) → spatial → Mote → composite ──
+startLoop((dt) => {
+  world.tick(dt);
+  let obs: VisionObservation | null = null;
+  const cam = state.camera;
+  const v = state.vision;
+  if (cam && v && cam.video.readyState >= 2 && cam.video.currentTime !== state.lastVideoTime) {
+    // One model per new camera frame, alternating, so a frame stays cheap on a slow GPU. The person
+    // mask is only computed when Mote is (or is about to be) behind the person.
+    state.lastVideoTime = cam.video.currentTime;
+    const src = v.prepare(cam.video);
+    const p = state.pose;
+    const needMask = companion.stayBehind || (p !== null && (p.crossing || p.behind > 0.01));
+    state.visionTick++;
+    if (needMask && state.visionTick % 2 === 1) {
+      const r = v.mask(src, performance.now());
+      comp.setMask(r.mask);
+      state.stats.maskMs += (r.ms - state.stats.maskMs) * 0.2;
+    } else {
+      const r = v.pose(src, performance.now(), state.mirrored);
+      obs = { t: performance.now(), person: r.person };
+      state.stats.poseMs += (r.ms - state.stats.poseMs) * 0.2;
+    }
+    state.stats.visionFrames++;
+  }
+  const pose = companion.update(dt, obs);
+  state.pose = pose;
+
+  // Mote draws itself into a square layer sized so it renders near 1:1 on screen.
+  const frameW = Math.min(surface.width, (surface.height * 16) / 9);
+  const dPx = pose.size * frameW;
+  const L = Math.max(256, Math.min(1152, Math.round(dPx / 0.176 / 64) * 64));
+  if (layer.width !== L) {
+    layer.width = layer.height = L;
+    world.body.setViewport(L, L);
+  }
+  renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
+  comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
+
+  const s = state.stats;
+  s.frames++;
+  const now = performance.now();
+  if (now - s.since > 500) {
+    s.fps = (s.frames * 1000) / (now - s.since);
+    s.visionFps = (s.visionFrames * 1000) / (now - s.since);
+    s.frames = s.visionFrames = 0;
+    s.since = now;
+    hud.textContent = [
+      cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
+      `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
+      `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
+      `tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,
+      state.error ? `error: ${state.error}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+});
+
+refreshUi();
+void fillCameras();
+// For tests and the smoke run (no secrets here): read-only stage state.
+(window as unknown as { swarmStage: unknown }).swarmStage = { state, world, companion, start: startCamera, stop: stopCamera };
+
+function parseJson(s: string | null): unknown {
+  try {
+    return s ? JSON.parse(s) : null;
+  } catch {
+    return null;
+  }
+}
+function safeStorage() {
+  try {
+    localStorage.setItem('__swarm_probe__', '1');
+    localStorage.removeItem('__swarm_probe__');
+    return localStorage;
+  } catch {
+    const mem = new Map<string, string>();
+    return { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  }
+}
