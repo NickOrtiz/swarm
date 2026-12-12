@@ -1,4 +1,4 @@
-import type { OpenSpeech, SpeechCapture } from '../../perception/speech';
+import type { OpenListener, OpenSpeech, SpeechCapture } from '../../perception/speech';
 
 /**
  * Push-to-talk via the Web Speech API, **on-device only**.
@@ -110,5 +110,71 @@ export function onDeviceSpeech(lang = navigator.language || 'en-US'): OpenSpeech
       },
     };
     return capture;
+  };
+}
+
+/**
+ * Listening for the name: continuous on-device recognition that hands over each finished
+ * phrase. Browsers end a session after a silence, so it restarts itself until stopped. If it
+ * keeps ending at once (permission revoked, device gone), it gives up and says why.
+ */
+export function onDeviceListener(lang = navigator.language || 'en-US'): OpenListener {
+  return async (onPhrase, onEnd) => {
+    const C = ctor();
+    if (!C) throw new Error('Speech recognition is not available.');
+    if ((await onDeviceSpeechStatus(lang)) !== 'available') throw new Error('On-device speech recognition is not available.');
+    let stopped = false;
+    let rec: SR | null = null;
+    let lastError = '';
+    const starts: number[] = [];
+    const begin = () => {
+      if (stopped) return;
+      const now = Date.now();
+      starts.push(now);
+      while (starts.length && now - starts[0]! > 10_000) starts.shift();
+      if (starts.length > 6) {
+        stopped = true;
+        onEnd(lastError ? `Listening stopped (${lastError}).` : 'Listening stopped: the recognizer kept ending.');
+        return;
+      }
+      const r = new C();
+      r.lang = lang;
+      r.continuous = true;
+      r.interimResults = false;
+      r.processLocally = true;
+      if (r.processLocally !== true) {
+        stopped = true;
+        onEnd('This browser cannot keep speech on-device.');
+        return;
+      }
+      r.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const res = e.results[i]!;
+          if (res.isFinal) onPhrase(res[0].transcript);
+        }
+      };
+      r.onerror = (e) => {
+        lastError = e.error;
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          stopped = true;
+          onEnd('Microphone permission was declined.');
+        }
+      };
+      r.onend = () => {
+        if (!stopped) setTimeout(begin, 250);
+      };
+      rec = r;
+      r.start();
+    };
+    begin();
+    return {
+      stop: () => {
+        stopped = true;
+        if (rec) {
+          rec.onresult = null;
+          rec.abort();
+        }
+      },
+    };
   };
 }

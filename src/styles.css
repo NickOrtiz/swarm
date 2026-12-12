@@ -143,6 +143,7 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 
 .chip-btn { border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
 .chip-btn.live { color: var(--mint); border-color: rgba(115, 234, 197, 0.4); }
+.chip.listening { color: var(--mint); border-color: rgba(115, 234, 197, 0.5); cursor: pointer; }
 .proposal { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 12px; }
 .proposal .sub { margin: 0; }
 .citations a { color: var(--halo); }

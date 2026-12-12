@@ -10,7 +10,7 @@ import { mountHabitat } from './habitat/habitat';
 import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
 import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
-import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
+import { installOnDeviceSpeech, onDeviceListener, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
 import { BrowserSpeech } from './hosts/browser/speech-synthesis';
 import { openMeteo } from './hosts/browser/open-meteo';
 import { WeatherController } from './app/weather';
@@ -66,6 +66,8 @@ const world = new World({
   storage,
   openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
   openSpeech: onDeviceSpeech(),
+  // Answering to its name: off until the owner turns it on; on-device recognition only.
+  openListener: onDeviceListener(),
   // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
   knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });
@@ -266,6 +268,10 @@ const habitat = mountHabitat(habitatEl, {
       speechEnabled = v;
     },
     interim: () => world.speechInterim,
+  },
+  ears: {
+    state: () => world.nameListening,
+    setEnabled: (v) => world.setNameListening(v),
   },
 });
 const STAGE_PROFILES: Record<string, SpatialProfile> = { mote: MOTE_SPATIAL, iris: IRIS_SPATIAL, void: VOID_SPATIAL };

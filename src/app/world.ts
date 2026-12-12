@@ -30,7 +30,8 @@ import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../
 import { SyntheticMusicSource, SyntheticStringSource, type SyntheticStyle } from '../perception/synthetic-audio';
 import { TunerTracker, type TunerReading } from '../perception/pitch';
 import { MoodTracker } from '../perception/music-mood';
-import type { OpenSpeech, SpeechCapture } from '../perception/speech';
+import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
+import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
@@ -117,6 +118,9 @@ const IDEAS_KEY = 'swarm.ideas.v1';
 const TOPICAL_KEY = 'swarm.culture.enabled.v1';
 const PROACTIVE_KEY = 'swarm.culture.proactive.v1';
 const PUBLIC_KEY = 'swarm.public.v1';
+const NAME_LISTEN_KEY = 'swarm.listen.name.v1';
+/** After just the name, how long Mote waits (attentive) for the rest of the request. */
+const NAME_WAIT_MS = 8000;
 /** Unsolicited topical suggestions per local day (CULTURE.md starting cap). */
 export const SUGGESTION_CAP = 2;
 const SUGGEST_IDLE_MS = 60_000;
@@ -198,6 +202,17 @@ export class World implements LabWorld {
   private replies: Array<{ id: string; response: Response; readyAt: number }> = [];
   private speech: SpeechCapture | null = null;
   private pttHeld = false;
+  // ── answering to its name (owner opt-in; on-device recognition; visible indicator) ──
+  private readonly openListener: OpenListener | null;
+  private listener: PhraseListener | null = null;
+  private listenerStarting = false;
+  /** The owner's setting: listen for the name whenever Mote is awake and not privacy-stopped. */
+  private nameListenOn: boolean;
+  private nameListenError: string | null = null;
+  /** Heard just the name: waiting (runtime ms) for the rest of the request. */
+  private nameWaitUntil: number | null = null;
+  /** The last request heard after the name, for the readable line (text only, never audio). */
+  private lastHeard: { text: string; at: number } | null = null;
   readonly conversation: ConversationEntry[] = [];
   private readonly clock: () => Date;
   vault: LoadedVault | null;
@@ -268,6 +283,8 @@ export class World implements LabWorld {
     openMicrophone?: (deviceId?: string, purpose?: 'music' | 'tuner') => Promise<AudioSource>;
     /** Host adapter for on-device push-to-talk; absent where unsupported. */
     openSpeech?: OpenSpeech;
+    /** Host adapter for listening for the name (continuous, on-device); absent where unsupported. */
+    openListener?: OpenListener;
     responder?: Responder;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
     knowledge?: {
@@ -309,6 +326,8 @@ export class World implements LabWorld {
     this.dailyWord = options.storage.getItem(DAILY_WORD_KEY) !== 'off';
     this.openMicrophone = options.openMicrophone ?? null;
     this.openSpeech = options.openSpeech ?? null;
+    this.openListener = options.openListener ?? null;
+    this.nameListenOn = options.storage.getItem(NAME_LISTEN_KEY) === 'on';
     this.responder = options.responder ?? new ScriptedResponder();
     const wall = options.wallClock ?? (() => Date.now());
     this.play = new Play({
@@ -461,10 +480,13 @@ export class World implements LabWorld {
         if (e.type === 'transition' && (e.to === 'stopped' || e.to === 'dormant')) {
           this.stopAudio(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.abortSpeech();
+          this.stopListener();
           this.replies = [];
           this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.guest?.reset();
         }
+        // Awake again (woken, resumed from privacy stop): listen for the name again if the owner said so.
+        if (e.type === 'transition' && e.to !== 'stopped' && e.to !== 'dormant') this.ensureListener();
         this.traceL.forEach((f) => f(e));
       }),
     ];
@@ -492,6 +514,11 @@ export class World implements LabWorld {
     const dt = this.stepOnce ? 16 : realDtMs * this.speed;
     this.stepOnce = false;
     this.processAudio(realDtMs);
+    if (this.nameWaitUntil !== null && this.runtime.snapshot().now > this.nameWaitUntil) {
+      // Called by name, then nothing: stop waiting and settle back.
+      this.nameWaitUntil = null;
+      if (this.runtime.snapshot().state === 'attentive' && !this.pttHeld) this.dispatch({ type: 'attention.release' });
+    }
     if (this.player) {
       this.player.advance(dt);
       if (this.player.done) {
@@ -1617,6 +1644,116 @@ export class World implements LabWorld {
     return n ? { title: n.title, path: n.path, status: n.status, fixture: n.fixture, text: plain(n.body) } : null;
   }
 
+  // ── answering to its name ────────────────────────────────────────────────
+
+  /** The names Mote answers to (display name first, then how recognizers tend to hear it). */
+  private get answersTo(): string[] {
+    return [MOTE.displayName.toLowerCase(), ...(MOTE.heardAs ?? [])];
+  }
+
+  /** For indicators: is listening offered, wanted, running, and why not. */
+  get nameListening(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null } {
+    const now = this.runtime.snapshot().now;
+    return {
+      available: this.openListener !== null,
+      enabled: this.nameListenOn,
+      active: this.listener !== null,
+      error: this.nameListenError,
+      heard: this.lastHeard && now - this.lastHeard.at < 6000 ? this.lastHeard.text : this.nameWaitUntil !== null ? '' : null,
+    };
+  }
+
+  /** Owner setting: answer to the name. Turning it off stops the recognizer at once. */
+  setNameListening(on: boolean): void {
+    this.nameListenOn = on;
+    this.storage.setItem(NAME_LISTEN_KEY, on ? 'on' : 'off');
+    this.nameListenError = null;
+    if (on) this.ensureListener();
+    else this.stopListener();
+    this.changed();
+  }
+
+  private ensureListener(): void {
+    if (!this.nameListenOn || !this.openListener || this.listener || this.listenerStarting || this.pttHeld) return;
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped' || state === 'dormant') return;
+    this.listenerStarting = true;
+    this.openListener(
+      (text) => this.hearPhrase(text),
+      (reason) => {
+        this.listener = null;
+        this.nameListenError = reason;
+        this.changed();
+      },
+    ).then(
+      (l) => {
+        this.listenerStarting = false;
+        const st = this.runtime.snapshot().state;
+        // Turned off, privacy-stopped or put to sleep while starting: stop at once.
+        if (!this.nameListenOn || st === 'stopped' || st === 'dormant' || this.pttHeld) return l.stop();
+        this.listener = l;
+        this.nameListenError = null;
+        this.changed();
+      },
+      (err: Error) => {
+        this.listenerStarting = false;
+        this.nameListenError = err.message;
+        this.changed();
+      },
+    );
+  }
+
+  private stopListener(): void {
+    this.listener?.stop();
+    this.listener = null;
+    this.nameWaitUntil = null;
+  }
+
+  /**
+   * A finished phrase from the listener. Only phrases that start with the name do anything;
+   * the rest are dropped unread (not logged, not kept). "Mote" alone: Mote perks up and waits
+   * a few seconds for the rest. "Mote, tune my guitar": the tuner. "Mote, stop": stops the
+   * tuner or music. Anything else is a request, exactly as if typed.
+   */
+  hearPhrase(raw: string): void {
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped' || state === 'dormant' || this.player || this.pttHeld) return;
+    const now = this.runtime.snapshot().now;
+    const waiting = this.nameWaitUntil !== null && now <= this.nameWaitUntil;
+    const match = parseWake(raw, this.answersTo);
+    const command = match ? match.command : waiting ? raw.replace(/\s+/g, ' ').trim() : null;
+    if (command === null) return;
+    if (!command) {
+      this.nameWaitUntil = now + NAME_WAIT_MS;
+      this.dispatch({ type: 'attention.request' });
+      return;
+    }
+    this.nameWaitUntil = null;
+    this.lastHeard = { text: command, at: now };
+    const stop = stopCommand(command);
+    if (stop === 'listening') {
+      this.log({ role: 'owner', text: command, via: 'speech' });
+      this.setNameListening(false);
+      this.log({ role: 'character', text: 'Stopped listening for my name. Turn it back on with the ears switch.', source: 'scripted' });
+      return;
+    }
+    if (stop === 'audio' && this.audio) {
+      this.log({ role: 'owner', text: command, via: 'speech' });
+      this.stopAudio('asked to stop');
+      if (this.runtime.snapshot().state === 'attentive') this.dispatch({ type: 'attention.release' });
+      return;
+    }
+    if (isTunerCommand(command) && this.openMicrophone) {
+      // Asked out loud, with listening already on: the tuner may open the microphone.
+      this.log({ role: 'owner', text: command, via: 'speech' });
+      if (this.runtime.snapshot().state === 'attentive') this.dispatch({ type: 'attention.release' });
+      void this.startTuner();
+      return;
+    }
+    const err = this.submitPrompt(command, 'speech');
+    if (err) this.log({ role: 'character', text: err, source: 'scripted' });
+  }
+
   get speechAvailable(): boolean {
     return this.openSpeech !== null;
   }
@@ -1625,6 +1762,7 @@ export class World implements LabWorld {
   async beginPushToTalk(): Promise<void> {
     if (this.pttHeld) return;
     this.pttHeld = true;
+    this.stopListener(); // one recognizer at a time; back on release
     this.dispatch({ type: 'attention.request' });
     if (!this.openSpeech || this.runtime.snapshot().state !== 'attentive') return;
     try {
@@ -1648,9 +1786,11 @@ export class World implements LabWorld {
     this.speech = null;
     if (!capture) {
       this.dispatch({ type: 'attention.release' });
+      this.ensureListener();
       return;
     }
     const text = await capture.stop();
+    this.ensureListener(); // the push-to-talk recognizer has finished: listen for the name again
     if (this.runtime.snapshot().state !== 'listening') return; // privacy stop / sleep in the meantime
     this.dispatch({ type: 'speech.end' });
     if (text.trim()) this.submitPrompt(text, 'speech');
@@ -1771,6 +1911,7 @@ export class World implements LabWorld {
 
   dispose(): void {
     this.stopAudio('dispose');
+    this.stopListener();
     this.detach.forEach((d) => d());
     this.body.dispose();
   }
