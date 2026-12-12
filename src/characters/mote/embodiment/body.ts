@@ -59,6 +59,8 @@ export interface Particle {
   lag: number;
   /** 0..1 — fades wandering dots as they get farther from the body. */
   fade: number;
+  /** 0..1 — a wave of thought passing through this dot right now (searching itself, a ripple). */
+  spark: number;
 }
 
 export const FIXED_DT = 1 / 120;
@@ -71,6 +73,19 @@ const MAX_LAG_S = 0.42;
 const LEAD_S = 0.09;
 const CROSSFADE_S = 0.3;
 const SIGN_PITCH = 0.13;
+/** Searching itself: a wave of light runs out from the centre every WAVE_PERIOD seconds to WAVE_REACH. */
+const WAVE_PERIOD = 1.5;
+const WAVE_REACH = 1.3;
+const WAVE_WIDTH = 0.2;
+/** Reaching outward (external research): how many feeler dots, and how far out they go. */
+const REACH_COUNT = 4;
+const REACH_OUT = 1.25;
+/** A one-off ripple (knowledge saved): speed (units/s) and life (s). */
+const RIPPLE_SPEED = 1.7;
+const RIPPLE_LIFE = 1.5;
+/** A tint spreads from the dot holding the answer at this speed (units/s), with this soft edge. */
+const TINT_SPREAD = 1.9;
+const TINT_EDGE = 0.4;
 /** Heavy music: how many spikes the outline breaks into. */
 const SPIKE_COUNT = 7;
 /** Chill music: the ring the outer dots orbit in (radius, vertical squash, tilt, rad/s) and its share of dots. */
@@ -485,12 +500,29 @@ export class MoteBody implements Embodiment, AudioReactive {
   private tintColors: { rgb: readonly [number, number, number]; weight: number }[] = [];
   private tintWant = 0;
   private tintAmt = 0;
+  private tintFrom = { x: 0, y: 0 };
+  private tintStart = 0;
+
+  /** How far one dot has taken on the tint: the colour spreads outward from where the answer is. */
+  tintAmountOf(id: number): number {
+    const p = this.particles[id];
+    if (!p || !this.tintColors.length) return 0;
+    const d = Math.hypot(p.hx - this.tintFrom.x, p.hy - this.tintFrom.y);
+    const front = (this.time - this.tintStart) * TINT_SPREAD;
+    return this.tintAmt * smooth(clamp01((front - d) / TINT_EDGE + 1));
+  }
 
   /**
    * Colour the dots in a scheme (each dot takes one colour, by weight), or null to fade back to
    * Mote's own. Colour only: the body, its shape and motion stay Mote's.
    */
-  setTint(colors: readonly { rgb: readonly [number, number, number]; weight: number }[] | null): void {
+  setTint(colors: readonly { rgb: readonly [number, number, number]; weight: number }[] | null, origin = -1): void {
+    if (colors && colors.length && this.tintWant === 0) {
+      // A new tint spreads out from the dot holding the answer (or the centre).
+      const o = this.particles[origin >= 0 ? origin : this.highlightId];
+      this.tintFrom = o ? { x: o.hx, y: o.hy } : { x: 0, y: 0 };
+      this.tintStart = this.time;
+    }
     const list = (colors ?? []).filter((c) => c.weight > 0 && c.rgb.every((v) => Number.isFinite(v)));
     if (list.length) this.tintColors = list.map((c) => ({ rgb: c.rgb.map((v) => Math.max(0, Math.min(255, Math.round(v)))) as unknown as readonly [number, number, number], weight: c.weight }));
     this.tintWant = list.length ? 1 : 0;
@@ -501,13 +533,16 @@ export class MoteBody implements Embodiment, AudioReactive {
   private markRoles: Map<number, { x: number; y: number; rgb: readonly [number, number, number] }> | null = null;
   private markWant = 0;
   private markAmt = 0;
+  /** When the mark may start forming (after the colour has spread). */
+  private markAt = 0;
 
   /**
    * Form a coloured figure from Mote's own dots (body units around the centre), or null to
    * return to the body. Dots the figure doesn't need step aside and fade; none appear or vanish
    * outright. Plain data in: the body doesn't know what the figure is.
    */
-  setMark(dots: readonly { x: number; y: number; rgb: readonly [number, number, number] }[] | null): void {
+  setMark(dots: readonly { x: number; y: number; rgb: readonly [number, number, number] }[] | null, delayS = 0): void {
+    this.markAt = this.time + Math.max(0, delayS);
     const list = (dots ?? []).filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y)).slice(0, this.particles.length);
     if (list.length) {
       this.markDots = list;
@@ -530,6 +565,37 @@ export class MoteBody implements Embodiment, AudioReactive {
     if (this.markRoles) return this.markRoles;
     this.markRoles = this.markDots ? (nearestAssignment(this.particles, [...this.markDots] as Point[]) as Map<number, { x: number; y: number; rgb: readonly [number, number, number] }>) : new Map();
     return this.markRoles;
+  }
+
+  // ── thinking through itself: the search wave, feelers reaching out, ripples ──
+  private waveStart = 0;
+  private waveWas = 0;
+  private ripples: { id: number; start: number }[] = [];
+  private reachIds: number[] = [];
+  private reachSeenAt = -Infinity;
+
+  /**
+   * A ripple of light from one dot outward along the body: knowledge settling in (a note saved).
+   * Purely visual and deterministic; Mote's dots stay the same dots.
+   */
+  ripple(fromId: number): void {
+    if (!this.particles[fromId]) return;
+    this.ripples = [...this.ripples.filter((r) => this.time - r.start < RIPPLE_LIFE), { id: fromId, start: this.time }].slice(-3);
+  }
+
+  /** The dot that holds a piece of knowledge (a note or source id): stable for this body. */
+  knowledgeDot(ref: string): number {
+    return this.particles.length ? this.nearCentre(hash(ref), 0.75) : -1;
+  }
+
+  /** How far the feelers are reaching out (0..1), for renderers. */
+  get reachAmount(): number {
+    return this.lastPose.reach;
+  }
+
+  /** Feeler dots reaching out right now (for renderers and tests). */
+  get reaching(): number[] {
+    return this.lastPose.reach > 0.05 ? this.reachIds : [];
   }
 
   /** How far the dots have taken on the tint (0..1), for renderers. */
@@ -642,7 +708,8 @@ export class MoteBody implements Embodiment, AudioReactive {
     const tune = this.tuning;
     const reduced = tune.reducedMotion;
     // A mark (a brand's logo in Mote's dots) takes the place of any sign while it shows.
-    this.markAmt += (this.markWant - this.markAmt) * Math.min(1, dt * (this.markWant > this.markAmt ? 2.8 : 2.2));
+    const markWant = this.markWant > 0 && this.time < this.markAt ? 0 : this.markWant;
+    this.markAmt += (markWant - this.markAmt) * Math.min(1, dt * (markWant > this.markAmt ? 2.8 : 2.2));
     if (this.markWant === 0 && this.markAmt < 0.002) {
       this.markAmt = 0;
       this.markDots = null;
@@ -651,6 +718,14 @@ export class MoteBody implements Embodiment, AudioReactive {
     const raw = this.currentPose();
     const pose = this.markAmt > 0.001 && raw.sign > 0 ? { ...raw, sign: raw.sign * (1 - this.markAmt) } : raw;
     this.lastPose = pose;
+    // The search wave starts from the centre whenever it begins (not mid-way through a cycle).
+    if (pose.wave > 0.01 && this.waveWas <= 0.01) this.waveStart = this.time;
+    this.waveWas = pose.wave;
+    if (pose.reach > 0.01) {
+      if (!this.reachIds.length || this.time - this.reachSeenAt > 2) this.reachIds = this.pickReachers();
+      this.reachSeenAt = this.time;
+    }
+    this.ripples = this.ripples.filter((r) => this.time - r.start < RIPPLE_LIFE);
     let onset = false;
     if (this.voice) {
       const ms = (this.time - this.voice.start) * 1000;
@@ -1015,6 +1090,33 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.depth = lerp(p.depth, front, orbitAmt);
         lumTarget = lerp(lumTarget, 0.75 + 0.4 * front, orbitAmt);
       }
+      // Searching itself: a wavefront runs out from the centre; each dot glows as it passes.
+      let spark = 0;
+      if (pose.wave > 0.001) {
+        const R = (((this.time - this.waveStart) % WAVE_PERIOD) / WAVE_PERIOD) * WAVE_REACH;
+        const r = Math.hypot(p.x - c.x, p.y - c.y);
+        spark = pose.wave * Math.exp(-(((r - R) / WAVE_WIDTH) ** 2));
+      }
+      for (const rp of this.ripples) {
+        const o = this.particles[rp.id]!;
+        const age = this.time - rp.start;
+        const d = Math.hypot(p.x - o.x, p.y - o.y);
+        spark = Math.max(spark, (1 - age / RIPPLE_LIFE) * Math.exp(-(((d - age * RIPPLE_SPEED) / WAVE_WIDTH) ** 2)));
+      }
+      p.spark = spark;
+      if (spark > 0) lumTarget *= 1 + 1.9 * spark;
+      // Reaching outward: a few edge dots stretch out of the body, feeling for something.
+      if (pose.reach > 0.001) {
+        const k = this.reachIds.indexOf(p.id);
+        if (k >= 0) {
+          const r0 = Math.hypot(p.hx, p.hy) || 1;
+          const wob = (reduced ? 0.02 : 0.08) * Math.sin(this.time * 2.3 + k * 1.7);
+          const out = (r0 + REACH_OUT * pose.reach + wob) / r0;
+          tx2 = lerp(tx2, c.x + p.hx * out, pose.reach);
+          ty2 = lerp(ty2, c.y + p.hy * out, pose.reach);
+          lumTarget *= 1 + 0.6 * pose.reach;
+        }
+      }
       if (p.id === this.perf.highlightId && (pose.highlight > 0 || pose.highlightPull > 0)) {
         tx2 = lerp(tx2, c.x, pose.highlightPull);
         ty2 = lerp(ty2, c.y - 0.1, pose.highlightPull);
@@ -1312,6 +1414,7 @@ export class MoteBody implements Embodiment, AudioReactive {
         vis: prev?.vis ?? 1,
         lum: prev?.lum ?? 1,
         lag: prev?.lag ?? 0,
+        spark: 0,
         fade: prev?.fade ?? 1,
       });
     }
@@ -1325,6 +1428,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.glass = null;
     this.formationRoles = null;
     this.orbitIds = null;
+    this.reachIds = [];
     this.tickRoles = null;
     this.markRoles = null;
     this.computeSpread();
@@ -1339,10 +1443,13 @@ export class MoteBody implements Embodiment, AudioReactive {
   private resultDots(intent: ExpressionIntent): { highlightId: number; alternateIds: number[] } {
     if (intent.kind !== 'discover' || intent.variant === 'none' || !this.particles.length) return { highlightId: -1, alternateIds: [] };
     const ref = intent.referenceId ?? intent.requestId;
-    const highlightId = this.nearCentre(hash(ref));
+    // From outside (research): one of the feelers that reached out comes back carrying it.
+    // Otherwise the dot that holds this note, the same one every time.
+    const outside = ref.startsWith('src-') && this.reachIds.length && this.time - this.reachSeenAt < 3;
+    const highlightId = outside ? this.reachIds[hash(ref) % this.reachIds.length]! : this.nearCentre(hash(ref), 0.75);
     const alternateIds: number[] = [];
     for (let i = 0; alternateIds.length < Math.min(intent.alternates ?? 0, 5) && i < 40; i++) {
-      const id = this.nearCentre(hash(`${ref}#${i}`), 0.9);
+      const id = this.nearCentre(hash(`${ref}#${i}`), 0.95);
       if (id !== highlightId && !alternateIds.includes(id)) alternateIds.push(id);
     }
     return { highlightId, alternateIds };
@@ -1487,6 +1594,17 @@ export class MoteBody implements Embodiment, AudioReactive {
       .sort((a, b) => (b.hx * fx + b.hy * fy) / d - (a.hx * fx + a.hy * fy) / d || a.id - b.id)
       .slice(0, SCOUT_COUNT)
       .map((p) => p.id);
+  }
+
+  /** Feelers: edge dots spread around the body, starting up and to the sides (stable per body). */
+  private pickReachers(): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < REACH_COUNT; k++) {
+      const a = -Math.PI / 2 + ((k + 0.5) / REACH_COUNT - 0.5) * Math.PI * 1.6;
+      const id = this.pickEdgeParticle({ x: Math.cos(a), y: Math.sin(a) });
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
   }
 
   private pickEdgeParticle(dir: { x: number; y: number }): number {

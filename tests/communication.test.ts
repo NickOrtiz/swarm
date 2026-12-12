@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CharacterRuntime, isFaceSymbol, parseInputEvent, parseRequestResult, runHeadless, SYMBOLS, type SymbolId } from '../src/core';
-import { DEFAULT_TUNING, MOTE, MoteBody } from '../src/characters/mote';
+import { DEFAULT_TUNING, MOTE, MoteBody, planMote } from '../src/characters/mote';
 import { symbolPoints } from '../src/characters/mote/embodiment/symbols';
 import { respondTo } from '../src/cognition/scripted-responder';
 import { ALLOWED_ACTIONS } from '../src/cognition/responder';
@@ -297,14 +297,21 @@ describe('retrieval performance (proposal, mock preview)', () => {
   const discover = (ref: string, alternates = 0) =>
     ({ requestId: `d-${ref}`, kind: 'discover', intensity: 0.8, referenceId: ref, alternates, mock: true }) as const;
 
-  it('search forms a ring; discover highlights a stable dot and holds the zoom until the next intent', () => {
+  it('search sends waves through itself; discover lights a stable dot in place, with no camera move', () => {
     const body = new MoteBody(3);
     body.setViewport(1200, 800);
     body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
-    step(body, 1500);
-    const c = body.center;
-    const radii = body.particles.map((p) => Math.hypot(p.x - c.x, p.y - c.y));
-    expect(radii.filter((r) => r > 0.7 && r < 1.05).length / radii.length).toBeGreaterThan(0.8);
+    step(body, 1000);
+    // A wavefront: at any moment some dots glow as it passes, the rest don't (a ring of light,
+    // not a blanket), and over a cycle it reaches every part of the body.
+    const touched = new Set<number>();
+    for (let f = 0; f < 100; f++) {
+      step(body, 16);
+      const lit = body.particles.filter((p) => p.spark > 0.5);
+      expect(lit.length / body.particles.length).toBeLessThan(0.6);
+      lit.forEach((p) => touched.add(p.id));
+    }
+    expect(touched.size / body.particles.length).toBeGreaterThan(0.9);
     body.perform(discover('note-a', 2));
     step(body, 16);
     const id = body.highlightId;
@@ -312,21 +319,18 @@ describe('retrieval performance (proposal, mock preview)', () => {
     expect(body.alternateIds).toHaveLength(2);
     expect(body.alternateIds).not.toContain(id);
     step(body, 3000);
-    expect(body.camera.zoom).toBeGreaterThan(4);
     expect(body.highlightAmount).toBeGreaterThan(0.9);
-    step(body, 8000); // still reading: zoom holds
-    expect(body.camera.zoom).toBeGreaterThan(4);
+    expect(body.camera.zoom).toBeLessThan(1.01); // no zoom: emphasis by light, not size
+    // The constellation: brighter links from the answer to the other matches.
+    const plan = planMote(body, 1200, 800);
+    const top = plan.links.buckets.at(-1)!;
+    expect(top.segs.length).toBe(4 * (2 + 1)); // answer→each match, and match→match
     const again = new MoteBody(3);
     again.setViewport(1200, 800);
     again.perform(discover('note-a'));
     step(again, 16);
     expect(again.highlightId).toBe(id); // same result → same dot
-    body.perform({ requestId: 'p', kind: 'present', intensity: 0.7, durationMs: 4000, symbol: 'check', message: 'x' });
-    const fx = body.camera.x;
-    step(body, 100);
-    expect(Math.abs(body.camera.x - fx)).toBeLessThan(0.2); // no snap while zooming out
-    step(body, 2000);
-    expect(body.camera.zoom).toBeLessThan(1.05);
+    expect(again.knowledgeDot('note-a')).toBe(id); // the dot that holds that note
   });
 
   it('nothing found: no fake highlight, no zoom', () => {

@@ -110,7 +110,11 @@ describe('world: a brand with a local mark', () => {
     const w = make(new Map([['pepsi', RINGS]]));
     w.submitPrompt('tell me about pepsi');
     for (let i = 0; i < 60 && !w.brandShown; i++) await run(w, 200);
-    await run(w, 1500);
+    // The colour spreads first; the logo only starts once it has (about a second).
+    await run(w, 600);
+    expect(w.body.markAmount).toBe(0);
+    expect(w.body.tintAmount).toBeGreaterThan(0.5);
+    await run(w, 1900);
     expect(w.body.markAmount).toBeGreaterThan(0.9);
     for (let i = 0; i < 100 && w.snapshot().state === 'presenting'; i++) await run(w, 500);
     await run(w, 4000);

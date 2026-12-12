@@ -1164,3 +1164,26 @@ Director change of mind: show logos for a small handful of brands (5), with Mote
 **Verified:** 5 tests in `tests/brand-marks.test.ts`, using synthetic shapes only: validation (rejects bad colours, unknown kinds, huge or NaN values, too many shapes), sampling budget and cut gaps, body formation (dots on their spots, spares hidden, all back after), World (mark while presenting, gone after; colours only without a mark). Plus 2 in `tests/brands.test.ts`: Iris stays out of a Wikipedia answer; real gaps still count. `pnpm check`: 459 pass, 2 skipped. Both smoke tests pass, and the build works. Headless stills of all five marks checked by eye (Spotify's arcs needed more curve to read at ~250 dots).
 
 **Not verified:** live, over video, in WebGL. How recognizable the marks are at Stage scale.
+
+## Mote as a universe of its own knowledge: retrieval without a camera move (2026-12-12, branch `inner-universe`)
+
+Director feedback: a visible flash between retrieval and the brand logo, worry about how it looks on camera, and a direction: Mote as a universe of information, each dot holding bits of what makes it up. How should it look when it retrieves from itself? On a branch to try before merging.
+
+**The flash, measured:** discovery zoomed the camera ~5× into the result dot, so Mote's total light rose ~3.5×. When the answer came, the zoom snapped back in 0.8 s while the logo formed and the colours came in, a peak of ~4× resting light. On the Stage that also ballooned the whole drawing over the person.
+
+**What changed**
+- **No camera move:** discovery no longer zooms (and no longer pulls the result dot to the centre). The result is emphasised in place: the other dots dim, and its halo and sparks stay.
+- **Searching itself** (`Pose.wave`, replacing the loading ring for knowledge searches): every 1.5 s a wave of light runs out from the centre through the dots (`Particle.spark`) and the links it crosses (brighter in the plan), reaching just past the edge.
+- **Reaching outward** (`Pose.reach`, research outside the notes): four feeler dots stretch out of the body, tethered back by faint lines, while a fainter wave continues. The answer's dot is one of those feelers coming home slowly, carrying the source. **Mote always has the same number of dots** (director decision): the "new dot" is representative, one of its own that went out to look.
+- **Constellation:** the dot holding the answer is joined to the other matches by brighter links (to its nearest neighbours when it's the only match). The pieces of an answer, connected inside Mote.
+- **Knowledge has a place:** `knowledgeDot(ref)` = the dot that holds a note, the same one every time for this body (seeded; within 0.75 of the centre). Asking about the same note again lights the same dot.
+- **Saved knowledge settles in:** saving a research draft to the Inbox sends a ripple out from the dot that will now hold it (`MoteBody.ripple`).
+- **Colour spreads, then the logo forms:** a brand's tint spreads outward from the dot that held the answer (~1.9 units/s, soft edge; `tintAmountOf`). The logo starts forming 1 s later, from dots already in colour.
+
+**Bible (proposed wording, needs your approval before merge):** MOTE.md's "Discovery dance: relevant knowledge particle(s) circle briefly before presentation" → "**Discovery:** a wave of light runs through Mote as it searches what it holds; the dot holding the answer lights where it is, joined to related matches by brighter links. Searching outside its notes, a few dots reach out, and one comes back carrying the source. No camera moves: emphasis is light, not size. Real retrievals use actual source-linked dots." The loading ring is still used for other kinds of waiting.
+
+**Verified:** `tests/inner-universe.test.ts` (5): feelers reach out and the source's dot is one that comes home; the number of dots never changes; a ripple travels outward from its dot and fades; the tint reaches near dots first; and the flash regression: through search → discovery → brand mark, no zoom, peak light under 1.8× resting (was ~4×), and no frame-to-frame change over 12%. The retrieval test in `tests/communication.test.ts` now checks the wave (a moving band that reaches over 90% of dots), no zoom, the constellation links, and that the same note lights the same dot. `pnpm check`: 464 pass, 2 skipped. Both smoke tests pass. Headless stills checked: wave, feelers with tethers, constellation, colour spreading.
+
+**Found on the way:** a headless Chrome left over from a smoke run that crashed early in the session (port 9333) had been loading the machine. Earlier "failures" (scenario test timeouts, one smoke failure) came from that, not from the code.
+
+**Not verified:** in motion in a real window, over video, in WebGL. Whether the wave reads on camera at Stage scale, and whether 1.5 s per wave feels like thinking or like a scanner.

@@ -121,6 +121,8 @@ const TOPICAL_KEY = 'swarm.culture.enabled.v1';
 const PROACTIVE_KEY = 'swarm.culture.proactive.v1';
 const PUBLIC_KEY = 'swarm.public.v1';
 const NAME_LISTEN_KEY = 'swarm.listen.name.v1';
+/** A brand's logo starts forming once its colour has spread through the body. */
+const MARK_AFTER_S = 1.0;
 /** After just the name, how long Mote waits (attentive) for the rest of the request. */
 const NAME_WAIT_MS = 8000;
 /** Unsolicited topical suggestions per local day (CULTURE.md starting cap). */
@@ -1532,6 +1534,9 @@ export class World implements LabWorld {
     d.status = status;
     this.dispatch({ type: 'knowledge.write.completed', noteId, status });
     if (status === 'saved' && this.vault) this.vault = this.addFiles(this.vault, [d.draft.file]);
+    // The new knowledge settles in: a ripple from the dot that now holds it (the same dot that
+    // will light up when it's found again). Mote keeps the same dots; this is only light.
+    if (status === 'saved') this.body.ripple(this.body.knowledgeDot(noteId));
     this.setProposalStatus(noteId, status);
     this.log({
       role: 'character',
@@ -1674,10 +1679,11 @@ export class World implements LabWorld {
   /** Tint Mote's dots in a brand's colours while it presents (null: back to its own). */
   private showBrand(brand: BrandScheme | null): void {
     this.brandShown = brand;
-    this.body.setTint(brand ? brand.colors.map((c) => ({ rgb: hexRgb(c.hex), weight: c.weight })) : null);
-    // With a local mark, the dots also form the logo (most of them; a few stay behind it).
+    // The colours spread out from the dot that held the answer, then (with a local mark) the
+    // coloured dots gather into the logo once the colour has reached them.
+    this.body.setTint(brand ? brand.colors.map((c) => ({ rgb: hexRgb(c.hex), weight: c.weight })) : null, this.body.highlightId);
     const mark = brand ? this.brandMarks.get(brand.id) : undefined;
-    this.body.setMark(mark ? sampleMark(mark, Math.floor(this.body.particles.length * 0.85)) : null);
+    this.body.setMark(mark ? sampleMark(mark, Math.floor(this.body.particles.length * 0.85)) : null, MARK_AFTER_S);
   }
 
   // ── answering to its name ────────────────────────────────────────────────

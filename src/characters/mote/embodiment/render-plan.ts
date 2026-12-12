@@ -303,7 +303,8 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
             const q = parts[j]!;
             const d = Math.hypot(p.x - q.x, p.y - q.y);
             if (d >= D) continue;
-            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis * p.fade, q.vis * q.fade);
+            // A wave of thought passing through lights the links it crosses.
+            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis * p.fade, q.vis * q.fade) * (1 + 1.6 * Math.max(p.spark, q.spark));
             const bucket = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
             raw[bucket]!.push(sx(p.x), sy(p.y), sx(q.x), sy(q.y));
             degree[i]!++;
@@ -317,6 +318,49 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
       const segs = raw[k]!;
       if (segs.length) buckets.push({ alpha: round3((0.3 + (0.7 * (k + 0.5)) / LINK_BUCKETS) * 0.75 * linkStrength), segs });
     }
+  }
+
+  // Feelers reaching out stay tethered to the body by a faint line, so they read as Mote
+  // reaching, not as stray dots.
+  const reach = body.reachAmount;
+  if (reach > 0.02) {
+    const feelers = body.reaching;
+    const tether: number[] = [];
+    for (const id of feelers) {
+      const f = parts[id];
+      if (!f) continue;
+      let best: (typeof parts)[number] | null = null;
+      let bd = Infinity;
+      for (const q of parts) {
+        if (feelers.includes(q.id) || q.vis < 0.3) continue;
+        const d = Math.hypot(q.x - f.x, q.y - f.y);
+        if (d < bd) {
+          bd = d;
+          best = q;
+        }
+      }
+      if (best) tether.push(sx(best.x), sy(best.y), sx(f.x), sy(f.y));
+    }
+    if (tether.length) buckets.push({ alpha: round3(0.35 * reach * b), segs: tether });
+  }
+
+  // Constellation: the dot holding the answer joined to the other matches (or, alone, to its
+  // nearest neighbours) by brighter links: the pieces of an answer, connected inside Mote.
+  const hlAmt = body.highlightAmount;
+  const hd = parts[body.highlightId];
+  if (hd && hlAmt > 0.02) {
+    const others = body.alternateIds.map((id) => parts[id]).filter((q): q is NonNullable<typeof q> => !!q);
+    const ends =
+      others.length > 0
+        ? others
+        : parts
+            .filter((q) => q.id !== hd.id && q.vis > 0.3)
+            .sort((a, z) => Math.hypot(a.x - hd.x, a.y - hd.y) - Math.hypot(z.x - hd.x, z.y - hd.y) || a.id - z.id)
+            .slice(0, 3);
+    const segs: number[] = [];
+    for (const q of ends) segs.push(sx(hd.x), sy(hd.y), sx(q.x), sy(q.y));
+    for (let i = 1; i < others.length; i++) segs.push(sx(others[i - 1]!.x), sy(others[i - 1]!.y), sx(others[i]!.x), sy(others[i]!.y));
+    if (segs.length) buckets.push({ alpha: round3(Math.min(1, 0.6 * hlAmt * b)), segs });
   }
 
   // Dots: additive glow, then a crisp core.
@@ -337,7 +381,8 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     // A mark's own colour wins over the tint for the dots that form it.
     const tintRgb = tAmt > 0.01 || body.markAmount > 0.01 ? (body.markColor(p.id) ?? body.tintColor(p.id)) : null;
     // Quantized like the guest blend, so the canvas glow-sprite cache stays small.
-    const tk = Math.round(Math.max(tAmt, body.markAmount) * 10) / 10;
+    // The tint spreads outward from the dot holding the answer, so each dot has its own amount.
+    const tk = Math.round(Math.max(body.tintAmountOf(p.id), body.markAmount) * 10) / 10;
     const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), tk) : tones[ti]!;
     const rgb = isNeedle ? needleRgb : guestRgb ? mix(own, guestRgb, Math.round(fAmt * 10) / 10) : own;
     // The needle glows in its own colour, like the neon dots.
