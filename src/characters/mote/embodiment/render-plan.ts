@@ -108,10 +108,36 @@ export interface ResultDraw {
   accent: RGB;
 }
 
+/**
+ * Gravitational lensing around a figure built around an absence (Void's black
+ * hole). Only a GPU compositor can bend the video behind the character, so
+ * renderers without one ignore it (the Canvas look is unchanged).
+ *
+ * Point-lens optics: a background point seen at distance d from the centre
+ * comes from d − θE²/d, so light bends toward the hole, strongest near it, and
+ * inside θE the far side's image appears flipped (an Einstein ring). Inside
+ * the shadow no light escapes.
+ */
+export interface LensDraw {
+  x: number;
+  y: number;
+  /** Radius of the unlit shadow (plan px). */
+  shadow: number;
+  /** Einstein radius (plan px): where a background point directly behind would appear as a ring. */
+  einstein: number;
+  /** 0..1: how much of the effect shows (follows the figure fading in and out). */
+  amount: number;
+}
+
+/** Einstein radius as a multiple of the shadow radius (director-tunable look). */
+export const LENS_EINSTEIN = 1.35;
+
 export interface MotePlan {
   width: number;
   height: number;
   aura: AuraDraw | null;
+  /** Lensing of whatever is behind the figure (GPU compositor only); null when none. */
+  lens: LensDraw | null;
   shadow: ShadowDraw | null;
   links: { width: number; rgb: RGB; buckets: LinkBucket[] };
   dots: DotDraw[];
@@ -182,6 +208,13 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     // A figure built around an absence (a black hole) leaves its centre unlit.
     const hole = Math.min(0.8, ((body.formationHole * u * zoom) / ar0) * fAmt);
     aura = { x: sx(c.x), y: sy(c.y), r: ar0, rgb: auraRgb, alpha: round3((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b), hole: hole > 0.01 ? hole : 0 };
+  }
+
+  // Lensing: a figure with an unlit centre bends the light behind it.
+  let lens: LensDraw | null = null;
+  const holeR = body.formationHole * u * zoom;
+  if (holeR > 0 && fAmt > 0.01) {
+    lens = { x: sx(c.x), y: sy(c.y), shadow: holeR, einstein: holeR * LENS_EINSTEIN, amount: round3(Math.min(1, fAmt) * b) };
   }
 
   // Ground shadow: a faint soft ellipse under the body that shrinks and fades
@@ -317,7 +350,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     result = { halo, ring, sparks, core: { x, y, r: rad, rgb: coreRgb, alpha: round3(Math.min(1, b * hp.glow * hp.vis * Math.max(hp.lum, hl))) }, accent };
   }
 
-  return { width: widthPx, height: heightPx, aura, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
+  return { width: widthPx, height: heightPx, aura, lens, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
 }
 
 /** Alpha to 3 decimals: what the Canvas renderer has always drawn (rgba strings). */

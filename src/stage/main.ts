@@ -94,6 +94,7 @@ function setRenderer(webgl: boolean): void {
       gpuMade = true;
       gpu = { comp: c, mote: new MoteGlRenderer(c.gl) };
       gpu.comp.backing = comp.backing;
+      gpu.comp.lensing = state.lensing;
       if (state.mask) gpu.comp.setMask(state.mask.pixels);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
@@ -113,6 +114,11 @@ function switchRenderer(): void {
   clearTimeout(glRetryTimer);
   rendererNote = '';
   setRenderer(state.renderer !== 'webgl');
+}
+/** L: Void's gravitational lensing (WebGL only; Canvas 2D can't bend the video). */
+function toggleLensing(): void {
+  state.lensing = !state.lensing;
+  if (gpu) gpu.comp.lensing = state.lensing;
 }
 function toggleBacking(): void {
   comp.backing = !comp.backing;
@@ -154,6 +160,8 @@ const state = {
   visionTick: 0,
   timings: [] as string[],
   renderer: 'canvas' as 'canvas' | 'webgl',
+  /** Void bends the video around it (WebGL renderer only). */
+  lensing: true,
   /** How many times Chrome dropped the WebGL context (GPU resets) this session. */
   glLosses: 0,
   stats: { drawMs: 0, handTrackMs: 0, handSearchMs: 0, handRuns: 0, handRate: 0, handFound: 0, handFoundRate: 0, fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
@@ -202,6 +210,7 @@ const bar = h(
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
   h('button', { type: 'button', onclick: toggleBacking }, 'Backing (K)'),
   h('button', { type: 'button', onclick: switchRenderer }, 'Renderer (W)'),
+  h('button', { type: 'button', onclick: toggleLensing }, 'Lensing (L)'),
   h('button', { type: 'button', onclick: () => world.dispatch({ type: 'command.delight' }) }, 'Delight (D)'),
   h('button', { type: 'button', onclick: () => lab.setOpen(!lab.open) }, 'Touch check (J)'),
   h('button', { type: 'button', onclick: () => setClean(true) }, 'Clean (H)'),
@@ -384,6 +393,7 @@ bindShortcuts({
   m: { label: 'mirror', down: toggleMirror },
   k: { label: 'dark backing', down: toggleBacking },
   w: { label: 'renderer: Canvas 2D / WebGL', down: switchRenderer },
+  l: { label: "Void's lensing on / off (WebGL)", down: toggleLensing },
   j: { label: 'touch check (why touch is or isn\'t happening)', down: () => lab.setOpen(!lab.open) },
   n: { label: 'record a touch take / stop (numbers only)', down: () => lab.toggleRecording() },
   h: { label: 'clean output', down: () => setClean(!state.clean) },
@@ -490,7 +500,7 @@ startLoop((dt) => {
   if (state.renderer === 'webgl' && gpu) {
     const plan = planMote(world.body, L, L, DEFAULT_PALETTE, { shadow: false });
     const g = gpu;
-    lastFrame = g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf));
+    lastFrame = g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf), plan.lens);
   } else {
     renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
     lastFrame = comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
@@ -511,7 +521,7 @@ startLoop((dt) => {
     s.since = now;
     hud.textContent = [
       cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
-      `${state.renderer === 'webgl' ? 'WebGL2' : 'Canvas 2D'} (W) · draw ${s.drawMs.toFixed(1)} ms CPU${state.glLosses ? ` · GPU resets ${state.glLosses}` : ''}${rendererNote ? ` · ${rendererNote}` : ''}`,
+      `${state.renderer === 'webgl' ? 'WebGL2' : 'Canvas 2D'} (W) · draw ${s.drawMs.toFixed(1)} ms CPU${state.renderer === 'webgl' && !state.lensing ? ' · lensing off' : ''}${state.glLosses ? ` · GPU resets ${state.glLosses}` : ''}${rendererNote ? ` · ${rendererNote}` : ''}`,
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
       `${mover} · ${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,

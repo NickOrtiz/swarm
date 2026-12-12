@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TUNING, MoteBody, planMote, type MoteTuning } from '../src/characters/mote';
+import { DEFAULT_TUNING, LENS_EINSTEIN, MoteBody, planMote, type MoteTuning } from '../src/characters/mote';
 import { BLACK_HOLE } from '../src/characters/void';
 import type { ExpressionIntent } from '../src/core';
 
@@ -46,5 +46,22 @@ describe('Mote frame plan (shared by Canvas 2D and WebGL2)', () => {
     b.perform({ requestId: 'g', kind: 'guest', intensity: 0.6, variant: 'void', speaker: 'Void' } as ExpressionIntent);
     for (let i = 0; i < 180; i++) b.step(16);
     expect(planMote(b, 800, 800).aura?.hole).toBeGreaterThan(0.05);
+  });
+
+  it("Void bends the light behind it; Mote doesn't", () => {
+    expect(planMote(body({}, { kind: 'idle', intensity: 0.3 }, 60), 800, 800).lens).toBeNull();
+    const b = new MoteBody(3, DEFAULT_TUNING);
+    b.setViewport(800, 800);
+    b.setFormation(BLACK_HOLE);
+    b.perform({ requestId: 'g', kind: 'guest', intensity: 0.6, variant: 'void', speaker: 'Void' } as ExpressionIntent);
+    for (let i = 0; i < 180; i++) b.step(16);
+    const plan = planMote(b, 800, 800);
+    const lens = plan.lens!;
+    expect(lens).toBeTruthy();
+    expect(lens.amount).toBeGreaterThan(0.5);
+    expect(lens.einstein).toBeCloseTo(lens.shadow * LENS_EINSTEIN, 6);
+    // Centred on the unlit centre of the light.
+    expect(lens.x).toBeCloseTo(plan.aura!.x, 6);
+    expect(lens.shadow).toBeCloseTo(plan.aura!.r * plan.aura!.hole, 3);
   });
 });

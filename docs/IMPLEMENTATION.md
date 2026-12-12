@@ -711,7 +711,7 @@ The vault is bundled read-only with `import.meta.glob`.
 
 **Character bible (needs your wording approval):** `CHARACTER.md` says "Nonverbal by default; never spontaneously switch to long spoken responses." Short vocables are within "never long", but "nonverbal" no longer quite fits. Proposed wording: "Nonverbal by default: sounds, signs and occasional single-word vocables (wow, ooh, huh?); never sentences or long spoken responses." Gross-out sounds should also be noted under the humor rules: "only with humor on; never in serious moments."
 
-**Limitations:** you can't yet ask for a sound ("pull my finger"). The words have no consonant bursts (no real "k" or "p"). The fart habits have no dedicated visuals beyond the shake.
+**Limitations:** you can't yet ask for a sound ("pull my finger"). The words have no consonant bursts (no real "k" or "p"). (Part 5, 2026-12-11, adds consonants as audition-only words.) The fart habits have no dedicated visuals beyond the shake.
 
 ### Voice, part 4 — affection: purr and mrrp (2026-12-09)
 
@@ -1022,7 +1022,7 @@ Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next t
 
 **Not verified / limitations:**
 - **Not seen in a real window, with a real person in frame, or in OBS.** Headless Chrome on this GPU may behave differently. The director should judge by eye with W whether Mote still feels like Mote.
-- **Links overlap:** where two links meet at a dot, WebGL blends the overlap twice (Canvas fills a bucket's lines as one path). That's the measured 4–7% brightness difference.
+- **Links overlap:** where two links meet at a dot, WebGL blends the overlap twice (Canvas fills a bucket's lines as one path). That's the measured 4–7% brightness difference. *Fixed the same day: see "Renderer parity: links and discs".*
 - **Only the Stage:** the Habitat and Laboratory still use Canvas 2D.
 - **No GPU timing:** "draw" counts only CPU time; frame rate is the end-to-end measure.
 - **No new visuals yet:** this is parity only. Lensing, contact shadow and more dots come next.
@@ -1064,3 +1064,40 @@ Request: "make it look like Mote is IN my hand when I grab it… particles disap
   - **Swirl in:** closing now takes ~0.6 s (was ~0.45 s). The dots spiral inward (inner dots turn up to ~3 rad, outer ~1.4 rad), and fade only past 40% closed. The swirl direction is chosen per grab. On release the swirl unwinds over ~0.4 s *after* the burst, so the burst stays straight out (unwinding in the same 60 ms had cut the peak from 1.2× to 1.1×).
   - **Huddle as the hand closes:** `HandTouch.cupping` (0..1, from openness 1.9 → 1.35, only for a hand seen open on the body within the grab window) goes to `MoteBody.setCupped` each Stage frame: down to 60% size and a first quarter-turn, all dots visible. A body input like `setTravel`, not a runtime state, since it is continuous and has no meaning of its own until the grab.
   - Verified: 1 more test in `tests/touch.test.ts`, 2 more in `tests/grasp.test.ts`; headless frames show the huddle, the shrinking swirl and the fade. Not verified: how it feels with the hand model's ~10 Hz, jittery openness on a real hand (smoothed in the body); `cupFrom` 1.9 is a guess.
+
+## Renderer parity: links and discs (2026-12-11)
+
+The 4–7% brightness gap between WebGL2 and Canvas 2D had two causes, and both are fixed in `render-webgl.ts`.
+
+- **Links:** Canvas strokes each alpha bucket as one path, so where its lines overlap they cover once. WebGL now draws links in two passes. Pass 1 writes each bucket's coverage into its own channel of two RGBA8 scratch targets (8 channels; plans have at most 5 buckets) with `MAX` blending, which gives the union. Pass 2 is one resolve that composites the buckets over each other and then onto the target. Both passes are scissored to the links' bounding box. If a plan ever had more than 8 buckets, the extras share the last channel (approximate).
+- **Discs:** a 1-pixel linear edge adds about π/12 px² to a disc. On Mote's 1–2 px dots that's about 4%. The radius is now shrunk to keep the area, as Canvas does.
+
+**Verified (same laptop, headless Chrome, ANGLE Metal):** Stage smoke parity is idle 0.999, discover 1.027, glow off 0.997 (was 1.04–1.07); mean |Δ| 0.08–0.45/255. The smoke threshold is tightened from 0.92–1.10 to 0.97–1.05.
+
+**Not verified:** GPU cost of the extra pass on a real window (the CPU draw time is unchanged in the HUD; frame rate is the measure).
+
+## Void's gravitational lensing (2026-12-11)
+
+The first GPU-only feature, as planned in `SPATIAL.md` and the renderer test's next step.
+
+- **Plan:** `planMote` returns `lens: LensDraw | null`. It is set only for a figure with an unlit centre (`formationHole`, i.e. Void) and is centred on it. `shadow` is the hole's radius. `einstein` = shadow × `LENS_EINSTEIN` (1.35, director-tunable). `amount` follows the formation fading in and out. Canvas 2D ignores it, so the Canvas look is unchanged.
+- **Compositor:** `GlCompositor` bends the video with point-lens optics: a point seen at distance r comes from r − θE²/r, flipped inside θE (an Einstein ring). The pull is capped at 4× and fades out between 3θE and 6θE so the room far away stays put. No light comes from inside the shadow (soft edge). The person cut-out is drawn unbent, so someone in front of Void is never distorted. Only the current frame's texture is sampled: nothing is read back or stored.
+- **Stage:** on by default; **L** (or the Lensing button) toggles it. The HUD shows "lensing off" when on WebGL with it off.
+
+**Verified:** `tests/render-plan.test.ts` checks that Mote has no lens, and that Void's lens sits on the aura's unlit centre with the right radii. A new Stage smoke check draws a grid "video" with and without the lens: centre 0 (unlensed 209), 33% of the ring near the lens moved, 0.0% far away moved.
+
+**Not verified:** how it looks with a real room and person behind Void, in a real window or OBS. Whether 1.35 and the 3–6θE fade look right is the director's call.
+
+### Voice, part 5 — consonants, audition only (2026-12-11)
+
+Closes part 3's limitation (no real "k" or "p").
+
+- **Synthesis:** a new syllable type, `consonant`, with recipes in `CONSONANTS` for p, t, k, b, d, g and s. A stop is a closure (the gap before it) plus a burst (two very short band-passed noise grains placed by where the mouth closes: lips low, tongue tip high, back of the tongue in between). Voiceless stops add 35–50 ms of aspiration shaped by the next vowel. Voiced stops add a low, muffled voice bar during the closure instead. **s** is a ~110–130 ms high hiss with no burst. The next vowel's F2 glides from the consonant's locus, which is how ears tell b, d and g apart.
+- **Words:** `AUDITION_WORDS` = boop, oops, okay, ta-da. They are a new "Consonant words (audition only)" group in the Voice Lab.
+- **Audition only:** Mote never says these on its own. No channel rule selects them, and a test drives 600 varied intents through `MoteVoiceChannel` to confirm it. Each word needs the director's approval before Mote uses it: a consonant word moves Mote further from "nonverbal" (see part 3's proposed bible wording).
+- **Existing sounds unchanged:** the new kinds are appended to `VOICE_KINDS`, so earlier kinds keep their random streams.
+- **Listening helper:** `renderUtterance` in `hosts/browser/sound-player.ts` renders an utterance offline through the same scheduling, filters and compressor as the player. It is not wired to anything yet. Nothing is played, recorded or stored.
+
+**Verified:** 9 tests in `tests/voice-consonants.test.ts` (consonant order, burst placement, closure silence, aspiration vs voice bar, s hiss, locus ordering, deterministic and bounded, append-only kinds, never spontaneous). `pnpm check`: 403 tests pass, 2 skipped. Both smoke tests pass with no console errors.
+
+**Not verified:** whether the words are intelligible. That needs the director's ears in the Voice Lab.
