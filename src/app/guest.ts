@@ -23,6 +23,8 @@ export interface GuestHost {
   playSound(u: Utterance): void;
   speech: SpeechOutput | null;
   replaying(): boolean;
+  /** The host's own moment is still showing (e.g. a brand's colours): wait, don't step in yet. */
+  holding?(): boolean;
 }
 
 /** Resting states a queued guest may step in from (plus "presenting", once the answer has been seen). */
@@ -89,7 +91,7 @@ export class GuestStage {
           this.job = null;
           return;
         }
-        const ready = CAN_FRONT.has(s.state) || (s.state === 'presenting' && now - s.stateSince >= AFTER_PRESENTING_MS);
+        const ready = !this.host.holding?.() && (CAN_FRONT.has(s.state) || (s.state === 'presenting' && now - s.stateSince >= AFTER_PRESENTING_MS));
         if (!ready) return;
         this.host.body()!.setFormation(job.pack.formation);
         this.host.dispatch({ type: 'guest.front', guest: job.pack.definition.id });

@@ -14,6 +14,7 @@ import { installOnDeviceSpeech, onDeviceListener, onDeviceSpeech, onDeviceSpeech
 import { BrowserSpeech } from './hosts/browser/speech-synthesis';
 import { openMeteo } from './hosts/browser/open-meteo';
 import { WeatherController } from './app/weather';
+import { localMarks } from './culture/brand-marks';
 import { loadFixtureVault } from './app/fixture-vault';
 import { LocalInbox } from './app/inbox';
 import { loadVault } from './knowledge';
@@ -68,6 +69,8 @@ const world = new World({
   openSpeech: onDeviceSpeech(),
   // Answering to its name: off until the owner turns it on; on-device recognition only.
   openListener: onDeviceListener(),
+  // Brand logos kept on this machine only (git-ignored); without them, brands show colours only.
+  brandMarks: localMarks(),
   // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
   knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });

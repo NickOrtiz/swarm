@@ -1149,3 +1149,18 @@ Director decisions: Mote keeps its own body (no logos or brand shapes; one-off f
 **Verified:** 18 tests in `tests/brands.test.ts`: list shape, detection and false positives, ambiguous names, lifting dark colours, body tint shares/fade in/fade out, and in the World with a fake Wikipedia: no colours while searching, Pepsi colours when presented, gone after; no answer, no colours; privacy stop clears. `pnpm check`: 452 pass, 2 skipped. Both smoke tests pass. Headless stills of Pepsi, OpenAI, Google and FedEx checked by eye.
 
 **Not verified:** live, with real Wikipedia answers. Some articles may not name the brand in the extract's opening, and then no colours appear. Whether the colours read on the Stage over real video, and in WebGL.
+
+## Brand marks (logos), local only; Iris reports only real gaps (2026-12-11/12)
+
+Director change of mind: show logos for a small handful of brands (5), with Mote forming them from its own dots.
+
+- **Rights:** logos are trademarks and the repo is public, so marks are **not committed**. Each is a git-ignored `src/culture/marks/<brand>.local.json` (format in `src/culture/marks/README.md`), drawn by hand from simple shapes, with no image files copied. Without one, a brand shows colours only. Five exist on the owner's machine: Pepsi, Google, Microsoft, McDonald's, Spotify. Publishing recordings that show them is the owner's call.
+- **Format** (`culture/brand-marks.ts`): shapes in a −1..1 box painted in order: `circle` (disc, ring or ring segment), `rect`, `wave` (part of a circle above/below a sine wave), `stroke` (thick polyline). Color `"none"` cuts a gap (Spotify's bars). `parseBrandMark` validates every field and bounds every count. A file that doesn't validate is skipped whole. `sampleMark` fills an offset grid as finely as the dot budget allows (85% of the dots). `localMarks()` loads files with `import.meta.glob`. The World takes marks as an option, so tests never depend on local files.
+- **Body:** `MoteBody.setMark(dots | null)`: the nearest dots go to the mark's spots (upright, breathing very slightly), and spare dots step in behind and fade. Nothing appears or vanishes outright. While a mark shows it takes the place of the caption sign. The plan colours mark dots in the mark's own colours (over the tint).
+- **When:** exactly when the brand colours show (the answer is presented and is about the brand), together with the tint. It returns to the body when presenting ends (~6 s), or at once on privacy stop.
+- **Iris waits:** a queued guest report now waits while a brand moment is showing (`GuestHost.holding`).
+- **Iris and Wikipedia (director decision, 2026-12-12):** an answer found by research outside the notes is no longer a "gap". The reply already says it came from Wikipedia, not your notes, so Iris doesn't step in. In "gaps" mode Iris reports only when the notes came up short *and* research was off, found nothing or failed. "Every search" mode still reports everything.
+
+**Verified:** 5 tests in `tests/brand-marks.test.ts`, using synthetic shapes only: validation (rejects bad colours, unknown kinds, huge or NaN values, too many shapes), sampling budget and cut gaps, body formation (dots on their spots, spares hidden, all back after), World (mark while presenting, gone after; colours only without a mark). Plus 2 in `tests/brands.test.ts`: Iris stays out of a Wikipedia answer; real gaps still count. `pnpm check`: 459 pass, 2 skipped. Both smoke tests pass, and the build works. Headless stills of all five marks checked by eye (Spotify's arcs needed more curve to read at ~250 dots).
+
+**Not verified:** live, over video, in WebGL. How recognizable the marks are at Stage scale.

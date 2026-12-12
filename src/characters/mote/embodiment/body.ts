@@ -496,6 +496,42 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.tintWant = list.length ? 1 : 0;
   }
 
+  // ── mark: the dots form a coloured figure (a brand's logo), keeping their own motion ──
+  private markDots: readonly { x: number; y: number; rgb: readonly [number, number, number] }[] | null = null;
+  private markRoles: Map<number, { x: number; y: number; rgb: readonly [number, number, number] }> | null = null;
+  private markWant = 0;
+  private markAmt = 0;
+
+  /**
+   * Form a coloured figure from Mote's own dots (body units around the centre), or null to
+   * return to the body. Dots the figure doesn't need step aside and fade; none appear or vanish
+   * outright. Plain data in: the body doesn't know what the figure is.
+   */
+  setMark(dots: readonly { x: number; y: number; rgb: readonly [number, number, number] }[] | null): void {
+    const list = (dots ?? []).filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y)).slice(0, this.particles.length);
+    if (list.length) {
+      this.markDots = list;
+      this.markRoles = null;
+    }
+    this.markWant = list.length ? 1 : 0;
+  }
+
+  /** How far the dots have formed the mark (0..1), for renderers and tests. */
+  get markAmount(): number {
+    return this.markDots ? this.markAmt : 0;
+  }
+
+  /** A dot's colour in the mark, or null (not part of it, or no mark). */
+  markColor(id: number): readonly [number, number, number] | null {
+    return this.markDots && this.markAmt > 0.005 ? (this.markSlots().get(id)?.rgb ?? null) : null;
+  }
+
+  private markSlots(): Map<number, { x: number; y: number; rgb: readonly [number, number, number] }> {
+    if (this.markRoles) return this.markRoles;
+    this.markRoles = this.markDots ? (nearestAssignment(this.particles, [...this.markDots] as Point[]) as Map<number, { x: number; y: number; rgb: readonly [number, number, number] }>) : new Map();
+    return this.markRoles;
+  }
+
   /** How far the dots have taken on the tint (0..1), for renderers. */
   get tintAmount(): number {
     return this.tintColors.length ? this.tintAmt : 0;
@@ -605,7 +641,15 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.time += dt;
     const tune = this.tuning;
     const reduced = tune.reducedMotion;
-    const pose = this.currentPose();
+    // A mark (a brand's logo in Mote's dots) takes the place of any sign while it shows.
+    this.markAmt += (this.markWant - this.markAmt) * Math.min(1, dt * (this.markWant > this.markAmt ? 2.8 : 2.2));
+    if (this.markWant === 0 && this.markAmt < 0.002) {
+      this.markAmt = 0;
+      this.markDots = null;
+      this.markRoles = null;
+    }
+    const raw = this.currentPose();
+    const pose = this.markAmt > 0.001 && raw.sign > 0 ? { ...raw, sign: raw.sign * (1 - this.markAmt) } : raw;
     this.lastPose = pose;
     let onset = false;
     if (this.voice) {
@@ -728,6 +772,9 @@ export class MoteBody implements Embodiment, AudioReactive {
     const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
     const n = this.particles.length;
+    const markAmt = smooth(this.markAmt);
+    const marks = markAmt > 0.001 ? this.markSlots() : null;
+    if (marks) this.figureAmount = Math.max(this.figureAmount, markAmt);
     // Heavy music: a ragged star whose spikes re-form (new angle, new lengths) on every beat.
     const spikes = clamp01(pose.spikes) * (reduced ? 0.3 : 1);
     const spikeSeed = reduced ? this.seed : (this.seed ^ Math.imul(this.beats + 1, 0x9e3779b1)) >>> 0;
@@ -881,6 +928,21 @@ export class MoteBody implements Embodiment, AudioReactive {
           ty2 = lerp(ty2, SIGN_Y + target.y * sign.pitch, amount);
           // Dots the figure doesn't need tuck in behind a figure dot and fade out.
           if (tuck) visTarget = 1 - amount;
+        }
+      }
+      if (marks) {
+        // The mark: assigned dots go to their spot (breathing very slightly, upright); the rest
+        // step in behind it and fade.
+        const spot = marks.get(p.id);
+        const k = 1 + 0.015 * Math.sin(this.time * 1.6);
+        if (spot) {
+          tx2 = lerp(tx2, c.x + spot.x * k, markAmt);
+          ty2 = lerp(ty2, c.y + spot.y * k, markAmt);
+          visTarget = lerp(visTarget, 1, markAmt);
+        } else {
+          tx2 = lerp(tx2, c.x + (tx2 - c.x) * 0.4, markAmt);
+          ty2 = lerp(ty2, c.y + (ty2 - c.y) * 0.4, markAmt);
+          visTarget = Math.min(visTarget, 1 - markAmt);
         }
       }
       if (glass) {
@@ -1264,6 +1326,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.formationRoles = null;
     this.orbitIds = null;
     this.tickRoles = null;
+    this.markRoles = null;
     this.computeSpread();
     this.computeRingRank();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };

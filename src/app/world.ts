@@ -33,6 +33,7 @@ import { MoodTracker } from '../perception/music-mood';
 import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
 import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
 import { answerIsAbout, brandIn, hexRgb, type BrandScheme } from '../culture/brands';
+import { sampleMark, type BrandMark } from '../culture/brand-marks';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
@@ -214,6 +215,7 @@ export class World implements LabWorld {
   private nameWaitUntil: number | null = null;
   /** A brand named in the pending request: if the answer is about it, the dots take its colours. */
   private brandAsk: { id: string; brand: BrandScheme } | null = null;
+  private readonly brandMarks: ReadonlyMap<string, BrandMark>;
   /** The brand Mote is showing now (for indicators and tests), or null. */
   brandShown: BrandScheme | null = null;
   /** The last request heard after the name, for the readable line (text only, never audio). */
@@ -290,6 +292,8 @@ export class World implements LabWorld {
     openSpeech?: OpenSpeech;
     /** Host adapter for listening for the name (continuous, on-device); absent where unsupported. */
     openListener?: OpenListener;
+    /** Brand marks (logos) the owner keeps locally; absent = colours only. */
+    brandMarks?: ReadonlyMap<string, BrandMark>;
     responder?: Responder;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
     knowledge?: {
@@ -332,6 +336,7 @@ export class World implements LabWorld {
     this.openMicrophone = options.openMicrophone ?? null;
     this.openSpeech = options.openSpeech ?? null;
     this.openListener = options.openListener ?? null;
+    this.brandMarks = options.brandMarks ?? new Map();
     this.nameListenOn = options.storage.getItem(NAME_LISTEN_KEY) === 'on';
     this.responder = options.responder ?? new ScriptedResponder();
     const wall = options.wallClock ?? (() => Date.now());
@@ -357,6 +362,8 @@ export class World implements LabWorld {
         playSound: (u) => void this.voiceOut?.play(u),
         speech: options.speechOutput ?? null,
         replaying: () => this.player !== null,
+        // A brand moment (colours, a mark) plays out before Iris reports on the search.
+        holding: () => this.brandShown !== null,
       },
       IRIS_PACK,
     );
@@ -1668,6 +1675,9 @@ export class World implements LabWorld {
   private showBrand(brand: BrandScheme | null): void {
     this.brandShown = brand;
     this.body.setTint(brand ? brand.colors.map((c) => ({ rgb: hexRgb(c.hex), weight: c.weight })) : null);
+    // With a local mark, the dots also form the logo (most of them; a few stay behind it).
+    const mark = brand ? this.brandMarks.get(brand.id) : undefined;
+    this.body.setMark(mark ? sampleMark(mark, Math.floor(this.body.particles.length * 0.85)) : null);
   }
 
   // ── answering to its name ────────────────────────────────────────────────

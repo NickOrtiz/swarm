@@ -15,6 +15,7 @@ import { MicrophoneSource } from '../hosts/browser/microphone';
 import { onDeviceListener, onDeviceSpeechStatus } from '../hosts/browser/speech';
 import { loadFixtureVault } from '../app/fixture-vault';
 import { LocalInbox } from '../app/inbox';
+import { localMarks } from '../culture/brand-marks';
 import { wikipedia } from '../hosts/browser/wikipedia';
 import { fetchReleases } from '../hosts/browser/github';
 import { IRIS_SPATIAL } from '../characters/iris';
@@ -47,6 +48,8 @@ const world = new World({
   // name listener. All opt-in; Esc stops listening and the microphone at once.
   openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
   openListener: onDeviceListener(),
+  // Brand logos kept on this machine only (git-ignored); without them, brands show colours only.
+  brandMarks: localMarks(),
   knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });
 world.dispatch({ type: 'command.wake' });

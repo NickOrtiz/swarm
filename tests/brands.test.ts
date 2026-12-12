@@ -6,6 +6,7 @@ import { loadFixtureVault } from '../src/app/fixture-vault';
 import { LocalInbox } from '../src/app/inbox';
 import { World } from '../src/app/world';
 import type { ExternalSource, ResearchApi } from '../src/knowledge';
+import { isGap } from '../src/cognition/status';
 
 describe('brand colour schemes', () => {
   it('a small, well-formed list: 10–20 brands, unique ids, valid colours and weights', () => {
@@ -145,6 +146,27 @@ describe('world: asking about a brand', () => {
     await run(w, 12000);
     expect(w.brandShown).toBeNull();
     expect(w.body.tintAmount).toBe(0);
+  });
+
+  it('an answer found on Wikipedia is not a gap: Iris doesn’t step in (default "gaps" mode)', async () => {
+    const w = world(PEPSI);
+    w.submitPrompt('tell me about pepsi');
+    let fronted = false;
+    for (let i = 0; i < 120; i++) {
+      await run(w, 200);
+      if (w.snapshot().state === 'guest') fronted = true;
+    }
+    expect(fronted).toBe(false);
+    expect(w.conversation.some((e) => e.speaker === 'Iris')).toBe(false);
+  });
+
+  it('a real gap still counts: notes short and research found nothing or failed', () => {
+    const base = { query: 'q', notes: null, matches: [], sufficiency: 'none', freshness: 'unknown', more: 0 } as never as Parameters<typeof isGap>[0];
+    expect(isGap({ ...base, research: 'found' })).toBe(false);
+    expect(isGap({ ...base, research: 'nothing' })).toBe(true);
+    expect(isGap({ ...base, research: 'failed' })).toBe(true);
+    expect(isGap({ ...base, research: 'off' })).toBe(true);
+    expect(isGap({ ...base, sufficiency: 'sufficient', research: 'off' })).toBe(false);
   });
 
   it('privacy stop clears the colours at once', async () => {

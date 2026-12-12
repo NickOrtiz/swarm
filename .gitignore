@@ -14,3 +14,6 @@ public/vision/
 
 # Touch recordings (numbers only) saved from the Stage; kept local unless the owner commits one as a fixture
 recordings/
+
+# Brand logos (trademarks): drawn locally for demos, never published
+src/culture/marks/*.local.json

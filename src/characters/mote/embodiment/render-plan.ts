@@ -334,9 +334,11 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     const guestRgb = fAmt > 0.01 ? body.formationColor(p.id) : null;
     // Quantized blend so the canvas glow-sprite cache stays small during the crossfade.
     const isNeedle = p.id === needleId && needleRgb !== null;
-    const tintRgb = tAmt > 0.01 ? body.tintColor(p.id) : null;
+    // A mark's own colour wins over the tint for the dots that form it.
+    const tintRgb = tAmt > 0.01 || body.markAmount > 0.01 ? (body.markColor(p.id) ?? body.tintColor(p.id)) : null;
     // Quantized like the guest blend, so the canvas glow-sprite cache stays small.
-    const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), Math.round(tAmt * 10) / 10) : tones[ti]!;
+    const tk = Math.round(Math.max(tAmt, body.markAmount) * 10) / 10;
+    const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), tk) : tones[ti]!;
     const rgb = isNeedle ? needleRgb : guestRgb ? mix(own, guestRgb, Math.round(fAmt * 10) / 10) : own;
     // The needle glows in its own colour, like the neon dots.
     const neon = ti >= COOL_STEPS || isNeedle;

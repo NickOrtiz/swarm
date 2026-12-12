@@ -38,9 +38,15 @@ export interface SystemStatus {
   lastSearch: SearchOutcome | null;
 }
 
-/** Whether a reporter should speak after a search: 'gaps' = only when notes came up short. */
+/** Whether a reporter should speak after a search: 'gaps' = only when the question went unanswered. */
 export type ReportMode = 'off' | 'gaps' | 'all';
 
+/**
+ * A gap: the notes came up short AND research didn't fill it. An answer found outside the notes
+ * (Wikipedia) is not a gap: the reply already says where it came from, so no one needs to step
+ * in to explain (director decision, 2026-12-12).
+ */
 export function isGap(o: SearchOutcome): boolean {
-  return o.sufficiency === 'none' || o.sufficiency === 'insufficient' || o.sufficiency === 'partial';
+  const short = o.sufficiency === 'none' || o.sufficiency === 'insufficient' || o.sufficiency === 'partial';
+  return short && o.research !== 'found';
 }
