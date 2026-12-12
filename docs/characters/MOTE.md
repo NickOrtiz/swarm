@@ -76,7 +76,7 @@ Mote may briefly form a face and dissolve back. The faces are smile, sad, angry 
 - **Wake-up stretch:** gather, expand, shake loose, settle.
 - **Curious tilt:** body leans toward an input, then a few particles cautiously approach.
 - **Stray particle:** occasionally one dot wanders; Mote notices and gently retrieves it. Rare, never during important work.
-- **Discovery dance:** relevant knowledge particle(s) circle briefly before presentation; use actual source-linked highlights for real retrieval.
+- **Discovery:** finders, a few bright dots, hop through Mote checking what it holds; when one finds it, the others gather and circle the dot holding the answer, and it is drawn into Mote's centre, joined to related matches by brighter links. Searching outside its notes, feelers reach out and sweep; one comes back carrying the source. No camera moves. Real retrievals use actual source-linked dots. (Director approved, 2026-12-12.)
 - **Musical awakening:** initial subtle pulse, then gradual dancing once music persists.
 - **Oops:** momentary collapse and regroup, followed by an honest error sign.
 - **Sleep:** gradually compact into a nearly motionless resting cluster.

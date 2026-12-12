@@ -66,7 +66,9 @@ check('boot wakes automatically', Boolean(await until('["waking", "idle"].includ
 check('settles to idle after stretch', Boolean(await until('swarm.snapshot().state === "idle"', 5000)), await state());
 
 // Cursor curiosity: sweep across the stage
-for (let i = 0; i < 15; i++) { await mouse('mouseMoved', 300 + i * 20, 300 + i * 5); await sleep(40); }
+// Within the stage, wherever the layout puts it (leaving it would end the curiosity).
+const sweep = JSON.parse(await ev('JSON.stringify(document.querySelector(".stage").getBoundingClientRect())'));
+for (let i = 0; i < 15; i++) { await mouse('mouseMoved', sweep.x + sweep.width * (0.3 + i * 0.02), sweep.y + sweep.height * (0.55 + i * 0.01)); await sleep(40); }
 check('cursor sweep → curious', (await state()) === 'curious', await state());
 await mouse('mouseMoved', 1300, 300); // over the lab: stage gets pointerleave
 await sleep(200);
@@ -358,8 +360,12 @@ await mouse('mousePressed', box.x, box.y, { button: 'left', clickCount: 1 });
 for (let i = 1; i <= 6; i++) { await mouse('mouseMoved', box.x + i * 25, box.y - i * 18, { button: 'left' }); await sleep(16); }
 check('press and drag on the body picks Mote up', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'hold');
 // The flick itself: a quick burst of moves and an immediate release (the check above took time).
-for (let i = 1; i <= 4; i++) await mouse('mouseMoved', box.x + 150 + i * 12, box.y - 108 - i * 9, { button: 'left' });
-await mouse('mouseReleased', box.x + 200, box.y - 144, { button: 'left', clickCount: 1 });
+// Sent together, not one round trip at a time: on a busy machine those could spread the moves
+// past the ~100 ms a throw is measured over, and the release would read as a drop.
+await Promise.all([
+  ...[1, 2, 3, 4].map((i) => mouse('mouseMoved', box.x + 150 + i * 12, box.y - 108 - i * 9, { button: 'left' })),
+  mouse('mouseReleased', box.x + 200, box.y - 144, { button: 'left', clickCount: 1 }),
+]);
 check('a flick throws it', (await ev('swarm.snapshot().current && swarm.snapshot().current.variant')) === 'flung', await ev('JSON.stringify(swarm.snapshot().current)'));
 await sleep(300);
 await shot('touch-flung');
@@ -410,8 +416,7 @@ await until('swarm.snapshot().state !== "stopped"', 2000);
 await ev('swarm.submitPrompt("status report")');
 check('“status report” → the swarm becomes Iris', Boolean(await until('swarm.snapshot().state === "guest" && swarm.snapshot().guest === "iris"', 6000)), await state());
 check('Iris’s report is in the conversation, labelled Iris', Boolean(await until(`[...document.querySelectorAll('.convo-list li.guest')].some((li) => /^Iris/.test(li.querySelector('.who').textContent) && /AI model: not connected/.test(li.textContent))`, 2000)));
-await sleep(1600);
-check('the dots formed the eye', (await ev('swarm.body.formationAmount')) > 0.9, String(await ev('swarm.body.formationAmount')));
+check('the dots formed the eye', Boolean(await until('swarm.body.formationAmount > 0.9', 4000)), String(await ev('swarm.body.formationAmount')));
 await shot('iris-eye');
 check('the eye brightens on a loud syllable…', Boolean(await until('swarm.body.formationVoice > 0.6', 6000)));
 await shot('iris-loud');
@@ -434,8 +439,7 @@ for (const [prompt, face] of [['😢', 'sad'], ['make an angry face', 'angry'], 
 await ev('swarm.submitPrompt("talk to void")');
 check('“talk to void” → the swarm becomes Void', Boolean(await until('swarm.snapshot().state === "guest" && swarm.snapshot().guest === "void"', 6000)), await state());
 check('Void’s introduction is in the conversation, labelled Void', Boolean(await until(`[...document.querySelectorAll('.convo-list li.guest')].some((li) => /^Void/.test(li.querySelector('.who').textContent) && /no AI model connected/.test(li.textContent))`, 2000)));
-await sleep(1800);
-check('the dots formed the black hole, centre unlit', (await ev('swarm.body.formationAmount')) > 0.9 && (await ev('swarm.body.formationHole')) > 0.3, String(await ev('swarm.body.formationAmount')));
+check('the dots formed the black hole, centre unlit', Boolean(await until('swarm.body.formationAmount > 0.9 && swarm.body.formationHole > 0.3', 4000)), String(await ev('swarm.body.formationAmount')));
 await shot('void-disk');
 check('the disk swells on a loud syllable', Boolean(await until('swarm.body.formationVoice > 0.6', 6000)));
 await shot('void-loud');
