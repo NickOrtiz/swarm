@@ -38,13 +38,7 @@ export class SoundPlayer {
       const master = ctx.createGain();
       master.gain.value = this.volume;
       master.connect(comp).connect(ctx.destination);
-      const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const d = noise.getChannelData(0);
-      let seed = 1;
-      for (let i = 0; i < d.length; i++) {
-        seed = (seed * 16807) % 2147483647;
-        d[i] = (seed / 2147483647) * 2 - 1;
-      }
+      const noise = noiseBuffer(ctx);
       Object.assign(this, { ctx, master, noise });
     }
     await this.ctx!.resume();
@@ -82,59 +76,95 @@ export class SoundPlayer {
     bus.connect(master);
     this.bus = bus;
     const t0 = ctx.currentTime + 0.03;
-    for (const g of u.grains) {
-      const start = t0 + g.atMs / 1000;
-      const dur = g.durMs / 1000;
-      const env = ctx.createGain();
-      // Hann-like window: no clicks between grains.
-      env.gain.setValueAtTime(0, start);
-      env.gain.linearRampToValueAtTime(g.gain, start + dur * 0.4);
-      env.gain.linearRampToValueAtTime(0, start + dur);
-      const pan = ctx.createStereoPanner();
-      pan.pan.value = g.pan;
-      env.connect(pan).connect(bus);
-      // Vowel-like grains: the source runs through a small bank of formant filters.
-      let input: AudioNode = env;
-      if (g.formants?.length) {
-        const bank = ctx.createGain();
-        for (const f of g.formants) {
-          const bp = ctx.createBiquadFilter();
-          bp.type = 'bandpass';
-          bp.frequency.value = f.hz;
-          bp.Q.value = f.q;
-          const fg = ctx.createGain();
-          fg.gain.value = f.gain * FORMANT_MAKEUP;
-          bank.connect(bp).connect(fg).connect(env);
-        }
-        input = bank;
-      }
-      let src: AudioScheduledSourceNode;
-      if (g.wave === 'noise') {
-        const n = ctx.createBufferSource();
-        n.buffer = noise;
-        if (g.formants?.length) n.connect(input);
-        else {
-          const bp = ctx.createBiquadFilter();
-          bp.type = 'bandpass';
-          bp.frequency.value = g.hz;
-          bp.Q.value = g.q ?? 4;
-          n.connect(bp).connect(env);
-        }
-        n.start(start, (g.atMs * 7.3) % 0.9);
-        src = n;
-      } else {
-        const o = ctx.createOscillator();
-        o.type = g.wave;
-        o.frequency.setValueAtTime(g.hz, start);
-        if (g.toHz !== undefined) o.frequency.exponentialRampToValueAtTime(g.toHz, start + dur);
-        o.connect(input);
-        o.start(start);
-        src = o;
-      }
-      src.stop(start + dur + 0.01);
-      src.onended = () => env.disconnect();
-    }
+    schedule(ctx, bus, noise, u, t0);
     this.endsAt = t0 + u.durationMs / 1000 + 0.05;
     return true;
   }
+}
+
+/** Schedule every grain of a bounded utterance onto `bus`, starting at `t0` (seconds). */
+function schedule(ctx: BaseAudioContext, bus: AudioNode, noise: AudioBuffer, u: Utterance, t0: number): void {
+  for (const g of u.grains) {
+    const start = t0 + g.atMs / 1000;
+    const dur = g.durMs / 1000;
+    const env = ctx.createGain();
+    // Hann-like window: no clicks between grains.
+    env.gain.setValueAtTime(0, start);
+    env.gain.linearRampToValueAtTime(g.gain, start + dur * 0.4);
+    env.gain.linearRampToValueAtTime(0, start + dur);
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = g.pan;
+    env.connect(pan).connect(bus);
+    // Vowel-like grains: the source runs through a small bank of formant filters.
+    let input: AudioNode = env;
+    if (g.formants?.length) {
+      const bank = ctx.createGain();
+      for (const f of g.formants) {
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = f.hz;
+        bp.Q.value = f.q;
+        const fg = ctx.createGain();
+        fg.gain.value = f.gain * FORMANT_MAKEUP;
+        bank.connect(bp).connect(fg).connect(env);
+      }
+      input = bank;
+    }
+    let src: AudioScheduledSourceNode;
+    if (g.wave === 'noise') {
+      const n = ctx.createBufferSource();
+      n.buffer = noise;
+      if (g.formants?.length) n.connect(input);
+      else {
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = g.hz;
+        bp.Q.value = g.q ?? 4;
+        n.connect(bp).connect(env);
+      }
+      n.start(start, (g.atMs * 7.3) % 0.9);
+      src = n;
+    } else {
+      const o = ctx.createOscillator();
+      o.type = g.wave;
+      o.frequency.setValueAtTime(g.hz, start);
+      if (g.toHz !== undefined) o.frequency.exponentialRampToValueAtTime(g.toHz, start + dur);
+      o.connect(input);
+      o.start(start);
+      src = o;
+    }
+    src.stop(start + dur + 0.01);
+    src.onended = () => env.disconnect();
+  }
+}
+
+/** Deterministic noise source (the same one every time). */
+function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noise.getChannelData(0);
+  let seed = 1;
+  for (let i = 0; i < d.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    d[i] = (seed / 2147483647) * 2 - 1;
+  }
+  return noise;
+}
+
+/**
+ * Render an utterance offline, exactly as the player would schedule it (same
+ * grains, filters, makeup and compressor), for listening checks. Mono.
+ * Nothing is played, recorded or stored here; the caller decides what to do
+ * with the samples.
+ */
+export async function renderUtterance(input: Utterance, sampleRate = 44100, volume = 0.5): Promise<AudioBuffer> {
+  const u = boundUtterance(input);
+  const ctx = new OfflineAudioContext(1, Math.ceil(sampleRate * (u.durationMs / 1000 + 0.15)), sampleRate);
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14;
+  comp.ratio.value = 6;
+  const master = ctx.createGain();
+  master.gain.value = volume;
+  master.connect(comp).connect(ctx.destination);
+  schedule(ctx, master, noiseBuffer(ctx), u, 0.03);
+  return ctx.startRendering();
 }
