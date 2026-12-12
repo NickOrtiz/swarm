@@ -716,7 +716,15 @@ export class MoteBody implements Embodiment, AudioReactive {
       this.markRoles = null;
     }
     const raw = this.currentPose();
-    const pose = this.markAmt > 0.001 && raw.sign > 0 ? { ...raw, sign: raw.sign * (1 - this.markAmt) } : raw;
+    // A mark on its way (or showing) takes the place of any sign from the start, so the dots
+    // never begin a caption only to abandon it for the logo (that read as a flash). Until the
+    // mark has formed, a little of the discovery dim is held, so the light glides into the logo
+    // instead of surging past it.
+    const markHold = this.markWant > 0 ? 1 : this.markAmt;
+    const pose =
+      markHold > 0.001
+        ? { ...raw, sign: raw.sign * (1 - markHold), dim: this.markWant > 0 ? Math.max(raw.dim, 0.35 * (1 - this.markAmt)) : raw.dim }
+        : raw;
     this.lastPose = pose;
     // The search wave starts from the centre whenever it begins (not mid-way through a cycle).
     if (pose.wave > 0.01 && this.waveWas <= 0.01) this.waveStart = this.time;

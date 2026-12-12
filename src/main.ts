@@ -293,7 +293,13 @@ const stageTuning: LabStageTuning = {
 mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoice), stage: stageTuning });
 setLab(labOpen);
 
-const surface = new CanvasSurface(habitat.canvas, (w, h) => world.setViewport(w, h));
+// Resizing a canvas clears it: draw again at once, so no frame ever shows an empty stage.
+let drawNow: (() => void) | null = null;
+const surface = new CanvasSurface(habitat.canvas, (w, h) => {
+  world.setViewport(w, h);
+  drawNow?.();
+});
+drawNow = () => renderMote(surface.ctx, world.body, surface.width, surface.height);
 bindPointer(habitat.stage, (p) => world.pointer(p));
 // Timers keep wall-clock time; check them even while the tab is hidden (the animation loop pauses then).
 world.play.restore();
@@ -334,7 +340,7 @@ world.onChange(() => storage.setItem(TUNING_KEY, JSON.stringify(world.getTuning(
 
 startLoop((dt) => {
   world.tick(dt);
-  renderMote(surface.ctx, world.body, surface.width, surface.height);
+  drawNow!();
 });
 
 // ?scenario=<id> autoplays a fixture (reproducible demos); otherwise the boot

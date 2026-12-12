@@ -111,16 +111,26 @@ describe('no flash from retrieval to the answer (the camera never moves)', () =>
     w.dispatch({ type: 'command.wake' });
     for (let i = 0; i < 300; i++) w.tick(16);
     w.setResearchEnabled(true);
+    // Everything drawn: dot cores and glows, links, the result dot's halo and core, the aura.
     const light = () => {
       const plan = planMote(w.body, 800, 800);
-      return plan.dots.reduce((a, d) => a + d.alpha * d.r * d.r, 0) + (plan.result ? plan.result.core.alpha * plan.result.core.r ** 2 : 0);
+      const dots = plan.dots.reduce((a, d) => a + d.alpha * d.r * d.r + (d.glowAlpha * d.glowR * d.glowR) / 30, 0);
+      const links = plan.links.buckets.reduce((a, k) => a + (k.alpha * k.segs.length) / 4, 0);
+      const r = plan.result;
+      const result = r ? r.core.alpha * r.core.r ** 2 + (r.halo ? (r.halo.alpha * r.halo.r ** 2) / 30 : 0) : 0;
+      return dots + links + result + (plan.aura ? plan.aura.alpha * 1000 : 0);
     };
+    const visible = () => w.body.particles.reduce((a, p) => a + p.vis, 0) / w.body.particles.length;
     const resting = light();
     w.submitPrompt('tell me about pepsi');
     let max = 0;
     let maxZoom = 1;
     let prev = resting;
     let jump = 0;
+    let presentedAt = -1;
+    let atPresent = 0;
+    let minAfter = Infinity;
+    let minVisible = 1;
     for (let t = 0; t < 16000; t += 16) {
       w.tick(16);
       if (t % 160 === 0) await new Promise((r) => setTimeout(r, 0));
@@ -129,10 +139,21 @@ describe('no flash from retrieval to the answer (the camera never moves)', () =>
       jump = Math.max(jump, Math.abs(l - prev) / prev);
       prev = l;
       maxZoom = Math.max(maxZoom, w.body.camera.zoom);
+      if (presentedAt < 0 && w.snapshot().state === 'presenting') {
+        presentedAt = t;
+        atPresent = l;
+      }
+      if (presentedAt >= 0 && t - presentedAt < 3000) {
+        minAfter = Math.min(minAfter, l);
+        minVisible = Math.min(minVisible, visible());
+      }
     }
     expect(w.brandShown).toBeNull(); // the whole moment played out
     expect(maxZoom).toBeLessThan(1.01);
     expect(max / resting).toBeLessThan(1.8); // was ~4× with the zoom
     expect(jump).toBeLessThan(0.12); // no frame-to-frame flash
+    // No dip on the way into the logo: the dots never half-form a caption and blink out first.
+    expect(minAfter / atPresent).toBeGreaterThan(0.75);
+    expect(minVisible).toBeGreaterThan(0.75);
   });
 });

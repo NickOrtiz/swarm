@@ -35,7 +35,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .stage canvas { display: block; width: 100%; height: 100%; }
 
 .habitat-bar { border-top: 1px solid var(--line); padding: 10px 16px 12px; display: grid; gap: 8px; }
-.readout { display: flex; gap: 12px; align-items: baseline; min-height: 1.6em; }
+/* A fixed height: a long reply scrolls here instead of growing the bar, which would shrink the
+   stage (resizing a canvas clears it: all of Mote's dots blinked out and back in). */
+.readout { display: flex; gap: 12px; align-items: baseline; line-height: 1.5; height: 4.5em; overflow-y: auto; }
 .sign { font: 500 13px var(--mono); letter-spacing: 0.12em; color: var(--accent); }
 .readable { margin: 0; color: var(--text); }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

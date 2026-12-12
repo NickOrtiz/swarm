@@ -203,11 +203,17 @@ check('conversation panel shows both turns, labeled scripted', (await ev('(() =>
 await until('swarm.snapshot().state === "idle"', 8000);
 // ── Knowledge (M5): real local search over the labeled fixture vault ──
 check('fixture vault labeled in the Habitat', (await ev('[...document.querySelectorAll(".chip, .chip-btn")].some((c) => /fixture vault \\(13\\)/.test(c.textContent))')) === true);
+// The stage must not change size when a long reply appears (resizing clears the canvas: a flash).
+await ev(`(() => { const c = document.querySelector('.stage canvas'); window.__stageResizes = 0; window.__stageObs = new ResizeObserver(() => window.__stageResizes++); window.__stageObs.observe(c); return true; })()`);
+await sleep(100);
+await ev('window.__stageResizes = 0');
 await send_('What does array_merge do with numeric keys?');
 check('missing topic → search spin', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "search"', 2000)));
 check('missing topic → shrug, nothing faked', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.variant === "none"', 4000)));
 check('missing topic → honest reply, no sources', Boolean(await until('(() => { const l = [...document.querySelectorAll(".convo li")].at(-1); return l && /found (nothing|only loose matches)/.test(l.textContent) && !l.querySelector(".citations"); })()', 4000)));
 await until('swarm.snapshot().state === "idle"', 12000);
+check('stage keeps its size through a long reply (no canvas clear)', (await ev('window.__stageResizes')) === 0, `${await ev('window.__stageResizes')} resize(s)`);
+await ev('window.__stageObs.disconnect()');
 const t0 = Date.now();
 await send_('How do I fix a blurry canvas');
 check('known question → zooms on the real note id', Boolean(await until('swarm.snapshot().current && swarm.snapshot().current.kind === "discover" && swarm.snapshot().current.referenceId === "kb-canvas-hidpi"', 5000)));
