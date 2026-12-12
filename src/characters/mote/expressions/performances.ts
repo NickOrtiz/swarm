@@ -69,6 +69,10 @@ export interface Pose {
   wave: number;
   /** 0..1 — reaching outward: a few feeler dots stretch out of the body (research outside the notes). */
   reach: number;
+  /** 0..1 — finders: a handful of dots hop from spot to spot through the body, lighting each spot they check. */
+  finders: number;
+  /** 0..1 — the other finders (or feelers) rush to the dot that found it and circle it. */
+  gather: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -104,6 +108,8 @@ export const NEUTRAL: Pose = {
   orbit: 0,
   wave: 0,
   reach: 0,
+  finders: 0,
+  gather: 0,
 };
 
 export interface PerformanceContext {
@@ -665,26 +671,28 @@ function gamePose(ctx: PerformanceContext): Pose {
 
 /**
  * Searching its own knowledge (director direction, 2026-12-12: Mote as a universe of
- * information): the body settles and a wave of light runs out from the centre through its
- * dots and links, again and again, as it looks through what it holds. Outside the notes
- * (research), it reaches out instead: a few feeler dots stretch out of the body while a
- * fainter wave keeps going.
+ * information): the body settles and finders, a handful of bright dots, hop from spot to spot
+ * through it, each spot lighting as it is checked, while a faint wave of light runs out from
+ * the centre. Outside the notes (research), feelers reach out of the body instead and sweep
+ * around, feeling for something.
  */
 function searchPose(ctx: PerformanceContext): Pose {
   const t = ctx.elapsed;
   const wave = seg(t, 0.05, 0.4);
   if (ctx.intent.variant === 'external') {
-    return { ...NEUTRAL, wave: 0.45 * wave, reach: seg(t, 0.15, 0.9), sx: 0.97, sy: 0.97, oy: -0.04 * seg(t, 0, 0.6), liveliness: 0.45, brightness: 0.86 };
+    return { ...NEUTRAL, wave: 0.3 * wave, reach: seg(t, 0.15, 0.9), sx: 0.97, sy: 0.97, oy: -0.04 * seg(t, 0, 0.6), liveliness: 0.45, brightness: 0.86 };
   }
-  return { ...NEUTRAL, wave, sx: 1 - 0.05 * wave, sy: 1 - 0.05 * wave, liveliness: 0.35, brightness: 0.88, breathe: 0.6 };
+  return { ...NEUTRAL, wave: 0.35 * wave, finders: seg(t, 0.1, 0.6), dim: 0.6 * seg(t, 0.1, 0.6), sx: 1 - 0.05 * wave, sy: 1 - 0.05 * wave, liveliness: 0.35, brightness: 0.88, breathe: 0.6 };
 }
 
 /**
- * Retrieval result. Found: the wave gives way; the dot holding the answer (an actual result
- * id) lights up where it is, with the other matches, joined into a constellation by bright
- * links, while the rest dim. No camera move: contrast, not size. From outside (research), the
- * feeler that reached out comes back carrying it.
- * None: the wave fades with nothing lit, then a small shrug. No fake highlight.
+ * Retrieval result. Found: the dot that holds the answer (an actual result id, the same dot
+ * every time) flares; the finders rush over and circle it (the discovery dance); then it is
+ * drawn into the centre, where the answer is presented, and they go home. The other matches light up joined
+ * into a constellation by bright links, while the rest dim. No camera move: contrast, not size.
+ * From outside (research), the feeler that reached out comes back carrying it, and the other
+ * feelers gather round it the same way.
+ * None: the finders drift home with nothing lit, then a small shrug. No fake highlight.
  */
 function discoverPose(ctx: PerformanceContext): Pose {
   if (ctx.intent.variant === 'none') {
@@ -692,7 +700,8 @@ function discoverPose(ctx: PerformanceContext): Pose {
     const shrug = envelope(p, 0.35, 0.5, 0.7, 0.9);
     return {
       ...NEUTRAL,
-      wave: 1 - seg(p, 0.05, 0.35),
+      wave: 0.35 * (1 - seg(p, 0.05, 0.35)),
+      finders: 1 - seg(p, 0.05, 0.4),
       sx: 1 + 0.15 * shrug,
       sy: 1 - 0.18 * shrug,
       oy: 0.08 * shrug,
@@ -700,13 +709,17 @@ function discoverPose(ctx: PerformanceContext): Pose {
       brightness: 0.75,
     };
   }
-  // Found: open-ended; holds while the result is read. One last wave, then the constellation.
+  // Found: open-ended; holds while the result is read. Stop and flare, gather round, draw it in.
   const t = ctx.elapsed;
+  const outside = ctx.intent.referenceId?.startsWith('src-') ?? false;
   return {
     ...NEUTRAL,
-    wave: 0.7 * (1 - seg(t, 0.2, 0.8)),
-    reach: ctx.intent.referenceId?.startsWith('src-') ? 1 - seg(t, 0.1, 1.3) : 0, // the feeler comes home slowly, carrying it
-    highlight: seg(t, 0.25, 0.7),
+    wave: 0.35 * (1 - seg(t, 0.1, 0.5)),
+    reach: outside ? 1 - seg(t, 0.9, 1.9) : 0, // the feeler comes home slowly, carrying it
+    finders: outside ? 0 : 1 - seg(t, 1.6, 2.3),
+    gather: seg(t, 0.1, 0.6) * (1 - seg(t, 1.6, 2.3)),
+    highlight: seg(t, 0.05, 0.35),
+    highlightPull: seg(t, 0.9, 1.8),
     dim: 0.75 * seg(t, 0.4, 0.9),
     liveliness: 0.45,
     brightness: 0.95,
@@ -1248,7 +1261,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest', 'spikes', 'orbit', 'wave', 'reach'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest', 'spikes', 'orbit', 'wave', 'reach', 'finders', 'gather'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // A face fades out of the old pose rather than switching to another mid-fade.

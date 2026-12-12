@@ -24,7 +24,7 @@ describe('reaching outward and bringing something back', () => {
     b.perform(intent({ kind: 'search', variant: 'external' }));
     step(b, 1500);
     const feelers = b.reaching;
-    expect(feelers.length).toBe(4);
+    expect(feelers.length).toBe(7);
     const c = b.center;
     for (const id of feelers) {
       const p = b.particles[id]!;

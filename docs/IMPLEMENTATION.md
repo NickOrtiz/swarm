@@ -1187,3 +1187,22 @@ Director feedback: a visible flash between retrieval and the brand logo, worry a
 **Found on the way:** a headless Chrome left over from a smoke run that crashed early in the session (port 9333) had been loading the machine. Earlier "failures" (scenario test timeouts, one smoke failure) came from that, not from the code.
 
 **Not verified:** in motion in a real window, over video, in WebGL. Whether the wave reads on camera at Stage scale, and whether 1.5 s per wave feels like thinking or like a scanner.
+
+### The flash before the logo was the page, not the dots (2026-12-12)
+
+Director: all dots vanished at once and dropped back in, just before the logo. Recorded frame by frame in headless Chrome: the body's motion and light were continuous, but at the moment of the answer the readable line under the stage (`#readable`) wrapped from one line to three, the bar grew 41 px and the stage canvas shrank (410 → 369 px tall in a 1200×800 window), and it grew back on idle. Resizing a canvas clears it; nothing was drawn until the next frame, and Mote was redrawn at a new scale. **Fix:** the readout has a fixed three-line height and scrolls (`styles.css`); `main.ts` redraws immediately on any resize. A smoke check asserts the stage keeps its size through a long reply (fails without the fix: 2 resizes; passes: 0).
+
+### Finders: you can see what it's doing (2026-12-12, director request)
+
+Director: the search didn't say what Mote was doing; it wanted more "finders", and the result pulled into the centre again.
+
+- **Searching its notes** (`Pose.finders`): ten finder dots, in the accent colour and larger, hop from spot to spot through the body (a hop ≈ 0.6 s: travel, then rest on the spot), each spot glowing while it's checked (`Particle.spark`). The rest of the body dims a little (`dim` 0.6) so they read; the wave stays, faint (0.35). Paths are deterministic (seed, time, finder index).
+- **Researching outside:** seven feelers (was four) reach out and sweep slowly around, moving in and out a little.
+- **Found** (`Pose.gather`, `highlightPull`): the note's own dot (still `knowledgeDot`, the same dot every time) flares; the finders (or feelers) rush over and circle it, the discovery dance; it is drawn into the centre (0.9–1.8 s) with them around it; then they go home and the tint or logo spreads from the centre. Still no camera move.
+- **Nothing found:** the finders drift home with nothing lit, then the shrug.
+
+**Bible (proposed wording, replaces the one above, needs your approval):** "**Discovery:** finders, a few bright dots, hop through Mote checking what it holds; when one finds it, the others gather and circle the dot holding the answer, and it is drawn into Mote's centre, joined to related matches by brighter links. Searching outside its notes, feelers reach out and sweep; one comes back carrying the source. No camera moves. Real retrievals use actual source-linked dots."
+
+**Verified:** `tests/communication.test.ts`: ten finders travel (>0.8 units each in 1.6 s), check over 15 different spots, never more lit spots than finders; found: finders gather within 0.3 of the answer by 0.7 s, it is within 0.2 of the centre by 2 s, finders gone by 3.5 s, no zoom; the same note still lights the same dot. `tests/inner-universe.test.ts`: seven feelers. `pnpm check`: 465 pass, 2 skipped. Headless stills at 3× of the search, gather and centred answer.
+
+**Not verified:** the motion in a real window (stills only); whether ten finders at this hop speed feel like searching rather than fireflies; on the Stage over video. Smoke check "cursor sweep → curious" failed in three runs on this branch but passes when that step runs alone; probably a timing race at boot (possibly load from the extra headless Chromes I ran), not yet settled.

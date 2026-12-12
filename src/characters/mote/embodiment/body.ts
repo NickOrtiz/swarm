@@ -78,8 +78,13 @@ const WAVE_PERIOD = 1.5;
 const WAVE_REACH = 1.3;
 const WAVE_WIDTH = 0.2;
 /** Reaching outward (external research): how many feeler dots, and how far out they go. */
-const REACH_COUNT = 4;
+const REACH_COUNT = 7;
 const REACH_OUT = 1.25;
+/** Finders (searching its own notes): how many dots hop through the body, and a hop's length (s). */
+const FINDER_COUNT = 10;
+const FINDER_HOP_S = 0.62;
+/** The part of a hop spent travelling; the rest is spent at the spot, checking it. */
+const FINDER_TRAVEL = 0.55;
 /** A one-off ripple (knowledge saved): speed (units/s) and life (s). */
 const RIPPLE_SPEED = 1.7;
 const RIPPLE_LIFE = 1.5;
@@ -342,6 +347,9 @@ export class MoteBody implements Embodiment, AudioReactive {
   perform(intent: ExpressionIntent): void {
     if (this.disposed) return;
     this.perf = this.newPerformance(intent);
+    // The dot that found it stops where it is (it is drawn into the centre from there).
+    const found = this.particles[this.perf.highlightId];
+    this.foundAt = found ? { x: found.x - this.center.x, y: found.y - this.center.y } : null;
     if (intent.focus) this.setFocus(intent.focus);
   }
 
@@ -573,6 +581,14 @@ export class MoteBody implements Embodiment, AudioReactive {
   private ripples: { id: number; start: number }[] = [];
   private reachIds: number[] = [];
   private reachSeenAt = -Infinity;
+  private finderIds: number[] = [];
+  private finderSeenAt = -Infinity;
+  private findersStart = 0;
+  private findersWas = 0;
+  /** Each finder's current hop: where it left from, the dot it is heading to, and which hop it is. */
+  private finderHops: { fx: number; fy: number; toId: number; n: number }[] = [];
+  /** Where the dot that found it was (from the centre) when it stopped, so it holds there. */
+  private foundAt: { x: number; y: number } | null = null;
 
   /**
    * A ripple of light from one dot outward along the body: knowledge settling in (a note saved).
@@ -596,6 +612,16 @@ export class MoteBody implements Embodiment, AudioReactive {
   /** Feeler dots reaching out right now (for renderers and tests). */
   get reaching(): number[] {
     return this.lastPose.reach > 0.05 ? this.reachIds : [];
+  }
+
+  /** How far the finders are out searching (0..1), for renderers. */
+  get findersAmount(): number {
+    return this.lastPose.finders;
+  }
+
+  /** Finder dots searching through the body right now (for renderers and tests). */
+  get finding(): number[] {
+    return this.lastPose.finders > 0.05 ? this.finderIds : [];
   }
 
   /** How far the dots have taken on the tint (0..1), for renderers. */
@@ -733,6 +759,15 @@ export class MoteBody implements Embodiment, AudioReactive {
       if (!this.reachIds.length || this.time - this.reachSeenAt > 2) this.reachIds = this.pickReachers();
       this.reachSeenAt = this.time;
     }
+    if (pose.finders > 0.01) {
+      if (this.findersWas <= 0.01 && (!this.finderIds.length || this.time - this.finderSeenAt > 2)) {
+        this.finderIds = this.pickFinders();
+        this.findersStart = this.time;
+        this.finderHops = [];
+      }
+      this.finderSeenAt = this.time;
+    }
+    this.findersWas = pose.finders;
     this.ripples = this.ripples.filter((r) => this.time - r.start < RIPPLE_LIFE);
     let onset = false;
     if (this.voice) {
@@ -905,6 +940,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     const w = this.camera.zoom > 1.001 ? Math.min(1, (this.camera.zoom - 1) / 1.5) : 0;
     this.camera.x = this.focus.x * w;
     this.camera.y = this.focus.y * w;
+    // Finders: where each one is now (from the centre), and the spots lit as they check them.
+    const finderAt = pose.finders > 0.001 ? this.stepFinders(reduced) : null;
+    const checked = finderAt ? this.finderSparks() : null;
+    // The dot that found it holds still; the other seekers circle it (the discovery dance).
+    const seekers = this.perf.intent.referenceId?.startsWith('src-') ? this.reachIds : this.finderIds;
+    const found = pose.gather > 0.001 ? this.particles[this.perf.highlightId] : undefined;
 
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
@@ -1111,18 +1152,43 @@ export class MoteBody implements Embodiment, AudioReactive {
         const d = Math.hypot(p.x - o.x, p.y - o.y);
         spark = Math.max(spark, (1 - age / RIPPLE_LIFE) * Math.exp(-(((d - age * RIPPLE_SPEED) / WAVE_WIDTH) ** 2)));
       }
+      const lit = checked?.get(p.id) ?? 0;
+      if (lit > spark) spark = lit;
       p.spark = spark;
       if (spark > 0) lumTarget *= 1 + 1.9 * spark;
-      // Reaching outward: a few edge dots stretch out of the body, feeling for something.
+      // Reaching outward: edge dots stretch out of the body and sweep around, feeling for something.
       if (pose.reach > 0.001) {
         const k = this.reachIds.indexOf(p.id);
         if (k >= 0) {
           const r0 = Math.hypot(p.hx, p.hy) || 1;
-          const wob = (reduced ? 0.02 : 0.08) * Math.sin(this.time * 2.3 + k * 1.7);
-          const out = (r0 + REACH_OUT * pose.reach + wob) / r0;
-          tx2 = lerp(tx2, c.x + p.hx * out, pose.reach);
-          ty2 = lerp(ty2, c.y + p.hy * out, pose.reach);
+          const m = reduced ? 0.25 : 1;
+          const wob = 0.08 * m * Math.sin(this.time * 2.3 + k * 1.7);
+          const sweep = 0.5 * m * Math.sin(this.time * 0.9 + k * 1.9);
+          const out = r0 + REACH_OUT * pose.reach * (0.95 + 0.2 * Math.sin(this.time * 1.4 + k * 2.6)) + wob;
+          const a = Math.atan2(p.hy, p.hx) + sweep * pose.reach;
+          tx2 = lerp(tx2, c.x + Math.cos(a) * out, pose.reach);
+          ty2 = lerp(ty2, c.y + Math.sin(a) * out, pose.reach);
           lumTarget *= 1 + 0.6 * pose.reach;
+        }
+      }
+      // Finders hop from spot to spot through the body; the one that found it stops where it was.
+      const fk = finderAt ? this.finderIds.indexOf(p.id) : -1;
+      if (fk >= 0) {
+        const at = p.id === this.perf.highlightId && this.foundAt ? this.foundAt : finderAt![fk]!;
+        tx2 = lerp(tx2, c.x + at.x, pose.finders);
+        ty2 = lerp(ty2, c.y + at.y, pose.finders);
+        lumTarget *= 1 + 0.9 * pose.finders;
+      }
+      // Gather: the other seekers rush to the dot that found it and circle it.
+      let gathered = 0;
+      if (found && p.id !== found.id) {
+        const k = seekers.indexOf(p.id);
+        if (k >= 0) {
+          const a = (k / seekers.length) * TAU + this.time * (reduced ? 0.6 : 2.2);
+          const r = 0.16 + 0.03 * Math.sin(this.time * 3 + k);
+          gathered = pose.gather;
+          tx2 = lerp(tx2, found.x + Math.cos(a) * r, gathered);
+          ty2 = lerp(ty2, found.y + Math.sin(a) * r * 0.8, gathered);
         }
       }
       if (p.id === this.perf.highlightId && (pose.highlight > 0 || pose.highlightPull > 0)) {
@@ -1134,6 +1200,9 @@ export class MoteBody implements Embodiment, AudioReactive {
       } else if (pose.dim > 0) {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
+      if (gathered > 0) lumTarget = Math.max(lumTarget, 1 + 0.7 * gathered);
+      // Finders stay bright while the rest of the body dims around them.
+      if (fk >= 0) lumTarget = Math.max(lumTarget, 1 + 1.4 * pose.finders);
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
       if (leak) lumTarget *= 1 + 0.5 * enc;
       if (faceRole === 1) lumTarget *= 1 + 0.8 * smileAmt;
@@ -1437,6 +1506,8 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.formationRoles = null;
     this.orbitIds = null;
     this.reachIds = [];
+    this.finderIds = [];
+    this.finderHops = [];
     this.tickRoles = null;
     this.markRoles = null;
     this.computeSpread();
@@ -1453,6 +1524,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     const ref = intent.referenceId ?? intent.requestId;
     // From outside (research): one of the feelers that reached out comes back carrying it.
     // Otherwise the dot that holds this note, the same one every time.
+    // (The finders searching the notes rush to that dot when it is found.)
     const outside = ref.startsWith('src-') && this.reachIds.length && this.time - this.reachSeenAt < 3;
     const highlightId = outside ? this.reachIds[hash(ref) % this.reachIds.length]! : this.nearCentre(hash(ref), 0.75);
     const alternateIds: number[] = [];
@@ -1602,6 +1674,92 @@ export class MoteBody implements Embodiment, AudioReactive {
       .sort((a, b) => (b.hx * fx + b.hy * fy) / d - (a.hx * fx + a.hy * fy) / d || a.id - b.id)
       .slice(0, SCOUT_COUNT)
       .map((p) => p.id);
+  }
+
+  /** Finders: dots spread around the middle of the body, one per direction (stable per body). */
+  private pickFinders(): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < FINDER_COUNT; k++) {
+      const a = (k / FINDER_COUNT) * TAU + 0.3;
+      let best = -1;
+      let bestScore = -Infinity;
+      for (const p of this.particles) {
+        const r = Math.hypot(p.hx, p.hy);
+        if (r < 0.2 || r > 0.75 || out.includes(p.id) || p.id === this.ballId) continue;
+        const s = (p.hx * Math.cos(a) + p.hy * Math.sin(a)) / r - Math.abs(r - 0.45);
+        if (s > bestScore) {
+          bestScore = s;
+          best = p.id;
+        }
+      }
+      if (best >= 0) out.push(best);
+    }
+    return out;
+  }
+
+  /**
+   * Advance each finder along its hops (deterministic: time, seed and finder index) and return
+   * where each one is, from the centre. A hop travels for the first part, then rests on the spot
+   * it is checking. Each next spot is a dot a moderate step away, so finders roam the body.
+   */
+  private stepFinders(reduced: boolean): { x: number; y: number }[] {
+    const n = this.particles.length;
+    const spot = (id: number) => {
+      const q = this.particles[id]!;
+      const k = this.spreadFactor[id] ?? 1;
+      return { x: q.hx * k, y: q.hy * k };
+    };
+    const hopLen = FINDER_HOP_S * (reduced ? 1.8 : 1);
+    return this.finderIds.map((id, k) => {
+      const period = hopLen * (0.85 + 0.3 * hash01(k, this.seed ^ 0x51d));
+      const tau = this.time - this.findersStart + (k / Math.max(1, this.finderIds.length)) * period;
+      const hop = Math.floor(tau / period);
+      let h = this.finderHops[k];
+      if (!h) {
+        const s = spot(id);
+        h = this.finderHops[k] = { fx: s.x, fy: s.y, toId: id, n: hop - 1 };
+      }
+      while (h.n < hop) {
+        // Leave from where it was heading; pick the next spot: the candidate nearest a stride away.
+        const from = spot(h.toId);
+        let best = h.toId;
+        let bestErr = Infinity;
+        for (let c = 0; c < 6; c++) {
+          const cand = Math.floor(hash01(h.n * 6 + c + 1, (this.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0) * n) % n;
+          const s = spot(cand);
+          const err = Math.abs(Math.hypot(s.x - from.x, s.y - from.y) - (reduced ? 0.25 : 0.45));
+          if (err < bestErr && Math.hypot(s.x, s.y) < 1.05) {
+            bestErr = err;
+            best = cand;
+          }
+        }
+        h.fx = from.x;
+        h.fy = from.y;
+        h.toId = best;
+        h.n++;
+      }
+      const u = smooth(Math.min(1, (tau / period - hop) / FINDER_TRAVEL));
+      const to = spot(h.toId);
+      return { x: lerp(h.fx, to.x, u), y: lerp(h.fy, to.y, u) };
+    });
+  }
+
+  /** The spots finders are checking right now: lit while a finder rests there, fading as it leaves. */
+  private finderSparks(): Map<number, number> {
+    const out = new Map<number, number>();
+    const amt = this.lastPose.finders;
+    const hopLen = FINDER_HOP_S * (this.tuning.reducedMotion ? 1.8 : 1);
+    this.finderIds.forEach((_, k) => {
+      const h = this.finderHops[k];
+      if (!h) return;
+      const period = hopLen * (0.85 + 0.3 * hash01(k, this.seed ^ 0x51d));
+      const tau = this.time - this.findersStart + (k / Math.max(1, this.finderIds.length)) * period;
+      const u = tau / period - Math.floor(tau / period);
+      const resting = u < FINDER_TRAVEL ? 0 : Math.sin(((u - FINDER_TRAVEL) / (1 - FINDER_TRAVEL)) * Math.PI);
+      const v = 0.8 * amt * resting;
+      if (v > (out.get(h.toId) ?? 0)) out.set(h.toId, v);
+    });
+    return out;
   }
 
   /** Feelers: edge dots spread around the body, starting up and to the sides (stable per body). */

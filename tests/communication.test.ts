@@ -297,21 +297,29 @@ describe('retrieval performance (proposal, mock preview)', () => {
   const discover = (ref: string, alternates = 0) =>
     ({ requestId: `d-${ref}`, kind: 'discover', intensity: 0.8, referenceId: ref, alternates, mock: true }) as const;
 
-  it('search sends waves through itself; discover lights a stable dot in place, with no camera move', () => {
+  it('search sends finders through itself; discover lights a stable dot, with no camera move', () => {
     const body = new MoteBody(3);
     body.setViewport(1200, 800);
     body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
     step(body, 1000);
-    // A wavefront: at any moment some dots glow as it passes, the rest don't (a ring of light,
-    // not a blanket), and over a cycle it reaches every part of the body.
+    // Finders hop from spot to spot: a few spots lit at a time (each one being checked), many
+    // different spots over a second and a half, and the finders really travel.
+    const finders = body.finding;
+    expect(finders.length).toBe(10);
     const touched = new Set<number>();
+    const before = finders.map((id) => ({ ...body.particles[id]! }));
+    let moved = 0;
     for (let f = 0; f < 100; f++) {
+      const prev = finders.map((id) => ({ x: body.particles[id]!.x, y: body.particles[id]!.y }));
       step(body, 16);
+      finders.forEach((id, i) => (moved += Math.hypot(body.particles[id]!.x - prev[i]!.x, body.particles[id]!.y - prev[i]!.y)));
       const lit = body.particles.filter((p) => p.spark > 0.5);
-      expect(lit.length / body.particles.length).toBeLessThan(0.6);
+      expect(lit.length).toBeLessThanOrEqual(finders.length);
       lit.forEach((p) => touched.add(p.id));
     }
-    expect(touched.size / body.particles.length).toBeGreaterThan(0.9);
+    expect(before.length).toBe(finders.length);
+    expect(touched.size).toBeGreaterThan(15);
+    expect(moved / finders.length).toBeGreaterThan(0.8);
     body.perform(discover('note-a', 2));
     step(body, 16);
     const id = body.highlightId;
@@ -331,6 +339,30 @@ describe('retrieval performance (proposal, mock preview)', () => {
     step(again, 16);
     expect(again.highlightId).toBe(id); // same result → same dot
     expect(again.knowledgeDot('note-a')).toBe(id); // the dot that holds that note
+  });
+
+  it('found: the finders rush to the answer and circle it, then it is drawn into the centre', () => {
+    const body = new MoteBody(3);
+    body.setViewport(1200, 800);
+    body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
+    step(body, 1500);
+    const finders = body.finding;
+    body.perform(discover('note-a', 2));
+    step(body, 16);
+    const id = body.highlightId;
+    const at = () => body.particles[id]!;
+    const toCentre = () => Math.hypot(at().x - body.center.x, at().y - body.center.y);
+    const spread = () => finders.reduce((s, f) => s + Math.hypot(body.particles[f]!.x - at().x, body.particles[f]!.y - at().y), 0) / finders.length;
+    const startCentre = toCentre();
+    const startSpread = spread();
+    step(body, 700);
+    expect(spread()).toBeLessThan(Math.min(0.3, startSpread * 0.5)); // gathered round it
+    step(body, 1300);
+    expect(toCentre()).toBeLessThan(Math.min(0.2, startCentre)); // drawn into the middle
+    step(body, 1500);
+    expect(body.finding).toEqual([]); // the finders went home
+    expect(body.highlightAmount).toBeGreaterThan(0.9);
+    expect(body.camera.zoom).toBeLessThan(1.01);
   });
 
   it('nothing found: no fake highlight, no zoom', () => {
