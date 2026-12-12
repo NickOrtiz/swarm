@@ -32,6 +32,7 @@ import { TunerTracker, type TunerReading } from '../perception/pitch';
 import { MoodTracker } from '../perception/music-mood';
 import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
 import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
+import { answerIsAbout, brandIn, hexRgb, type BrandScheme } from '../culture/brands';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
@@ -211,6 +212,10 @@ export class World implements LabWorld {
   private nameListenError: string | null = null;
   /** Heard just the name: waiting (runtime ms) for the rest of the request. */
   private nameWaitUntil: number | null = null;
+  /** A brand named in the pending request: if the answer is about it, the dots take its colours. */
+  private brandAsk: { id: string; brand: BrandScheme } | null = null;
+  /** The brand Mote is showing now (for indicators and tests), or null. */
+  brandShown: BrandScheme | null = null;
   /** The last request heard after the name, for the readable line (text only, never audio). */
   private lastHeard: { text: string; at: number } | null = null;
   readonly conversation: ConversationEntry[] = [];
@@ -451,6 +456,8 @@ export class World implements LabWorld {
     this.guest?.reset();
     this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID] });
     this.body = new MoteBody(seed, this.tuning);
+    this.brandShown = null;
+    this.brandAsk = null;
     this.body.setViewport(this.viewport.w, this.viewport.h);
     this.text = new TextEmbodiment(MOTE.displayName);
     this.text.onLine((l) => this.textL.forEach((f) => f(l.text, l.kind)));
@@ -485,6 +492,8 @@ export class World implements LabWorld {
           this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.guest?.reset();
         }
+        // Done presenting (or interrupted): the brand colours fade back to Mote's own.
+        if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.brandShown) this.showBrand(null);
         // Awake again (woken, resumed from privacy stop): listen for the name again if the owner said so.
         if (e.type === 'transition' && e.to !== 'stopped' && e.to !== 'dormant') this.ensureListener();
         this.traceL.forEach((f) => f(e));
@@ -638,6 +647,13 @@ export class World implements LabWorld {
       this.recordingEvents.push({ at: Math.round(this.runtime.snapshot().now - this.recordStart), event });
     }
     this.runtime.dispatch(event);
+    if (event.type === 'request.result' && this.brandAsk?.id === event.requestId) {
+      const { brand } = this.brandAsk;
+      this.brandAsk = null;
+      const r = event.result;
+      // Only once the answer is actually about the brand (and Mote is presenting it).
+      if (r.tone !== 'error' && this.runtime.snapshot().state === 'presenting' && answerIsAbout(brand, `${r.caption ?? ''} ${r.message}`)) this.showBrand(brand);
+    }
     if (event.type === 'privacy.resume') {
       // Context updates are ignored while stopped; bring the runtime up to date.
       this.contextSent = '';
@@ -947,6 +963,8 @@ export class World implements LabWorld {
     if (this.player) return 'Stop the scenario first.';
     if (this.runtime.snapshot().state === 'stopped') return 'Paused for privacy. Resume first.';
     const id = `req-${++this.requestCounter}`;
+    const brand = brandIn(text);
+    this.brandAsk = brand ? { id, brand } : null;
     this.log({ role: 'owner', text, via });
     this.dispatch({ type: 'request.start', requestId: id, via });
     if (this.runtime.snapshot().pendingRequest !== id) return 'Busy with something important (warning). Dismiss it first.';
@@ -1642,6 +1660,14 @@ export class World implements LabWorld {
     if (!retrieved.includes(id) && !cited) return null;
     const n = this.vault?.index.notes.get(id);
     return n ? { title: n.title, path: n.path, status: n.status, fixture: n.fixture, text: plain(n.body) } : null;
+  }
+
+  // ── brand colours: thinking about a brand, shown in colour only ─────────
+
+  /** Tint Mote's dots in a brand's colours while it presents (null: back to its own). */
+  private showBrand(brand: BrandScheme | null): void {
+    this.brandShown = brand;
+    this.body.setTint(brand ? brand.colors.map((c) => ({ rgb: hexRgb(c.hex), weight: c.weight })) : null);
   }
 
   // ── answering to its name ────────────────────────────────────────────────

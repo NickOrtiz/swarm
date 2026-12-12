@@ -481,6 +481,43 @@ export class MoteBody implements Embodiment, AudioReactive {
     return this.formationRoles;
   }
 
+  // ── tint: the dots take on someone else's colours (a brand Mote is thinking about) ──
+  private tintColors: { rgb: readonly [number, number, number]; weight: number }[] = [];
+  private tintWant = 0;
+  private tintAmt = 0;
+
+  /**
+   * Colour the dots in a scheme (each dot takes one colour, by weight), or null to fade back to
+   * Mote's own. Colour only: the body, its shape and motion stay Mote's.
+   */
+  setTint(colors: readonly { rgb: readonly [number, number, number]; weight: number }[] | null): void {
+    const list = (colors ?? []).filter((c) => c.weight > 0 && c.rgb.every((v) => Number.isFinite(v)));
+    if (list.length) this.tintColors = list.map((c) => ({ rgb: c.rgb.map((v) => Math.max(0, Math.min(255, Math.round(v)))) as unknown as readonly [number, number, number], weight: c.weight }));
+    this.tintWant = list.length ? 1 : 0;
+  }
+
+  /** How far the dots have taken on the tint (0..1), for renderers. */
+  get tintAmount(): number {
+    return this.tintColors.length ? this.tintAmt : 0;
+  }
+
+  /** The tint's main colour (the largest share), or null. */
+  get tintLead(): readonly [number, number, number] | null {
+    if (!this.tintColors.length || this.tintAmt < 0.005) return null;
+    return this.tintColors.reduce((a, c) => (c.weight > a.weight ? c : a)).rgb;
+  }
+
+  /** The tint colour of a dot (stable per dot), or null. */
+  tintColor(id: number): readonly [number, number, number] | null {
+    if (!this.tintColors.length || this.tintAmt < 0.005) return null;
+    const total = this.tintColors.reduce((s, c) => s + c.weight, 0);
+    let h = hash01(id, 0x7b1d) * total;
+    for (const c of this.tintColors) {
+      if ((h -= c.weight) < 0) return c.rgb;
+    }
+    return this.tintColors[this.tintColors.length - 1]!.rgb;
+  }
+
   /** The tuner's current note (from the host's pitch tracking), or null when nothing is heard. */
   setTuner(t: { label: string; cents: number; inTune: boolean } | null): void {
     this.tuner = t;
@@ -657,6 +694,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
     this.highlightAmount += (pose.highlight - this.highlightAmount) * Math.min(1, dt * 6);
     this.brightness += (pose.brightness - this.brightness) * Math.min(1, dt * 4);
+    // Tint: in over ~0.8 s (dots catching the idea), back out over ~1.5 s.
+    this.tintAmt += (this.tintWant - this.tintAmt) * Math.min(1, dt * (this.tintWant > this.tintAmt ? 3.5 : 2));
+    if (this.tintWant === 0 && this.tintAmt < 0.002) {
+      this.tintAmt = 0;
+      this.tintColors = [];
+    }
 
     const cos = Math.cos(this.tilt);
     const sin = Math.sin(this.tilt);

@@ -196,6 +196,28 @@ export function tunerColor(cents: number): RGB {
   return mix(TUNER_YELLOW, TUNER_RED, (off - 20) / 25);
 }
 
+/**
+ * A tint colour as it shows on Mote's dark field: dark colours (a navy, a deep purple) are lifted
+ * to a readable lightness, keeping their hue and saturation; light ones are unchanged.
+ */
+export function onDark(rgb: readonly number[], minLightness = 0.56): RGB {
+  const [r, g, b] = [rgb[0]! / 255, rgb[1]! / 255, rgb[2]! / 255];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (l >= minLightness) return [rgb[0]!, rgb[1]!, rgb[2]!];
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let hue = 0;
+  if (d !== 0) hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const L = minLightness;
+  const c = (1 - Math.abs(2 * L - 1)) * s;
+  const x = c * (1 - Math.abs((hue % 2) - 1));
+  const m = L - c / 2;
+  const [r1, g1, b1] = hue < 1 ? [c, x, 0] : hue < 2 ? [x, c, 0] : hue < 3 ? [0, c, x] : hue < 4 ? [0, x, c] : hue < 5 ? [x, 0, c] : [c, 0, x];
+  return [Math.round((r1 + m) * 255), Math.round((g1 + m) * 255), Math.round((b1 + m) * 255)];
+}
+
 const LINK_BUCKETS = 5;
 const MAX_LINKS = 3;
 
@@ -216,7 +238,11 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   let aura: AuraDraw | null = null;
   const fAmt = body.formationAmount;
   const fGlow = body.formationGlow;
-  const auraRgb = fGlow ? mix(palette.cool, fGlow, fAmt) : palette.cool;
+  const tAmt = body.tintAmount;
+  // A tint (a brand Mote is thinking about) colours the aura towards its main colour.
+  const tintAura = tAmt > 0.01 ? body.tintLead : null;
+  const baseAura = tintAura ? mix(palette.cool, onDark(tintAura), 0.6 * tAmt) : palette.cool;
+  const auraRgb = fGlow ? mix(baseAura, fGlow, fAmt) : baseAura;
   if (look.glow > 0.01 || fAmt > 0.01) {
     // A guest's light swells with its voice.
     const fv = body.formationVoice;
@@ -308,7 +334,10 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     const guestRgb = fAmt > 0.01 ? body.formationColor(p.id) : null;
     // Quantized blend so the canvas glow-sprite cache stays small during the crossfade.
     const isNeedle = p.id === needleId && needleRgb !== null;
-    const rgb = isNeedle ? needleRgb : guestRgb ? mix(tones[ti]!, guestRgb, Math.round(fAmt * 10) / 10) : tones[ti]!;
+    const tintRgb = tAmt > 0.01 ? body.tintColor(p.id) : null;
+    // Quantized like the guest blend, so the canvas glow-sprite cache stays small.
+    const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), Math.round(tAmt * 10) / 10) : tones[ti]!;
+    const rgb = isNeedle ? needleRgb : guestRgb ? mix(own, guestRgb, Math.round(fAmt * 10) / 10) : own;
     // The needle glows in its own colour, like the neon dots.
     const neon = ti >= COOL_STEPS || isNeedle;
     // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
