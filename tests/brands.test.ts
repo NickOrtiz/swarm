@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TUNING, MoteBody, planMote } from '../src/characters/mote';
 import { onDark } from '../src/characters/mote/embodiment/render-plan';
-import { answerIsAbout, BRANDS, brandIn, hexRgb } from '../src/culture/brands';
+import { answerIsAbout, BANDS, BRANDS, brandIn, FILMS, hexRgb, SCHEMES } from '../src/culture/brands';
 import { loadFixtureVault } from '../src/app/fixture-vault';
 import { LocalInbox } from '../src/app/inbox';
 import { World } from '../src/app/world';
@@ -45,6 +45,36 @@ describe('brand colour schemes', () => {
     const pepsi = BRANDS.find((b) => b.id === 'pepsi')!;
     expect(answerIsAbout(pepsi, 'Pepsi is a carbonated soft drink.')).toBe(true);
     expect(answerIsAbout(pepsi, 'I found nothing on that.')).toBe(false);
+  });
+
+  it('films and bands: small lists of their own, ids unique across everything', () => {
+    expect(FILMS.length).toBeLessThanOrEqual(10);
+    expect(BANDS.length).toBeLessThanOrEqual(10);
+    expect(new Set(SCHEMES.map((b) => b.id)).size).toBe(SCHEMES.length);
+    for (const b of [...FILMS, ...BANDS]) for (const a of b.aliases) expect(a).toBe(a.toLowerCase());
+  });
+
+  it.each([
+    ['tell me about the Matrix movie', 'the-matrix'],
+    ['who directed The Terminator', 'terminator'],
+    ['what is HAL 9000', '2001-a-space-odyssey'],
+    ['look up Slayer the band', 'slayer'],
+    ['tell me about Metallica', 'metallica'],
+    ['when did AC/DC form', 'ac-dc'],
+    ['tell me about Pink Floyd', 'pink-floyd'],
+  ])('“%s” names %s', (text, id) => {
+    expect(brandIn(text)?.id).toBe(id);
+  });
+
+  it('an everyday word only counts when the answer is about the film or band', () => {
+    const find = (id: string) => SCHEMES.find((b) => b.id === id)!;
+    expect(answerIsAbout(find('the-matrix'), 'The Matrix is a 1999 science fiction film directed by the Wachowskis.')).toBe(true);
+    expect(answerIsAbout(find('the-matrix'), 'In mathematics, a matrix is a rectangular array of numbers.')).toBe(false);
+    expect(answerIsAbout(find('terminator'), 'In genetics, a terminator is a sequence that marks the end of a gene.')).toBe(false);
+    expect(answerIsAbout(find('nirvana'), 'Nirvana was an American rock band formed in Aberdeen, Washington.')).toBe(true);
+    expect(answerIsAbout(find('nirvana'), 'Nirvana is a concept in Indian religions.')).toBe(false);
+    expect(answerIsAbout(find('slayer'), 'Slayer was an American thrash metal band from Huntington Park.')).toBe(true);
+    expect(answerIsAbout(find('metallica'), 'Metallica is an American heavy metal band.')).toBe(true);
   });
 
   it('dark brand colours are lifted to read on the dark field, keeping their hue', () => {

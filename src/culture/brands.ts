@@ -1,8 +1,9 @@
 /**
  * Brand colour schemes, so a character can show it is thinking about a brand
- * (Mote's dots take on its colours while you read about it). Colours only: no
- * logos, marks, names-as-art or other brand assets (director decision,
- * 2026-12-11: Mote keeps its own body).
+ * (Mote's dots take on its colours while you read about it). Colours only here:
+ * logos are local, git-ignored marks (see brand-marks.ts). Besides companies,
+ * a few films and bands that fit Mote (director request, 2026-12-12), kept as
+ * their own small lists.
  *
  * Provenance: hex values are the widely published primary brand colours,
  * written from general knowledge for this demo. They are approximate and have
@@ -15,9 +16,11 @@ export interface BrandScheme {
   name: string;
   /** Lowercase words or phrases that name the brand (matched as whole words). */
   aliases: readonly string[];
+  /** What it is (default: a company). Decides which words show an answer is about it. */
+  kind?: 'company' | 'film' | 'band';
   /**
-   * The alias is also an everyday word ("slack", "amazon"): only count it when the
-   * answer reads like it is about the company (see `ABOUT_A_COMPANY`).
+   * The alias is also an everyday word ("slack", "amazon", "matrix"): only count it when the
+   * answer reads like it is about the company, film or band (see `ABOUT`).
    */
   ambiguous?: boolean;
   /** Colours as #rrggbb with their share of the dots (weights need not sum to 1). */
@@ -47,16 +50,42 @@ export const BRANDS: readonly BrandScheme[] = [
   { id: 'instagram', name: 'Instagram', aliases: ['instagram'], colors: [{ hex: '#833ab4', weight: 0.3 }, { hex: '#fd1d1d', weight: 0.35 }, { hex: '#fcaf45', weight: 0.35 }] },
 ];
 
-/** Words that make an ambiguous name read as the company ("Slack is a messaging platform…"). */
-const ABOUT_A_COMPANY = /\b(company|corporation|inc\.?|brand|software|app|platform|service|founded|headquartered|subsidiary|retailer|streaming|messaging|e-commerce|website)\b/i;
+/** Films that fit Mote (machines, minds, other worlds). Colours approximate, from general knowledge. */
+export const FILMS: readonly BrandScheme[] = [
+  { id: 'the-matrix', name: 'The Matrix', kind: 'film', aliases: ['the matrix', 'matrix'], ambiguous: true, colors: [{ hex: '#00ff41', weight: 0.7 }, { hex: '#b6ffc4', weight: 0.3 }] },
+  { id: 'terminator', name: 'The Terminator', kind: 'film', aliases: ['the terminator', 'terminator'], ambiguous: true, colors: [{ hex: '#ff1a1a', weight: 0.45 }, { hex: '#8a9099', weight: 0.55 }] },
+  { id: '2001-a-space-odyssey', name: '2001: A Space Odyssey', kind: 'film', aliases: ['2001: a space odyssey', '2001 a space odyssey', 'a space odyssey', 'hal 9000'], colors: [{ hex: '#ff2a1a', weight: 0.35 }, { hex: '#c0c4c8', weight: 0.45 }, { hex: '#ffd27a', weight: 0.2 }] },
+  { id: 'tron', name: 'Tron', kind: 'film', aliases: ['tron', 'tron: legacy', 'tron legacy'], ambiguous: true, colors: [{ hex: '#00e5ff', weight: 0.8 }, { hex: '#ff9a00', weight: 0.2 }] },
+  { id: 'ghostbusters', name: 'Ghostbusters', kind: 'film', aliases: ['ghostbusters'], colors: [{ hex: '#e4002b', weight: 0.5 }, { hex: '#ffffff', weight: 0.5 }] },
+  { id: 'star-wars', name: 'Star Wars', kind: 'film', aliases: ['star wars', 'death star'], colors: [{ hex: '#ffe81f', weight: 0.4 }, { hex: '#8a8f96', weight: 0.6 }] },
+];
+
+/** Bands (Mote dances to music). Colours approximate, from general knowledge. */
+export const BANDS: readonly BrandScheme[] = [
+  { id: 'slayer', name: 'Slayer', kind: 'band', aliases: ['slayer'], ambiguous: true, colors: [{ hex: '#c8102e', weight: 0.85 }, { hex: '#ffffff', weight: 0.15 }] },
+  { id: 'metallica', name: 'Metallica', kind: 'band', aliases: ['metallica'], colors: [{ hex: '#b0b5bb', weight: 0.7 }, { hex: '#ffffff', weight: 0.3 }] },
+  { id: 'ac-dc', name: 'AC/DC', kind: 'band', aliases: ['ac/dc', 'acdc', 'ac-dc'], colors: [{ hex: '#ffcc00', weight: 0.6 }, { hex: '#d40000', weight: 0.4 }] },
+  { id: 'pink-floyd', name: 'Pink Floyd', kind: 'band', aliases: ['pink floyd', 'the dark side of the moon', 'dark side of the moon'], colors: [{ hex: '#ffffff', weight: 0.3 }, { hex: '#ff3b30', weight: 0.12 }, { hex: '#ff9500', weight: 0.12 }, { hex: '#ffcc00', weight: 0.12 }, { hex: '#34c759', weight: 0.12 }, { hex: '#007aff', weight: 0.11 }, { hex: '#af52de', weight: 0.11 }] },
+  { id: 'nirvana', name: 'Nirvana', kind: 'band', aliases: ['nirvana'], ambiguous: true, colors: [{ hex: '#ffe000', weight: 0.8 }, { hex: '#ff4fa3', weight: 0.2 }] },
+];
+
+/** Everything that can colour Mote: companies, films and bands. */
+export const SCHEMES: readonly BrandScheme[] = [...BRANDS, ...FILMS, ...BANDS];
+
+/** Words that make an ambiguous name read as the company, film or band ("Slack is a messaging platform…"). */
+const ABOUT: Record<NonNullable<BrandScheme['kind']>, RegExp> = {
+  company: /\b(company|corporation|inc\.?|brand|software|app|platform|service|founded|headquartered|subsidiary|retailer|streaming|messaging|e-commerce|website)\b/i,
+  film: /\b(film|movie|directed|director|starring|franchise|sequel|box office|screenplay|cinema)\b/i,
+  band: /\b(band|album|albums|thrash|heavy metal|rock|grunge|discography|guitarist|vocalist|drummer|frontman)\b/i,
+};
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const PATTERNS = new Map(BRANDS.map((b) => [b.id, new RegExp(`(^|[^\\p{L}\\p{N}])(${b.aliases.map(escape).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'iu')]));
+const PATTERNS = new Map(SCHEMES.map((b) => [b.id, new RegExp(`(^|[^\\p{L}\\p{N}])(${b.aliases.map(escape).join('|')})(?=$|[^\\p{L}\\p{N}])`, 'iu')]));
 
-/** The first brand named in a text, as a whole word or phrase (earliest mention wins). */
+/** The first brand, film or band named in a text, as a whole word or phrase (earliest mention wins). */
 export function brandIn(text: string): BrandScheme | null {
   let best: { b: BrandScheme; at: number } | null = null;
-  for (const b of BRANDS) {
+  for (const b of SCHEMES) {
     const m = PATTERNS.get(b.id)!.exec(text);
     if (m && (!best || m.index < best.at)) best = { b, at: m.index };
   }
@@ -65,11 +94,12 @@ export function brandIn(text: string): BrandScheme | null {
 
 /**
  * Is an answer about this brand? It must name the brand; an ambiguous name must also
- * read like it is about the company (so "slack in the rope" never turns Mote Slack-coloured).
+ * read like it is about the company, film or band (so "slack in the rope" never turns Mote
+ * Slack-coloured, and a maths matrix never brings the green code).
  */
 export function answerIsAbout(brand: BrandScheme, answer: string): boolean {
   if (!PATTERNS.get(brand.id)!.test(answer)) return false;
-  return !brand.ambiguous || ABOUT_A_COMPANY.test(answer);
+  return !brand.ambiguous || ABOUT[brand.kind ?? 'company'].test(answer);
 }
 
 /** #rrggbb → [r, g, b]. */
