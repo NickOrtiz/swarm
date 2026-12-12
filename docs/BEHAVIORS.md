@@ -19,7 +19,7 @@ Use a deterministic state machine or equivalent explicit controller, with a sepa
 | Uncertain | Hesitation, question mark | Low confidence, incomplete or conflicting evidence |
 | Warning | Clear sign, restrained emphasis | Authorized important event; acknowledge/dismiss |
 | Celebrating | Short bounce/flourish | Successful task or user approval; then settle |
-| Music | Organic audio-driven motion | Sustained music or explicit selection; fade on silence |
+| Music | Organic audio-driven motion. The mood changes the body, not just the motion: heavy goes ragged (spikes that re-form on each hit), chill lets its outer dots drift into a slow tilted ring, upbeat grins | Sustained music or explicit selection; fade on silence |
 
 ## Arbitration
 
@@ -65,7 +65,7 @@ New states and expressions built for the owner's play and utility requests. Beha
 |---|---|---|
 | Touched | Pet: melts and purrs. Tickle: squirms and giggles. Held: dangles. In your fist (Stage): hides inside with a few strays wriggling out, then bursts out and shakes itself off when you open your hand (director request, 2026-12-11). Squish: flattens, then boings. Thrown: tumbles, splats, grins | Intentional pointer gestures on the body, or typed equivalents; on the Stage, also your hands (pet, and a poke as a tap; see `SPATIAL.md`, Touch); ends with the gesture (60 s safety timeout) |
 | Focus | An hourglass of its own dots; the sand drains with the session; silent and still | The owner starts a session; ends when time is up (DONE!) or the owner stops it. Sleep and privacy stop end it |
-| Tuning | The note in big dots with a needle dot leaning flat (left) or sharp (right); straightens and brightens when in tune; silent | The owner presses Tuner (microphone opt-in); ends on Stop tuner, Esc, sleep |
+| Tuning | The note in big dots with a needle dot leaning flat (left) or sharp (right) along a tick scale (0, ±10, ±25, ±50 cents; the centre tick is taller and frames the needle); the needle is green in tune, fading through yellow to red as it drifts off; straightens and brightens when in tune; silent | The owner presses Tuner (microphone opt-in); ends on Stop tuner, Esc, sleep |
 | Game (catch) | On its toes, leaning toward the ball; runs and jumps to catch; droops on a miss; bounces on a catch | The owner starts catch; ends on request, after 45 s idle, or on sleep/privacy stop |
 | Guest | Another character fronts the swarm: Iris (a red eye) or Void (a black hole). Mote is silent; the guest speaks (text always, voice opt-in) | A status report or search report (Iris), or the owner asking for a guest by name; ends when it finishes speaking, on a new request, sleep or privacy stop (90 s safety timeout). Never during warnings, focus, games, listening or privacy stop |
 

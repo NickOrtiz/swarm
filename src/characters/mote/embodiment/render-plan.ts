@@ -180,6 +180,22 @@ function toneColors(pal: MotePalette): RGB[] {
   return out;
 }
 
+/**
+ * The tuner needle's colour by how far off the note is: green within ±5 cents (in tune), through
+ * yellow (~20) to red (45 and beyond), so you can see how close you are from across the room.
+ * Meaning never rests on colour alone: the needle's position and the tick scale say the same.
+ */
+export const TUNER_GREEN: RGB = [96, 232, 112];
+export const TUNER_YELLOW: RGB = [246, 214, 84];
+export const TUNER_RED: RGB = [255, 84, 66];
+export function tunerColor(cents: number): RGB {
+  const off = Math.abs(cents);
+  if (!Number.isFinite(off) || off >= 45) return TUNER_RED;
+  if (off <= 5) return TUNER_GREEN;
+  if (off <= 20) return mix(TUNER_GREEN, TUNER_YELLOW, (off - 5) / 15);
+  return mix(TUNER_YELLOW, TUNER_RED, (off - 20) / 25);
+}
+
 const LINK_BUCKETS = 5;
 const MAX_LINKS = 3;
 
@@ -281,6 +297,9 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   const dots: DotDraw[] = [];
   const hl = body.highlightAmount;
   const ballId = body.ballParticle >= 0 ? body.ballParticle : body.needleParticle;
+  const tuner = body.tunerReading;
+  const needleId = tuner ? body.needleParticle : -1;
+  const needleRgb = tuner ? tunerColor(tuner.cents) : null;
   for (const p of parts) {
     if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
     let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
@@ -288,8 +307,10 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     const ti = toneIndex(p.id, look.colors);
     const guestRgb = fAmt > 0.01 ? body.formationColor(p.id) : null;
     // Quantized blend so the canvas glow-sprite cache stays small during the crossfade.
-    const rgb = guestRgb ? mix(tones[ti]!, guestRgb, Math.round(fAmt * 10) / 10) : tones[ti]!;
-    const neon = ti >= COOL_STEPS;
+    const isNeedle = p.id === needleId && needleRgb !== null;
+    const rgb = isNeedle ? needleRgb : guestRgb ? mix(tones[ti]!, guestRgb, Math.round(fAmt * 10) / 10) : tones[ti]!;
+    // The needle glows in its own colour, like the neon dots.
+    const neon = ti >= COOL_STEPS || isNeedle;
     // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
     const near = Math.max(-1, Math.min(1, p.depth));
     // The catch ball is one of Mote's own dots, drawn bigger so it reads as a ball.

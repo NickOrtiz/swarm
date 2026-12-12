@@ -71,6 +71,37 @@ const MAX_LAG_S = 0.42;
 const LEAD_S = 0.09;
 const CROSSFADE_S = 0.3;
 const SIGN_PITCH = 0.13;
+/** Heavy music: how many spikes the outline breaks into. */
+const SPIKE_COUNT = 7;
+/** Chill music: the ring the outer dots orbit in (radius, vertical squash, tilt, rad/s) and its share of dots. */
+const ORBIT_R = 2.05;
+const ORBIT_SQUASH = 0.26;
+const ORBIT_TILT = -0.28;
+const ORBIT_SPEED = 0.45;
+const ORBIT_SHARE = 0.3;
+
+/**
+ * The tuner's scale: ticks along the needle's path, in cents, and how far above (−) or below (+)
+ * the path each dot sits. The centre tick is taller and frames the needle from above and below,
+ * so dead centre is plain to see.
+ */
+export const TUNER_TICKS: readonly { cents: number; dy: number }[] = [
+  { cents: 0, dy: -0.3 },
+  { cents: 0, dy: -0.52 },
+  { cents: 0, dy: 0.3 },
+  { cents: -10, dy: -0.3 },
+  { cents: 10, dy: -0.3 },
+  { cents: -25, dy: -0.3 },
+  { cents: 25, dy: -0.3 },
+  { cents: -50, dy: -0.3 },
+  { cents: 50, dy: -0.3 },
+];
+
+/** Where the tuner's needle sits for a reading (world units; the path is a shallow arc above the note). */
+export function needlePoint(cents: number): { x: number; y: number } {
+  const lean = Math.max(-1, Math.min(1, cents / 50));
+  return { x: lean * 1.7, y: SIGN_Y - 1.75 + 0.25 * lean * lean };
+}
 const SIGN_Y = -0.35;
 const SCOUT_COUNT = 4;
 const PUFF_COUNT = 3;
@@ -360,12 +391,27 @@ export class MoteBody implements Embodiment, AudioReactive {
     return this.tuner && this.perf.intent.kind === 'tune' ? this.ballId : -1;
   }
 
+  /** The tuner reading the needle shows (for renderers: its colour), or null. */
+  get tunerReading(): { cents: number; inTune: boolean } | null {
+    return this.tuner && this.perf.intent.kind === 'tune' ? { cents: this.tuner.cents, inTune: this.tuner.inTune } : null;
+  }
+
+  /** The dots forming the tuner's tick scale (for tests), empty when not tuning. */
+  get tickParticles(): number[] {
+    return this.tickRoles ? [...this.tickRoles.keys()] : [];
+  }
+
   /** The particle playing the ball (for renderers and tests), or -1. */
   get ballParticle(): number {
     return this.ball ? this.ballId : -1;
   }
 
   private tuner: { label: string; cents: number; inTune: boolean } | null = null;
+  /** Tick dots of the tuner's scale, keyed by particle, for the sign they were taken from. */
+  private tickRoles: Map<number, { cents: number; dy: number }> | null = null;
+  private tickSign = '';
+  /** Chill music's orbiting dots (the outermost share), built lazily per body. */
+  private orbitIds: Set<number> | null = null;
 
   // ── guest formations: another character borrowing these dots ─────────────
   private formation: Formation | null = null;
@@ -639,6 +685,18 @@ export class MoteBody implements Embodiment, AudioReactive {
     const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
     const n = this.particles.length;
+    // Heavy music: a ragged star whose spikes re-form (new angle, new lengths) on every beat.
+    const spikes = clamp01(pose.spikes) * (reduced ? 0.3 : 1);
+    const spikeSeed = reduced ? this.seed : (this.seed ^ Math.imul(this.beats + 1, 0x9e3779b1)) >>> 0;
+    const spikePhase = hash01(spikeSeed, 3) * TAU;
+    // Chill music: the outer dots drift out into a slow, tilted ring.
+    const orbitAmt = smooth(clamp01(pose.orbit));
+    const orbiters = orbitAmt > 0.001 ? this.orbiters() : null;
+    const orbitCos = Math.cos(ORBIT_TILT);
+    const orbitSin = Math.sin(ORBIT_TILT);
+    // Tuner: a tick scale along the needle's path, built from dots the note doesn't need.
+    const ticks = this.tuner && this.perf.intent.kind === 'tune' && sign ? this.tunerTicks(sign) : null;
+    if (!ticks) this.tickRoles = null;
     // In a hand: pack in and go dark (quick to burst out, a little slower to close).
     const encWant = pose.enclosed;
     const wasEnc = this.enclosedAmt;
@@ -687,6 +745,19 @@ export class MoteBody implements Embodiment, AudioReactive {
       if (vf.level > 0) {
         lx *= vScale * vSx;
         ly *= vScale * vSy;
+      }
+      if (spikes > 0.001) {
+        const r = Math.hypot(lx, ly);
+        if (r > 1e-6) {
+          const u = ((Math.atan2(ly, lx) - spikePhase) / TAU) * SPIKE_COUNT;
+          const nearest = Math.round(u);
+          const prof = Math.max(0, Math.cos((u - nearest) * TAU)) ** 4;
+          const len = 0.5 + 0.5 * hash01(((nearest % SPIKE_COUNT) + SPIKE_COUNT) % SPIKE_COUNT, spikeSeed);
+          const outer = clamp01(r / 0.9) ** 1.5;
+          const k2 = 1 + spikes * 1.6 * prof * len * outer;
+          lx *= k2;
+          ly *= k2;
+        }
       }
 
       // A face: its feature dots gather and brighten; the other dots clear out of the face
@@ -755,7 +826,9 @@ export class MoteBody implements Embodiment, AudioReactive {
       let visTarget = 1;
       if (sign) {
         const dot = sign.assign.get(p.id);
-        const tuck = dot ? undefined : sign.hidden.get(p.id);
+        // The tuner's needle and tick dots come from the tucked-away ones; they stay visible.
+        const keep = this.tuner && this.perf.intent.kind === 'tune' && (p.id === this.ballId || ticks?.has(p.id));
+        const tuck = dot || keep ? undefined : sign.hidden.get(p.id);
         const target = dot ?? tuck;
         if (target) {
           // Staggered cascade so the figure forms from left to right, not all at once.
@@ -823,6 +896,19 @@ export class MoteBody implements Embodiment, AudioReactive {
         ty2 = lerp(ty2, c.y + Math.sin(a) * r, amt);
         const rel = (((rank / n) * Math.PI * 2 - this.ringPhase * 0.6) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
         lumTarget = lerp(1, 0.3 + 0.9 * (1 - rel) ** 2, amt);
+      }
+      if (orbiters?.has(p.id)) {
+        // Orbit: each dot keeps its place around the ring (its home angle) and the ring turns slowly.
+        // The near half (lower) is brighter and larger, the far half dimmer: a little planet's ring.
+        const a = Math.atan2(p.hy, p.hx) + this.time * ORBIT_SPEED * (reduced ? 0.2 : 1);
+        const R = ORBIT_R * (0.9 + 0.2 * hash01(p.id, 11));
+        const ex = Math.cos(a) * R;
+        const ey = Math.sin(a) * R * ORBIT_SQUASH;
+        tx2 = lerp(tx2, c.x + ex * orbitCos - ey * orbitSin, orbitAmt);
+        ty2 = lerp(ty2, c.y + ex * orbitSin + ey * orbitCos, orbitAmt);
+        const front = Math.sin(a);
+        p.depth = lerp(p.depth, front, orbitAmt);
+        lumTarget = lerp(lumTarget, 0.75 + 0.4 * front, orbitAmt);
       }
       if (p.id === this.perf.highlightId && (pose.highlight > 0 || pose.highlightPull > 0)) {
         tx2 = lerp(tx2, c.x, pose.highlightPull);
@@ -929,12 +1015,22 @@ export class MoteBody implements Embodiment, AudioReactive {
       let isBall = false;
       if (this.tuner && p.id === this.ballId && this.perf.intent.kind === 'tune') {
         // The tuner's needle: one bright dot above the note, left when flat, right when sharp.
-        const lean = Math.max(-1, Math.min(1, this.tuner.cents / 50));
-        tx2 = lean * 1.7;
-        ty2 = SIGN_Y - 1.75 + 0.25 * lean * lean;
+        const at = needlePoint(this.tuner.cents);
+        tx2 = at.x;
+        ty2 = at.y;
         isBall = true;
         p.vis += (1 - p.vis) * Math.min(1, dt * 10);
         p.lum += ((this.tuner.inTune ? 3.2 : 2.2) - p.lum) * Math.min(1, dt * 8);
+      } else if (ticks?.has(p.id)) {
+        // A tick of the tuner's scale: held still and a little dim, so the needle reads against it.
+        const tk = ticks.get(p.id)!;
+        const at = needlePoint(tk.cents);
+        tx2 = at.x;
+        ty2 = at.y + tk.dy;
+        isBall = true;
+        p.vis += (1 - p.vis) * Math.min(1, dt * 10);
+        p.fade = 1;
+        p.lum += ((tk.cents === 0 ? 1.5 : 0.75) - p.lum) * Math.min(1, dt * 8);
       } else if (this.ball && p.id === this.ballId) {
         const b = this.ball === 'carried' ? { x: c.x, y: c.y - 1.25 } : this.ball;
         tx2 = b.x;
@@ -1123,6 +1219,8 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.ballId = (topDots.find((p) => p.accent) ?? topDots[0])?.id ?? -1;
     this.glass = null;
     this.formationRoles = null;
+    this.orbitIds = null;
+    this.tickRoles = null;
     this.computeSpread();
     this.computeRingRank();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
@@ -1211,6 +1309,37 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
     this.signCache = { text: key, assign, hidden, pitch };
     return this.signCache;
+  }
+
+  /** Chill music's orbiters: the outermost dots by home radius (stable per body). */
+  private orbiters(): Set<number> {
+    if (this.orbitIds) return this.orbitIds;
+    const byR = [...this.particles].sort((a, b) => Math.hypot(b.hx, b.hy) - Math.hypot(a.hx, a.hy) || a.id - b.id);
+    this.orbitIds = new Set(byR.slice(0, Math.round(byR.length * ORBIT_SHARE)).map((p) => p.id));
+    this.orbitIds.delete(this.ballId);
+    return this.orbitIds;
+  }
+
+  /**
+   * Tick dots for the tuner's scale, taken from the dots the note sign tucks away (never from the
+   * note itself or the needle), the highest first, so they travel a short way up. Rebuilt when the
+   * note changes. With too few spare dots, the outer ticks are left out first.
+   */
+  private tunerTicks(sign: { assign: Map<number, Point>; hidden: Map<number, Point> }): Map<number, { cents: number; dy: number }> {
+    const key = this.signCache?.text ?? '';
+    if (this.tickRoles && this.tickSign === key) return this.tickRoles;
+    const spare = [...sign.hidden.keys()]
+      .filter((id) => id !== this.ballId)
+      .map((id) => this.particles[id]!)
+      .sort((a, b) => a.hy - b.hy || a.id - b.id);
+    // TUNER_TICKS lists the most important ticks first; the leftmost chosen dots take the leftmost ticks.
+    const ordered = TUNER_TICKS.slice(0, spare.length).sort((a, b) => a.cents - b.cents || a.dy - b.dy);
+    const chosen = spare.slice(0, ordered.length).sort((a, b) => a.hx - b.hx || a.id - b.id);
+    const out = new Map<number, { cents: number; dy: number }>();
+    chosen.forEach((p, i) => out.set(p.id, ordered[i]!));
+    this.tickRoles = out;
+    this.tickSign = key;
+    return out;
   }
 
   /** Dot roles for the hourglass: frame dots nearest their spots, sand by height, a few for the trickle. */

@@ -1101,3 +1101,24 @@ Closes part 3's limitation (no real "k" or "p").
 **Verified:** 9 tests in `tests/voice-consonants.test.ts` (consonant order, burst placement, closure silence, aspiration vs voice bar, s hiss, locus ordering, deterministic and bounded, append-only kinds, never spontaneous). `pnpm check`: 403 tests pass, 2 skipped. Both smoke tests pass with no console errors.
 
 **Not verified:** whether the words are intelligible. That needs the director's ears in the Voice Lab.
+
+## Tuner colour and tick scale; dancing changes the body (2026-12-11)
+
+Request: the tuner needle should turn green in tune and fade through yellow to red further off, with ticks to show dead centre. Dancing should change Mote's body, not only how it moves: heavy more chaotic, chill spacey, upbeat cheerful.
+
+**Tuner**
+- **Colour:** `tunerColor(cents)` in `render-plan.ts` gives green within ±5 cents (the tracker's `IN_TUNE_CENTS`), green→yellow to 20 cents, yellow→red to 45, and red beyond. Flat and sharp are the same. The plan draws the needle in that colour with a neon-strength glow. Meaning still doesn't depend on colour alone: the position, the ticks and the HUD caption say the same thing (which matters for red/green colour blindness).
+- **Ticks:** `TUNER_TICKS` in `body.ts`: 0, ±10, ±25, ±50 cents along the needle's arc (`needlePoint`). The centre tick is three dots, two above the path and one below, so a centred needle sits visibly between them. Tick dots are Mote's own: taken from the dots the note sign would tuck away (the highest first, the leftmost to the leftmost tick), so nothing appears from nowhere. They are held still and dimmer (centre brighter). They are rebuilt when the note changes and released when tuning ends.
+- **Fix found on the way:** the needle dot could be one the sign was tucking away, so it settled at about half visibility. It now stays fully visible, as do the ticks.
+
+**Dancing** (new `Pose` fields, crossfaded like the others; reduced motion softens both)
+- **Heavy → `spikes`:** the outline breaks into 7 spikes of uneven length (outer dots reach furthest). On every beat they re-form at a new angle and with new lengths, so the body looks ragged and unsettled. It adds to the existing headbang. With reduced motion the spikes are 30% as long and don't move between beats.
+- **Chill → `orbit`:** the outermost 30% of dots drift out over ~4 s into a slow, tilted, flattened ring (radius 2.05, a turn every ~14 s). The near half is brighter, the far half dimmer, and the core draws in a little: a small planet adrift. With reduced motion it turns 5× slower.
+- **Upbeat → grin:** the smile face forms as the dance builds and widens on each hop.
+- Bright and untagged music keep their shapes.
+
+**Character note (proposal, not applied):** the bible's musical-awakening ritual covers the build-up. This gives each mood a body of its own, which is the start of musical taste. A possible next step for the director: Mote "has a favourite" (one mood it lights up for a little more, chosen per character and saved as a preset), rather than picking a favourite from listening history.
+
+**Verified:** 9 tests in `tests/dance-shapes.test.ts`: poses per mood, gradual arrival, heavy's outline ≥1.5× as uneven as plain dancing and changing between beats, chill's ring wider than tall with depth shading, determinism, reduced motion; tuner colour ramp and symmetry, needle colour in the plan, tick placement, a taller centre tick framing the needle, ticks released on leaving. `pnpm check`: 412 pass, 2 skipped. Both smoke tests pass with no console errors. Headless Canvas stills checked by eye (tuner at −38/−16/0, heavy, chill, upbeat).
+
+**Not verified:** how it looks live with real music and a real guitar, and in WebGL on a real window. Spike strength (1.6), ring size and the colour thresholds are first guesses for the director to tune.

@@ -61,6 +61,10 @@ export interface Pose {
    * out between the fingers. Not crossfaded: the body smooths it itself (quick to burst out).
    */
   enclosed: number;
+  /** 0..1 — jagged spikes burst out of the outline (heavy music); they re-form on each beat. */
+  spikes: number;
+  /** 0..1 — the outer dots leave as a slow, tilted ring around the body (chill music). */
+  orbit: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -92,6 +96,8 @@ export const NEUTRAL: Pose = {
   hourglass: 0,
   guest: 0,
   enclosed: 0,
+  spikes: 0,
+  orbit: 0,
 };
 
 export interface PerformanceContext {
@@ -837,21 +843,26 @@ function musicPose(ctx: PerformanceContext): Pose {
       sy: 1 - 0.22 * hit + 0.05 * a.bass,
       jitter: (0.5 + 0.8 * a.level) * m,
       swirl: 0.3 * a.level,
+      // The body itself goes ragged: spikes punch out on each hit and re-form somewhere new.
+      spikes: m * dance * (0.35 + 0.65 * Math.max(hit, 0.6 * a.bass)),
       liveliness: 1.8,
       breathe: 0.2,
       brightness: 0.85 + 0.15 * Math.max(a.level, hit),
     };
   }
   if (style === 'chill') {
-    // Slow sway and float: eyes-closed-at-a-show energy.
+    // Slow sway and float: eyes-closed-at-a-show energy. The outer dots drift off into a
+    // slow tilted ring, a little planet adrift in space.
     const sway = Math.sin(t * 1.1);
     return {
       ...NEUTRAL,
+      orbit: m * seg(t, 0.8, 4) * (0.85 + 0.15 * a.level),
       tilt: 0.16 * sway * m,
       ox: 0.18 * sway * m,
       oy: -0.08 * (0.5 + 0.5 * Math.sin(t * 0.55)) * m,
-      sx: 1 + 0.05 * a.level,
-      sy: 1 + 0.05 * a.level,
+      // The core draws in a little as its ring leaves, so planet and ring read apart.
+      sx: 1 + 0.05 * a.level - 0.14 * m,
+      sy: 1 + 0.05 * a.level - 0.14 * m,
       swirl: 0.5 * m,
       liveliness: 0.6,
       breathe: 1.2,
@@ -860,10 +871,13 @@ function musicPose(ctx: PerformanceContext): Pose {
     };
   }
   if (style === 'upbeat') {
-    // Bounce on every beat, side step on alternate beats.
+    // Bounce on every beat, side step on alternate beats, grinning the whole time
+    // (the grin widens on each hop).
     const hop = a.onset * m;
     return {
       ...NEUTRAL,
+      smile: m * dance * (0.7 + 0.3 * hop),
+      face: 'smile',
       oy: -0.45 * hop,
       ox: side * 0.2 * dance * m,
       sx: 1 + 0.15 * (1 - hop) * a.bass - 0.06 * hop,
@@ -1228,7 +1242,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest', 'spikes', 'orbit'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // A face fades out of the old pose rather than switching to another mid-fade.
