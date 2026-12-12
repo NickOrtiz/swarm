@@ -10,10 +10,11 @@ import { mountHabitat } from './habitat/habitat';
 import { CanvasSurface } from './hosts/browser/canvas';
 import { bindPointer, bindShortcuts } from './hosts/browser/input';
 import { listAudioInputs, MicrophoneSource } from './hosts/browser/microphone';
-import { installOnDeviceSpeech, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
+import { installOnDeviceSpeech, onDeviceListener, onDeviceSpeech, onDeviceSpeechStatus } from './hosts/browser/speech';
 import { BrowserSpeech } from './hosts/browser/speech-synthesis';
 import { openMeteo } from './hosts/browser/open-meteo';
 import { WeatherController } from './app/weather';
+import { localMarks } from './culture/brand-marks';
 import { loadFixtureVault } from './app/fixture-vault';
 import { LocalInbox } from './app/inbox';
 import { loadVault } from './knowledge';
@@ -66,6 +67,10 @@ const world = new World({
   storage,
   openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
   openSpeech: onDeviceSpeech(),
+  // Answering to its name: off until the owner turns it on; on-device recognition only.
+  openListener: onDeviceListener(),
+  // Brand logos kept on this machine only (git-ignored); without them, brands show colours only.
+  brandMarks: localMarks(),
   // M5: questions search a synthetic, read-only fixture vault (labeled). Your real vault comes in M6.
   knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });
@@ -267,6 +272,10 @@ const habitat = mountHabitat(habitatEl, {
     },
     interim: () => world.speechInterim,
   },
+  ears: {
+    state: () => world.nameListening,
+    setEnabled: (v) => world.setNameListening(v),
+  },
 });
 const STAGE_PROFILES: Record<string, SpatialProfile> = { mote: MOTE_SPATIAL, iris: IRIS_SPATIAL, void: VOID_SPATIAL };
 const approved = (id: string) => STAGE_PROFILES[id] ?? MOTE_SPATIAL;
@@ -284,7 +293,13 @@ const stageTuning: LabStageTuning = {
 mountLaboratory(labEl, world, { voice: createVoiceLab(world, voicePlayer, setVoice), stage: stageTuning });
 setLab(labOpen);
 
-const surface = new CanvasSurface(habitat.canvas, (w, h) => world.setViewport(w, h));
+// Resizing a canvas clears it: draw again at once, so no frame ever shows an empty stage.
+let drawNow: (() => void) | null = null;
+const surface = new CanvasSurface(habitat.canvas, (w, h) => {
+  world.setViewport(w, h);
+  drawNow?.();
+});
+drawNow = () => renderMote(surface.ctx, world.body, surface.width, surface.height);
 bindPointer(habitat.stage, (p) => world.pointer(p));
 // Timers keep wall-clock time; check them even while the tab is hidden (the animation loop pauses then).
 world.play.restore();
@@ -325,7 +340,7 @@ world.onChange(() => storage.setItem(TUNING_KEY, JSON.stringify(world.getTuning(
 
 startLoop((dt) => {
   world.tick(dt);
-  renderMote(surface.ctx, world.body, surface.width, surface.height);
+  drawNow!();
 });
 
 // ?scenario=<id> autoplays a fixture (reproducible demos); otherwise the boot

@@ -70,7 +70,7 @@ Data profiles (speed, acceleration, preferred distance, hover amplitude, wander 
 
 - **Contrast:** Mote was designed for a dark stage; pale dots vanish against a bright wall. Proposed: a soft dark backing glow behind the dots, plus contrast that adapts to the local brightness behind Mote.
 - **Faces:** the round-rim faces give their own backdrop, so they read well over video.
-- **Void's dark centre** becomes a real dark disk over the room, and could later bend the video around it like gravitational lensing (needs WebGL).
+- **Void's dark centre** becomes a real dark disk over the room, and on the WebGL renderer bends the video around it like gravitational lensing (L toggles; see IMPLEMENTATION.md, Void's gravitational lensing).
 - **Later (in the drafts' "future" list):** contact shadow on the shoulder or desk, light spill onto the user, matching the room's colour temperature, depth of field.
 - **Rendering:** start with the existing Canvas 2D pipeline plus mask compositing, and measure. Move to WebGL when profiling or Void's lensing needs it (`ARCHITECTURE.md` already says "WebGL only if profiling justifies it"). **Renderer test (2026-12-11):** a WebGL2 Stage renderer and compositor now exist behind `?renderer=webgl` / W. Headless on this laptop it matches the Canvas look and draws faster (results in IMPLEMENTATION.md). That test also found that the GPU pose model makes the page lose its GPU contexts in headless Chrome. Check in a real window before S3.
 

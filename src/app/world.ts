@@ -30,7 +30,10 @@ import { AudioFeatureExtractor, type AudioFeatures, type AudioSource } from '../
 import { SyntheticMusicSource, SyntheticStringSource, type SyntheticStyle } from '../perception/synthetic-audio';
 import { TunerTracker, type TunerReading } from '../perception/pitch';
 import { MoodTracker } from '../perception/music-mood';
-import type { OpenSpeech, SpeechCapture } from '../perception/speech';
+import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
+import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
+import { answerIsAbout, brandIn, hexRgb, type BrandScheme } from '../culture/brands';
+import { sampleMark, type BrandMark } from '../culture/brand-marks';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
@@ -117,6 +120,11 @@ const IDEAS_KEY = 'swarm.ideas.v1';
 const TOPICAL_KEY = 'swarm.culture.enabled.v1';
 const PROACTIVE_KEY = 'swarm.culture.proactive.v1';
 const PUBLIC_KEY = 'swarm.public.v1';
+const NAME_LISTEN_KEY = 'swarm.listen.name.v1';
+/** A brand's logo starts forming once its colour has spread through the body. */
+const MARK_AFTER_S = 1.0;
+/** After just the name, how long Mote waits (attentive) for the rest of the request. */
+const NAME_WAIT_MS = 8000;
 /** Unsolicited topical suggestions per local day (CULTURE.md starting cap). */
 export const SUGGESTION_CAP = 2;
 const SUGGEST_IDLE_MS = 60_000;
@@ -198,6 +206,22 @@ export class World implements LabWorld {
   private replies: Array<{ id: string; response: Response; readyAt: number }> = [];
   private speech: SpeechCapture | null = null;
   private pttHeld = false;
+  // ── answering to its name (owner opt-in; on-device recognition; visible indicator) ──
+  private readonly openListener: OpenListener | null;
+  private listener: PhraseListener | null = null;
+  private listenerStarting = false;
+  /** The owner's setting: listen for the name whenever Mote is awake and not privacy-stopped. */
+  private nameListenOn: boolean;
+  private nameListenError: string | null = null;
+  /** Heard just the name: waiting (runtime ms) for the rest of the request. */
+  private nameWaitUntil: number | null = null;
+  /** A brand named in the pending request: if the answer is about it, the dots take its colours. */
+  private brandAsk: { id: string; brand: BrandScheme } | null = null;
+  private readonly brandMarks: ReadonlyMap<string, BrandMark>;
+  /** The brand Mote is showing now (for indicators and tests), or null. */
+  brandShown: BrandScheme | null = null;
+  /** The last request heard after the name, for the readable line (text only, never audio). */
+  private lastHeard: { text: string; at: number } | null = null;
   readonly conversation: ConversationEntry[] = [];
   private readonly clock: () => Date;
   vault: LoadedVault | null;
@@ -268,6 +292,10 @@ export class World implements LabWorld {
     openMicrophone?: (deviceId?: string, purpose?: 'music' | 'tuner') => Promise<AudioSource>;
     /** Host adapter for on-device push-to-talk; absent where unsupported. */
     openSpeech?: OpenSpeech;
+    /** Host adapter for listening for the name (continuous, on-device); absent where unsupported. */
+    openListener?: OpenListener;
+    /** Brand marks (logos) the owner keeps locally; absent = colours only. */
+    brandMarks?: ReadonlyMap<string, BrandMark>;
     responder?: Responder;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
     knowledge?: {
@@ -309,6 +337,9 @@ export class World implements LabWorld {
     this.dailyWord = options.storage.getItem(DAILY_WORD_KEY) !== 'off';
     this.openMicrophone = options.openMicrophone ?? null;
     this.openSpeech = options.openSpeech ?? null;
+    this.openListener = options.openListener ?? null;
+    this.brandMarks = options.brandMarks ?? new Map();
+    this.nameListenOn = options.storage.getItem(NAME_LISTEN_KEY) === 'on';
     this.responder = options.responder ?? new ScriptedResponder();
     const wall = options.wallClock ?? (() => Date.now());
     this.play = new Play({
@@ -333,6 +364,8 @@ export class World implements LabWorld {
         playSound: (u) => void this.voiceOut?.play(u),
         speech: options.speechOutput ?? null,
         replaying: () => this.player !== null,
+        // A brand moment (colours, a mark) plays out before Iris reports on the search.
+        holding: () => this.brandShown !== null,
       },
       IRIS_PACK,
     );
@@ -432,6 +465,8 @@ export class World implements LabWorld {
     this.guest?.reset();
     this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID] });
     this.body = new MoteBody(seed, this.tuning);
+    this.brandShown = null;
+    this.brandAsk = null;
     this.body.setViewport(this.viewport.w, this.viewport.h);
     this.text = new TextEmbodiment(MOTE.displayName);
     this.text.onLine((l) => this.textL.forEach((f) => f(l.text, l.kind)));
@@ -461,10 +496,15 @@ export class World implements LabWorld {
         if (e.type === 'transition' && (e.to === 'stopped' || e.to === 'dormant')) {
           this.stopAudio(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.abortSpeech();
+          this.stopListener();
           this.replies = [];
           this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.guest?.reset();
         }
+        // Done presenting (or interrupted): the brand colours fade back to Mote's own.
+        if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.brandShown) this.showBrand(null);
+        // Awake again (woken, resumed from privacy stop): listen for the name again if the owner said so.
+        if (e.type === 'transition' && e.to !== 'stopped' && e.to !== 'dormant') this.ensureListener();
         this.traceL.forEach((f) => f(e));
       }),
     ];
@@ -492,6 +532,11 @@ export class World implements LabWorld {
     const dt = this.stepOnce ? 16 : realDtMs * this.speed;
     this.stepOnce = false;
     this.processAudio(realDtMs);
+    if (this.nameWaitUntil !== null && this.runtime.snapshot().now > this.nameWaitUntil) {
+      // Called by name, then nothing: stop waiting and settle back.
+      this.nameWaitUntil = null;
+      if (this.runtime.snapshot().state === 'attentive' && !this.pttHeld) this.dispatch({ type: 'attention.release' });
+    }
     if (this.player) {
       this.player.advance(dt);
       if (this.player.done) {
@@ -611,6 +656,13 @@ export class World implements LabWorld {
       this.recordingEvents.push({ at: Math.round(this.runtime.snapshot().now - this.recordStart), event });
     }
     this.runtime.dispatch(event);
+    if (event.type === 'request.result' && this.brandAsk?.id === event.requestId) {
+      const { brand } = this.brandAsk;
+      this.brandAsk = null;
+      const r = event.result;
+      // Only once the answer is actually about the brand (and Mote is presenting it).
+      if (r.tone !== 'error' && this.runtime.snapshot().state === 'presenting' && answerIsAbout(brand, `${r.caption ?? ''} ${r.message}`)) this.showBrand(brand);
+    }
     if (event.type === 'privacy.resume') {
       // Context updates are ignored while stopped; bring the runtime up to date.
       this.contextSent = '';
@@ -920,6 +972,8 @@ export class World implements LabWorld {
     if (this.player) return 'Stop the scenario first.';
     if (this.runtime.snapshot().state === 'stopped') return 'Paused for privacy. Resume first.';
     const id = `req-${++this.requestCounter}`;
+    const brand = brandIn(text);
+    this.brandAsk = brand ? { id, brand } : null;
     this.log({ role: 'owner', text, via });
     this.dispatch({ type: 'request.start', requestId: id, via });
     if (this.runtime.snapshot().pendingRequest !== id) return 'Busy with something important (warning). Dismiss it first.';
@@ -1480,6 +1534,9 @@ export class World implements LabWorld {
     d.status = status;
     this.dispatch({ type: 'knowledge.write.completed', noteId, status });
     if (status === 'saved' && this.vault) this.vault = this.addFiles(this.vault, [d.draft.file]);
+    // The new knowledge settles in: a ripple from the dot that now holds it (the same dot that
+    // will light up when it's found again). Mote keeps the same dots; this is only light.
+    if (status === 'saved') this.body.ripple(this.body.knowledgeDot(noteId));
     this.setProposalStatus(noteId, status);
     this.log({
       role: 'character',
@@ -1617,6 +1674,128 @@ export class World implements LabWorld {
     return n ? { title: n.title, path: n.path, status: n.status, fixture: n.fixture, text: plain(n.body) } : null;
   }
 
+  // ── brand colours: thinking about a brand, shown in colour only ─────────
+
+  /** Tint Mote's dots in a brand's colours while it presents (null: back to its own). */
+  private showBrand(brand: BrandScheme | null): void {
+    this.brandShown = brand;
+    // The colours spread out from the dot that held the answer, then (with a local mark) the
+    // coloured dots gather into the logo once the colour has reached them.
+    this.body.setTint(brand ? brand.colors.map((c) => ({ rgb: hexRgb(c.hex), weight: c.weight })) : null, this.body.highlightId);
+    const mark = brand ? this.brandMarks.get(brand.id) : undefined;
+    this.body.setMark(mark ? sampleMark(mark, Math.floor(this.body.particles.length * 0.85)) : null, MARK_AFTER_S);
+  }
+
+  // ── answering to its name ────────────────────────────────────────────────
+
+  /** The names Mote answers to (display name first, then how recognizers tend to hear it). */
+  private get answersTo(): string[] {
+    return [MOTE.displayName.toLowerCase(), ...(MOTE.heardAs ?? [])];
+  }
+
+  /** For indicators: is listening offered, wanted, running, and why not. */
+  get nameListening(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null } {
+    const now = this.runtime.snapshot().now;
+    return {
+      available: this.openListener !== null,
+      enabled: this.nameListenOn,
+      active: this.listener !== null,
+      error: this.nameListenError,
+      heard: this.lastHeard && now - this.lastHeard.at < 6000 ? this.lastHeard.text : this.nameWaitUntil !== null ? '' : null,
+    };
+  }
+
+  /** Owner setting: answer to the name. Turning it off stops the recognizer at once. */
+  setNameListening(on: boolean): void {
+    this.nameListenOn = on;
+    this.storage.setItem(NAME_LISTEN_KEY, on ? 'on' : 'off');
+    this.nameListenError = null;
+    if (on) this.ensureListener();
+    else this.stopListener();
+    this.changed();
+  }
+
+  private ensureListener(): void {
+    if (!this.nameListenOn || !this.openListener || this.listener || this.listenerStarting || this.pttHeld) return;
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped' || state === 'dormant') return;
+    this.listenerStarting = true;
+    this.openListener(
+      (text) => this.hearPhrase(text),
+      (reason) => {
+        this.listener = null;
+        this.nameListenError = reason;
+        this.changed();
+      },
+    ).then(
+      (l) => {
+        this.listenerStarting = false;
+        const st = this.runtime.snapshot().state;
+        // Turned off, privacy-stopped or put to sleep while starting: stop at once.
+        if (!this.nameListenOn || st === 'stopped' || st === 'dormant' || this.pttHeld) return l.stop();
+        this.listener = l;
+        this.nameListenError = null;
+        this.changed();
+      },
+      (err: Error) => {
+        this.listenerStarting = false;
+        this.nameListenError = err.message;
+        this.changed();
+      },
+    );
+  }
+
+  private stopListener(): void {
+    this.listener?.stop();
+    this.listener = null;
+    this.nameWaitUntil = null;
+  }
+
+  /**
+   * A finished phrase from the listener. Only phrases that start with the name do anything;
+   * the rest are dropped unread (not logged, not kept). "Mote" alone: Mote perks up and waits
+   * a few seconds for the rest. "Mote, tune my guitar": the tuner. "Mote, stop": stops the
+   * tuner or music. Anything else is a request, exactly as if typed.
+   */
+  hearPhrase(raw: string): void {
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped' || state === 'dormant' || this.player || this.pttHeld) return;
+    const now = this.runtime.snapshot().now;
+    const waiting = this.nameWaitUntil !== null && now <= this.nameWaitUntil;
+    const match = parseWake(raw, this.answersTo);
+    const command = match ? match.command : waiting ? raw.replace(/\s+/g, ' ').trim() : null;
+    if (command === null) return;
+    if (!command) {
+      this.nameWaitUntil = now + NAME_WAIT_MS;
+      this.dispatch({ type: 'attention.request' });
+      return;
+    }
+    this.nameWaitUntil = null;
+    this.lastHeard = { text: command, at: now };
+    const stop = stopCommand(command);
+    if (stop === 'listening') {
+      this.log({ role: 'owner', text: command, via: 'speech' });
+      this.setNameListening(false);
+      this.log({ role: 'character', text: 'Stopped listening for my name. Turn it back on with the ears switch.', source: 'scripted' });
+      return;
+    }
+    if (stop === 'audio' && this.audio) {
+      this.log({ role: 'owner', text: command, via: 'speech' });
+      this.stopAudio('asked to stop');
+      if (this.runtime.snapshot().state === 'attentive') this.dispatch({ type: 'attention.release' });
+      return;
+    }
+    if (isTunerCommand(command) && this.openMicrophone) {
+      // Asked out loud, with listening already on: the tuner may open the microphone.
+      this.log({ role: 'owner', text: command, via: 'speech' });
+      if (this.runtime.snapshot().state === 'attentive') this.dispatch({ type: 'attention.release' });
+      void this.startTuner();
+      return;
+    }
+    const err = this.submitPrompt(command, 'speech');
+    if (err) this.log({ role: 'character', text: err, source: 'scripted' });
+  }
+
   get speechAvailable(): boolean {
     return this.openSpeech !== null;
   }
@@ -1625,6 +1804,7 @@ export class World implements LabWorld {
   async beginPushToTalk(): Promise<void> {
     if (this.pttHeld) return;
     this.pttHeld = true;
+    this.stopListener(); // one recognizer at a time; back on release
     this.dispatch({ type: 'attention.request' });
     if (!this.openSpeech || this.runtime.snapshot().state !== 'attentive') return;
     try {
@@ -1648,9 +1828,11 @@ export class World implements LabWorld {
     this.speech = null;
     if (!capture) {
       this.dispatch({ type: 'attention.release' });
+      this.ensureListener();
       return;
     }
     const text = await capture.stop();
+    this.ensureListener(); // the push-to-talk recognizer has finished: listen for the name again
     if (this.runtime.snapshot().state !== 'listening') return; // privacy stop / sleep in the meantime
     this.dispatch({ type: 'speech.end' });
     if (text.trim()) this.submitPrompt(text, 'speech');
@@ -1771,6 +1953,7 @@ export class World implements LabWorld {
 
   dispose(): void {
     this.stopAudio('dispose');
+    this.stopListener();
     this.detach.forEach((d) => d());
     this.body.dispose();
   }

@@ -1,3 +1,4 @@
+import type { LensDraw } from '../characters/mote';
 import type { SpatialPose } from '../spatial';
 import { fitFrame, type Frame } from './compositor';
 
@@ -5,7 +6,12 @@ import { fitFrame, type Frame } from './compositor';
  * Stage compositing on the GPU (WebGL2 renderer test). Same picture as the
  * Canvas 2D Compositor:
  *
- *   video → [dark backing] → character → person cut-out × behind
+ *   video (lensed around Void) → [dark backing] → character → person cut-out × behind
+ *
+ * Lensing (GPU only): a figure built around an absence bends the video behind
+ * it with point-lens optics (see LensDraw), and no light comes from inside its
+ * shadow. The person cut-out stays unbent, so someone in front of Void is
+ * never distorted.
  *
  * The character draws itself (through `drawCharacter`) into a transparent,
  * premultiplied layer the size of the screen; one full-screen pass then
@@ -38,7 +44,13 @@ uniform bool u_hasVideo;
 uniform bool u_mirror;
 uniform float u_behind;   // 0..1, 0 = no cut-out
 uniform vec3 u_backing;   // cx, cy, r (framebuffer px); r = 0 → off
+uniform vec4 u_lens;      // cx, cy, Einstein radius (framebuffer px), amount; amount = 0 → off
+uniform float u_lensShadow; // shadow radius (framebuffer px)
 out vec4 o;
+vec2 toUv(vec2 p) {
+  vec2 f = clamp((p - u_frame.xy) / u_frame.zw, 0.0, 1.0);
+  return vec2(u_mirror ? 1.0 - f.x : f.x, f.y);
+}
 void main() {
   vec2 px = vec2(gl_FragCoord.x, u_size.y - gl_FragCoord.y);
   vec2 f = (px - u_frame.xy) / u_frame.zw;
@@ -46,6 +58,17 @@ void main() {
   vec2 uv = vec2(u_mirror ? 1.0 - f.x : f.x, f.y);
   vec3 video = u_hasVideo && inFrame ? texture(u_video, uv).rgb : vec3(0.0);
   vec3 col = video;
+  if (u_lens.w > 0.0 && u_hasVideo && inFrame) {
+    // Point lens: what appears at distance r comes from r − θE²/r (flipped inside θE).
+    // Faded out by 6 θE so the room far away stays put.
+    vec2 d = px - u_lens.xy;
+    float r = max(length(d), 1e-3);
+    float te = u_lens.z;
+    float k = u_lens.w * (1.0 - smoothstep(3.0 * te, 6.0 * te, r)) * min(te * te / (r * r), 4.0);
+    col = texture(u_video, toUv(px - d * k)).rgb;
+    // No light escapes from inside the shadow (soft edge so it never looks cut out).
+    col *= 1.0 - u_lens.w * (1.0 - smoothstep(0.8 * u_lensShadow, u_lensShadow, r));
+  }
   if (u_backing.z > 0.0) {
     float t = length(px - u_backing.xy) / u_backing.z;
     float a = t < 0.55 ? mix(0.42, 0.22, t / 0.55) : t < 1.0 ? mix(0.22, 0.0, (t - 0.55) / 0.45) : 0.0;
@@ -63,6 +86,8 @@ void main() {
 export class GlCompositor {
   readonly gl: WebGL2RenderingContext;
   backing = true;
+  /** Bend the video around a figure with an unlit centre (Void). */
+  lensing = true;
   private readonly program: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
   private readonly videoTex: WebGLTexture;
@@ -84,7 +109,7 @@ export class GlCompositor {
     if (!gl) throw new Error(why || 'WebGL2 is not available');
     this.gl = gl;
     this.program = link(gl, VS, FS);
-    for (const n of ['u_video', 'u_char', 'u_mask', 'u_size', 'u_frame', 'u_hasVideo', 'u_mirror', 'u_behind', 'u_backing']) this.u[n] = gl.getUniformLocation(this.program, n);
+    for (const n of ['u_video', 'u_char', 'u_mask', 'u_size', 'u_frame', 'u_hasVideo', 'u_mirror', 'u_behind', 'u_backing', 'u_lens', 'u_lensShadow']) this.u[n] = gl.getUniformLocation(this.program, n);
     this.vao = gl.createVertexArray()!;
     this.videoTex = texture(gl, gl.LINEAR);
     this.maskTex = texture(gl, gl.LINEAR);
@@ -107,7 +132,8 @@ export class GlCompositor {
 
   /**
    * Draw a frame. Sizes are in CSS pixels, like the Canvas Compositor;
-   * `drawCharacter` is called with its layer bound and cleared.
+   * `drawCharacter` is called with its layer bound and cleared. `lens` is
+   * in the character layer's pixels (like the plan it comes from).
    */
   draw(
     video: HTMLVideoElement | null,
@@ -116,6 +142,7 @@ export class GlCompositor {
     layerPx: number,
     charDiameterPx: number,
     drawCharacter: (xf: CharacterTransform) => void,
+    lens: LensDraw | null = null,
   ): Frame {
     const gl = this.gl;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -148,7 +175,8 @@ export class GlCompositor {
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    drawCharacter({ ox: (cx - side / 2) * dpr, oy: (cy - side / 2) * dpr, k: k * dpr, width: W, height: H });
+    const xf = { ox: (cx - side / 2) * dpr, oy: (cy - side / 2) * dpr, k: k * dpr, width: W, height: H };
+    drawCharacter(xf);
 
     // 2. Everything together, to the screen.
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -174,6 +202,10 @@ export class GlCompositor {
     gl.uniform1i(u.u_mirror!, mirrored ? 1 : 0);
     gl.uniform1f(u.u_behind!, hasVideo && this.hasMask ? Math.min(1, Math.max(0, pose.behind > 0.01 ? pose.behind : 0)) : 0);
     gl.uniform3f(u.u_backing!, cx * dpr, cy * dpr, this.backing ? dPx * 1.1 * dpr : 0);
+    const L = this.lensing && hasVideo ? lens : null;
+    if (L) gl.uniform4f(u.u_lens!, xf.ox + L.x * xf.k, xf.oy + L.y * xf.k, L.einstein * xf.k, Math.min(1, Math.max(0, L.amount)));
+    else gl.uniform4f(u.u_lens!, 0, 0, 0, 0);
+    gl.uniform1f(u.u_lensShadow!, L ? L.shadow * xf.k : 0);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);

@@ -12,3 +12,13 @@ export interface SpeechCapture {
 }
 
 export type OpenSpeech = () => Promise<SpeechCapture>;
+
+/**
+ * Continuous on-device listening for the character's name (owner opt-in, with a visible
+ * indicator). The host passes each finished phrase as text; audio never leaves the host
+ * and nothing is kept. Phrases without the name are dropped by the caller unread.
+ */
+export interface PhraseListener {
+  stop(): void;
+}
+export type OpenListener = (onPhrase: (text: string) => void, onEnd: (reason: string) => void) => Promise<PhraseListener>;

@@ -59,6 +59,8 @@ export interface Particle {
   lag: number;
   /** 0..1 — fades wandering dots as they get farther from the body. */
   fade: number;
+  /** 0..1 — a wave of thought passing through this dot right now (searching itself, a ripple). */
+  spark: number;
 }
 
 export const FIXED_DT = 1 / 120;
@@ -71,6 +73,55 @@ const MAX_LAG_S = 0.42;
 const LEAD_S = 0.09;
 const CROSSFADE_S = 0.3;
 const SIGN_PITCH = 0.13;
+/** Searching itself: a wave of light runs out from the centre every WAVE_PERIOD seconds to WAVE_REACH. */
+const WAVE_PERIOD = 1.5;
+const WAVE_REACH = 1.3;
+const WAVE_WIDTH = 0.2;
+/** Reaching outward (external research): how many feeler dots, and how far out they go. */
+const REACH_COUNT = 7;
+const REACH_OUT = 1.25;
+/** Finders (searching its own notes): how many dots hop through the body, and a hop's length (s). */
+const FINDER_COUNT = 10;
+const FINDER_HOP_S = 0.62;
+/** The part of a hop spent travelling; the rest is spent at the spot, checking it. */
+const FINDER_TRAVEL = 0.55;
+/** A one-off ripple (knowledge saved): speed (units/s) and life (s). */
+const RIPPLE_SPEED = 1.7;
+const RIPPLE_LIFE = 1.5;
+/** A tint spreads from the dot holding the answer at this speed (units/s), with this soft edge. */
+const TINT_SPREAD = 1.9;
+const TINT_EDGE = 0.4;
+/** Heavy music: how many spikes the outline breaks into. */
+const SPIKE_COUNT = 7;
+/** Chill music: the ring the outer dots orbit in (radius, vertical squash, tilt, rad/s) and its share of dots. */
+const ORBIT_R = 2.05;
+const ORBIT_SQUASH = 0.26;
+const ORBIT_TILT = -0.28;
+const ORBIT_SPEED = 0.45;
+const ORBIT_SHARE = 0.3;
+
+/**
+ * The tuner's scale: ticks along the needle's path, in cents, and how far above (−) or below (+)
+ * the path each dot sits. The centre tick is taller and frames the needle from above and below,
+ * so dead centre is plain to see.
+ */
+export const TUNER_TICKS: readonly { cents: number; dy: number }[] = [
+  { cents: 0, dy: -0.3 },
+  { cents: 0, dy: -0.52 },
+  { cents: 0, dy: 0.3 },
+  { cents: -10, dy: -0.3 },
+  { cents: 10, dy: -0.3 },
+  { cents: -25, dy: -0.3 },
+  { cents: 25, dy: -0.3 },
+  { cents: -50, dy: -0.3 },
+  { cents: 50, dy: -0.3 },
+];
+
+/** Where the tuner's needle sits for a reading (world units; the path is a shallow arc above the note). */
+export function needlePoint(cents: number): { x: number; y: number } {
+  const lean = Math.max(-1, Math.min(1, cents / 50));
+  return { x: lean * 1.7, y: SIGN_Y - 1.75 + 0.25 * lean * lean };
+}
 const SIGN_Y = -0.35;
 const SCOUT_COUNT = 4;
 const PUFF_COUNT = 3;
@@ -296,6 +347,9 @@ export class MoteBody implements Embodiment, AudioReactive {
   perform(intent: ExpressionIntent): void {
     if (this.disposed) return;
     this.perf = this.newPerformance(intent);
+    // The dot that found it stops where it is (it is drawn into the centre from there).
+    const found = this.particles[this.perf.highlightId];
+    this.foundAt = found ? { x: found.x - this.center.x, y: found.y - this.center.y } : null;
     if (intent.focus) this.setFocus(intent.focus);
   }
 
@@ -360,12 +414,27 @@ export class MoteBody implements Embodiment, AudioReactive {
     return this.tuner && this.perf.intent.kind === 'tune' ? this.ballId : -1;
   }
 
+  /** The tuner reading the needle shows (for renderers: its colour), or null. */
+  get tunerReading(): { cents: number; inTune: boolean } | null {
+    return this.tuner && this.perf.intent.kind === 'tune' ? { cents: this.tuner.cents, inTune: this.tuner.inTune } : null;
+  }
+
+  /** The dots forming the tuner's tick scale (for tests), empty when not tuning. */
+  get tickParticles(): number[] {
+    return this.tickRoles ? [...this.tickRoles.keys()] : [];
+  }
+
   /** The particle playing the ball (for renderers and tests), or -1. */
   get ballParticle(): number {
     return this.ball ? this.ballId : -1;
   }
 
   private tuner: { label: string; cents: number; inTune: boolean } | null = null;
+  /** Tick dots of the tuner's scale, keyed by particle, for the sign they were taken from. */
+  private tickRoles: Map<number, { cents: number; dy: number }> | null = null;
+  private tickSign = '';
+  /** Chill music's orbiting dots (the outermost share), built lazily per body. */
+  private orbitIds: Set<number> | null = null;
 
   // ── guest formations: another character borrowing these dots ─────────────
   private formation: Formation | null = null;
@@ -433,6 +502,148 @@ export class MoteBody implements Embodiment, AudioReactive {
     // Ring dots (dim, outermost) go to the particles nearest them; the centre is filled from what's left.
     this.formationRoles = nearestAssignment(this.particles, slots) as Map<number, FormationSlot>;
     return this.formationRoles;
+  }
+
+  // ── tint: the dots take on someone else's colours (a brand Mote is thinking about) ──
+  private tintColors: { rgb: readonly [number, number, number]; weight: number }[] = [];
+  private tintWant = 0;
+  private tintAmt = 0;
+  private tintFrom = { x: 0, y: 0 };
+  private tintStart = 0;
+
+  /** How far one dot has taken on the tint: the colour spreads outward from where the answer is. */
+  tintAmountOf(id: number): number {
+    const p = this.particles[id];
+    if (!p || !this.tintColors.length) return 0;
+    const d = Math.hypot(p.hx - this.tintFrom.x, p.hy - this.tintFrom.y);
+    const front = (this.time - this.tintStart) * TINT_SPREAD;
+    return this.tintAmt * smooth(clamp01((front - d) / TINT_EDGE + 1));
+  }
+
+  /**
+   * Colour the dots in a scheme (each dot takes one colour, by weight), or null to fade back to
+   * Mote's own. Colour only: the body, its shape and motion stay Mote's.
+   */
+  setTint(colors: readonly { rgb: readonly [number, number, number]; weight: number }[] | null, origin = -1): void {
+    if (colors && colors.length && this.tintWant === 0) {
+      // A new tint spreads out from the dot holding the answer (or the centre).
+      const o = this.particles[origin >= 0 ? origin : this.highlightId];
+      this.tintFrom = o ? { x: o.hx, y: o.hy } : { x: 0, y: 0 };
+      this.tintStart = this.time;
+    }
+    const list = (colors ?? []).filter((c) => c.weight > 0 && c.rgb.every((v) => Number.isFinite(v)));
+    if (list.length) this.tintColors = list.map((c) => ({ rgb: c.rgb.map((v) => Math.max(0, Math.min(255, Math.round(v)))) as unknown as readonly [number, number, number], weight: c.weight }));
+    this.tintWant = list.length ? 1 : 0;
+  }
+
+  // ── mark: the dots form a coloured figure (a brand's logo), keeping their own motion ──
+  private markDots: readonly { x: number; y: number; rgb: readonly [number, number, number] }[] | null = null;
+  private markRoles: Map<number, { x: number; y: number; rgb: readonly [number, number, number] }> | null = null;
+  private markWant = 0;
+  private markAmt = 0;
+  /** When the mark may start forming (after the colour has spread). */
+  private markAt = 0;
+
+  /**
+   * Form a coloured figure from Mote's own dots (body units around the centre), or null to
+   * return to the body. Dots the figure doesn't need step aside and fade; none appear or vanish
+   * outright. Plain data in: the body doesn't know what the figure is.
+   */
+  setMark(dots: readonly { x: number; y: number; rgb: readonly [number, number, number] }[] | null, delayS = 0): void {
+    this.markAt = this.time + Math.max(0, delayS);
+    const list = (dots ?? []).filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y)).slice(0, this.particles.length);
+    if (list.length) {
+      this.markDots = list;
+      this.markRoles = null;
+    }
+    this.markWant = list.length ? 1 : 0;
+  }
+
+  /** How far the dots have formed the mark (0..1), for renderers and tests. */
+  get markAmount(): number {
+    return this.markDots ? this.markAmt : 0;
+  }
+
+  /** A dot's colour in the mark, or null (not part of it, or no mark). */
+  markColor(id: number): readonly [number, number, number] | null {
+    return this.markDots && this.markAmt > 0.005 ? (this.markSlots().get(id)?.rgb ?? null) : null;
+  }
+
+  private markSlots(): Map<number, { x: number; y: number; rgb: readonly [number, number, number] }> {
+    if (this.markRoles) return this.markRoles;
+    this.markRoles = this.markDots ? (nearestAssignment(this.particles, [...this.markDots] as Point[]) as Map<number, { x: number; y: number; rgb: readonly [number, number, number] }>) : new Map();
+    return this.markRoles;
+  }
+
+  // ── thinking through itself: the search wave, feelers reaching out, ripples ──
+  private waveStart = 0;
+  private waveWas = 0;
+  private ripples: { id: number; start: number }[] = [];
+  private reachIds: number[] = [];
+  private reachSeenAt = -Infinity;
+  private finderIds: number[] = [];
+  private finderSeenAt = -Infinity;
+  private findersStart = 0;
+  private findersWas = 0;
+  /** Each finder's current hop: where it left from, the dot it is heading to, and which hop it is. */
+  private finderHops: { fx: number; fy: number; toId: number; n: number }[] = [];
+  /** Where the dot that found it was (from the centre) when it stopped, so it holds there. */
+  private foundAt: { x: number; y: number } | null = null;
+
+  /**
+   * A ripple of light from one dot outward along the body: knowledge settling in (a note saved).
+   * Purely visual and deterministic; Mote's dots stay the same dots.
+   */
+  ripple(fromId: number): void {
+    if (!this.particles[fromId]) return;
+    this.ripples = [...this.ripples.filter((r) => this.time - r.start < RIPPLE_LIFE), { id: fromId, start: this.time }].slice(-3);
+  }
+
+  /** The dot that holds a piece of knowledge (a note or source id): stable for this body. */
+  knowledgeDot(ref: string): number {
+    return this.particles.length ? this.nearCentre(hash(ref), 0.75) : -1;
+  }
+
+  /** How far the feelers are reaching out (0..1), for renderers. */
+  get reachAmount(): number {
+    return this.lastPose.reach;
+  }
+
+  /** Feeler dots reaching out right now (for renderers and tests). */
+  get reaching(): number[] {
+    return this.lastPose.reach > 0.05 ? this.reachIds : [];
+  }
+
+  /** How far the finders are out searching (0..1), for renderers. */
+  get findersAmount(): number {
+    return this.lastPose.finders;
+  }
+
+  /** Finder dots searching through the body right now (for renderers and tests). */
+  get finding(): number[] {
+    return this.lastPose.finders > 0.05 ? this.finderIds : [];
+  }
+
+  /** How far the dots have taken on the tint (0..1), for renderers. */
+  get tintAmount(): number {
+    return this.tintColors.length ? this.tintAmt : 0;
+  }
+
+  /** The tint's main colour (the largest share), or null. */
+  get tintLead(): readonly [number, number, number] | null {
+    if (!this.tintColors.length || this.tintAmt < 0.005) return null;
+    return this.tintColors.reduce((a, c) => (c.weight > a.weight ? c : a)).rgb;
+  }
+
+  /** The tint colour of a dot (stable per dot), or null. */
+  tintColor(id: number): readonly [number, number, number] | null {
+    if (!this.tintColors.length || this.tintAmt < 0.005) return null;
+    const total = this.tintColors.reduce((s, c) => s + c.weight, 0);
+    let h = hash01(id, 0x7b1d) * total;
+    for (const c of this.tintColors) {
+      if ((h -= c.weight) < 0) return c.rgb;
+    }
+    return this.tintColors[this.tintColors.length - 1]!.rgb;
   }
 
   /** The tuner's current note (from the host's pitch tracking), or null when nothing is heard. */
@@ -522,8 +733,42 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.time += dt;
     const tune = this.tuning;
     const reduced = tune.reducedMotion;
-    const pose = this.currentPose();
+    // A mark (a brand's logo in Mote's dots) takes the place of any sign while it shows.
+    const markWant = this.markWant > 0 && this.time < this.markAt ? 0 : this.markWant;
+    this.markAmt += (markWant - this.markAmt) * Math.min(1, dt * (markWant > this.markAmt ? 2.8 : 2.2));
+    if (this.markWant === 0 && this.markAmt < 0.002) {
+      this.markAmt = 0;
+      this.markDots = null;
+      this.markRoles = null;
+    }
+    const raw = this.currentPose();
+    // A mark on its way (or showing) takes the place of any sign from the start, so the dots
+    // never begin a caption only to abandon it for the logo (that read as a flash). Until the
+    // mark has formed, a little of the discovery dim is held, so the light glides into the logo
+    // instead of surging past it.
+    const markHold = this.markWant > 0 ? 1 : this.markAmt;
+    const pose =
+      markHold > 0.001
+        ? { ...raw, sign: raw.sign * (1 - markHold), dim: this.markWant > 0 ? Math.max(raw.dim, 0.35 * (1 - this.markAmt)) : raw.dim }
+        : raw;
     this.lastPose = pose;
+    // The search wave starts from the centre whenever it begins (not mid-way through a cycle).
+    if (pose.wave > 0.01 && this.waveWas <= 0.01) this.waveStart = this.time;
+    this.waveWas = pose.wave;
+    if (pose.reach > 0.01) {
+      if (!this.reachIds.length || this.time - this.reachSeenAt > 2) this.reachIds = this.pickReachers();
+      this.reachSeenAt = this.time;
+    }
+    if (pose.finders > 0.01) {
+      if (this.findersWas <= 0.01 && (!this.finderIds.length || this.time - this.finderSeenAt > 2)) {
+        this.finderIds = this.pickFinders();
+        this.findersStart = this.time;
+        this.finderHops = [];
+      }
+      this.finderSeenAt = this.time;
+    }
+    this.findersWas = pose.finders;
+    this.ripples = this.ripples.filter((r) => this.time - r.start < RIPPLE_LIFE);
     let onset = false;
     if (this.voice) {
       const ms = (this.time - this.voice.start) * 1000;
@@ -611,6 +856,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
     this.highlightAmount += (pose.highlight - this.highlightAmount) * Math.min(1, dt * 6);
     this.brightness += (pose.brightness - this.brightness) * Math.min(1, dt * 4);
+    // Tint: in over ~0.8 s (dots catching the idea), back out over ~1.5 s.
+    this.tintAmt += (this.tintWant - this.tintAmt) * Math.min(1, dt * (this.tintWant > this.tintAmt ? 3.5 : 2));
+    if (this.tintWant === 0 && this.tintAmt < 0.002) {
+      this.tintAmt = 0;
+      this.tintColors = [];
+    }
 
     const cos = Math.cos(this.tilt);
     const sin = Math.sin(this.tilt);
@@ -639,6 +890,21 @@ export class MoteBody implements Embodiment, AudioReactive {
     const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
     const n = this.particles.length;
+    const markAmt = smooth(this.markAmt);
+    const marks = markAmt > 0.001 ? this.markSlots() : null;
+    if (marks) this.figureAmount = Math.max(this.figureAmount, markAmt);
+    // Heavy music: a ragged star whose spikes re-form (new angle, new lengths) on every beat.
+    const spikes = clamp01(pose.spikes) * (reduced ? 0.3 : 1);
+    const spikeSeed = reduced ? this.seed : (this.seed ^ Math.imul(this.beats + 1, 0x9e3779b1)) >>> 0;
+    const spikePhase = hash01(spikeSeed, 3) * TAU;
+    // Chill music: the outer dots drift out into a slow, tilted ring.
+    const orbitAmt = smooth(clamp01(pose.orbit));
+    const orbiters = orbitAmt > 0.001 ? this.orbiters() : null;
+    const orbitCos = Math.cos(ORBIT_TILT);
+    const orbitSin = Math.sin(ORBIT_TILT);
+    // Tuner: a tick scale along the needle's path, built from dots the note doesn't need.
+    const ticks = this.tuner && this.perf.intent.kind === 'tune' && sign ? this.tunerTicks(sign) : null;
+    if (!ticks) this.tickRoles = null;
     // In a hand: pack in and go dark (quick to burst out, a little slower to close).
     const encWant = pose.enclosed;
     const wasEnc = this.enclosedAmt;
@@ -674,6 +940,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     const w = this.camera.zoom > 1.001 ? Math.min(1, (this.camera.zoom - 1) / 1.5) : 0;
     this.camera.x = this.focus.x * w;
     this.camera.y = this.focus.y * w;
+    // Finders: where each one is now (from the centre), and the spots lit as they check them.
+    const finderAt = pose.finders > 0.001 ? this.stepFinders(reduced) : null;
+    const checked = finderAt ? this.finderSparks() : null;
+    // The dot that found it holds still; the other seekers circle it (the discovery dance).
+    const seekers = this.perf.intent.referenceId?.startsWith('src-') ? this.reachIds : this.finderIds;
+    const found = pose.gather > 0.001 ? this.particles[this.perf.highlightId] : undefined;
 
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
@@ -687,6 +959,19 @@ export class MoteBody implements Embodiment, AudioReactive {
       if (vf.level > 0) {
         lx *= vScale * vSx;
         ly *= vScale * vSy;
+      }
+      if (spikes > 0.001) {
+        const r = Math.hypot(lx, ly);
+        if (r > 1e-6) {
+          const u = ((Math.atan2(ly, lx) - spikePhase) / TAU) * SPIKE_COUNT;
+          const nearest = Math.round(u);
+          const prof = Math.max(0, Math.cos((u - nearest) * TAU)) ** 4;
+          const len = 0.5 + 0.5 * hash01(((nearest % SPIKE_COUNT) + SPIKE_COUNT) % SPIKE_COUNT, spikeSeed);
+          const outer = clamp01(r / 0.9) ** 1.5;
+          const k2 = 1 + spikes * 1.6 * prof * len * outer;
+          lx *= k2;
+          ly *= k2;
+        }
       }
 
       // A face: its feature dots gather and brighten; the other dots clear out of the face
@@ -755,7 +1040,9 @@ export class MoteBody implements Embodiment, AudioReactive {
       let visTarget = 1;
       if (sign) {
         const dot = sign.assign.get(p.id);
-        const tuck = dot ? undefined : sign.hidden.get(p.id);
+        // The tuner's needle and tick dots come from the tucked-away ones; they stay visible.
+        const keep = this.tuner && this.perf.intent.kind === 'tune' && (p.id === this.ballId || ticks?.has(p.id));
+        const tuck = dot || keep ? undefined : sign.hidden.get(p.id);
         const target = dot ?? tuck;
         if (target) {
           // Staggered cascade so the figure forms from left to right, not all at once.
@@ -765,6 +1052,21 @@ export class MoteBody implements Embodiment, AudioReactive {
           ty2 = lerp(ty2, SIGN_Y + target.y * sign.pitch, amount);
           // Dots the figure doesn't need tuck in behind a figure dot and fade out.
           if (tuck) visTarget = 1 - amount;
+        }
+      }
+      if (marks) {
+        // The mark: assigned dots go to their spot (breathing very slightly, upright); the rest
+        // step in behind it and fade.
+        const spot = marks.get(p.id);
+        const k = 1 + 0.015 * Math.sin(this.time * 1.6);
+        if (spot) {
+          tx2 = lerp(tx2, c.x + spot.x * k, markAmt);
+          ty2 = lerp(ty2, c.y + spot.y * k, markAmt);
+          visTarget = lerp(visTarget, 1, markAmt);
+        } else {
+          tx2 = lerp(tx2, c.x + (tx2 - c.x) * 0.4, markAmt);
+          ty2 = lerp(ty2, c.y + (ty2 - c.y) * 0.4, markAmt);
+          visTarget = Math.min(visTarget, 1 - markAmt);
         }
       }
       if (glass) {
@@ -824,6 +1126,71 @@ export class MoteBody implements Embodiment, AudioReactive {
         const rel = (((rank / n) * Math.PI * 2 - this.ringPhase * 0.6) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
         lumTarget = lerp(1, 0.3 + 0.9 * (1 - rel) ** 2, amt);
       }
+      if (orbiters?.has(p.id)) {
+        // Orbit: each dot keeps its place around the ring (its home angle) and the ring turns slowly.
+        // The near half (lower) is brighter and larger, the far half dimmer: a little planet's ring.
+        const a = Math.atan2(p.hy, p.hx) + this.time * ORBIT_SPEED * (reduced ? 0.2 : 1);
+        const R = ORBIT_R * (0.9 + 0.2 * hash01(p.id, 11));
+        const ex = Math.cos(a) * R;
+        const ey = Math.sin(a) * R * ORBIT_SQUASH;
+        tx2 = lerp(tx2, c.x + ex * orbitCos - ey * orbitSin, orbitAmt);
+        ty2 = lerp(ty2, c.y + ex * orbitSin + ey * orbitCos, orbitAmt);
+        const front = Math.sin(a);
+        p.depth = lerp(p.depth, front, orbitAmt);
+        lumTarget = lerp(lumTarget, 0.75 + 0.4 * front, orbitAmt);
+      }
+      // Searching itself: a wavefront runs out from the centre; each dot glows as it passes.
+      let spark = 0;
+      if (pose.wave > 0.001) {
+        const R = (((this.time - this.waveStart) % WAVE_PERIOD) / WAVE_PERIOD) * WAVE_REACH;
+        const r = Math.hypot(p.x - c.x, p.y - c.y);
+        spark = pose.wave * Math.exp(-(((r - R) / WAVE_WIDTH) ** 2));
+      }
+      for (const rp of this.ripples) {
+        const o = this.particles[rp.id]!;
+        const age = this.time - rp.start;
+        const d = Math.hypot(p.x - o.x, p.y - o.y);
+        spark = Math.max(spark, (1 - age / RIPPLE_LIFE) * Math.exp(-(((d - age * RIPPLE_SPEED) / WAVE_WIDTH) ** 2)));
+      }
+      const lit = checked?.get(p.id) ?? 0;
+      if (lit > spark) spark = lit;
+      p.spark = spark;
+      if (spark > 0) lumTarget *= 1 + 1.9 * spark;
+      // Reaching outward: edge dots stretch out of the body and sweep around, feeling for something.
+      if (pose.reach > 0.001) {
+        const k = this.reachIds.indexOf(p.id);
+        if (k >= 0) {
+          const r0 = Math.hypot(p.hx, p.hy) || 1;
+          const m = reduced ? 0.25 : 1;
+          const wob = 0.08 * m * Math.sin(this.time * 2.3 + k * 1.7);
+          const sweep = 0.5 * m * Math.sin(this.time * 0.9 + k * 1.9);
+          const out = r0 + REACH_OUT * pose.reach * (0.95 + 0.2 * Math.sin(this.time * 1.4 + k * 2.6)) + wob;
+          const a = Math.atan2(p.hy, p.hx) + sweep * pose.reach;
+          tx2 = lerp(tx2, c.x + Math.cos(a) * out, pose.reach);
+          ty2 = lerp(ty2, c.y + Math.sin(a) * out, pose.reach);
+          lumTarget *= 1 + 0.6 * pose.reach;
+        }
+      }
+      // Finders hop from spot to spot through the body; the one that found it stops where it was.
+      const fk = finderAt ? this.finderIds.indexOf(p.id) : -1;
+      if (fk >= 0) {
+        const at = p.id === this.perf.highlightId && this.foundAt ? this.foundAt : finderAt![fk]!;
+        tx2 = lerp(tx2, c.x + at.x, pose.finders);
+        ty2 = lerp(ty2, c.y + at.y, pose.finders);
+        lumTarget *= 1 + 0.9 * pose.finders;
+      }
+      // Gather: the other seekers rush to the dot that found it and circle it.
+      let gathered = 0;
+      if (found && p.id !== found.id) {
+        const k = seekers.indexOf(p.id);
+        if (k >= 0) {
+          const a = (k / seekers.length) * TAU + this.time * (reduced ? 0.6 : 2.2);
+          const r = 0.16 + 0.03 * Math.sin(this.time * 3 + k);
+          gathered = pose.gather;
+          tx2 = lerp(tx2, found.x + Math.cos(a) * r, gathered);
+          ty2 = lerp(ty2, found.y + Math.sin(a) * r * 0.8, gathered);
+        }
+      }
       if (p.id === this.perf.highlightId && (pose.highlight > 0 || pose.highlightPull > 0)) {
         tx2 = lerp(tx2, c.x, pose.highlightPull);
         ty2 = lerp(ty2, c.y - 0.1, pose.highlightPull);
@@ -833,6 +1200,9 @@ export class MoteBody implements Embodiment, AudioReactive {
       } else if (pose.dim > 0) {
         lumTarget *= 1 - 0.65 * pose.dim;
       }
+      if (gathered > 0) lumTarget = Math.max(lumTarget, 1 + 0.7 * gathered);
+      // Finders stay bright while the rest of the body dims around them.
+      if (fk >= 0) lumTarget = Math.max(lumTarget, 1 + 1.4 * pose.finders);
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
       if (leak) lumTarget *= 1 + 0.5 * enc;
       if (faceRole === 1) lumTarget *= 1 + 0.8 * smileAmt;
@@ -929,12 +1299,22 @@ export class MoteBody implements Embodiment, AudioReactive {
       let isBall = false;
       if (this.tuner && p.id === this.ballId && this.perf.intent.kind === 'tune') {
         // The tuner's needle: one bright dot above the note, left when flat, right when sharp.
-        const lean = Math.max(-1, Math.min(1, this.tuner.cents / 50));
-        tx2 = lean * 1.7;
-        ty2 = SIGN_Y - 1.75 + 0.25 * lean * lean;
+        const at = needlePoint(this.tuner.cents);
+        tx2 = at.x;
+        ty2 = at.y;
         isBall = true;
         p.vis += (1 - p.vis) * Math.min(1, dt * 10);
         p.lum += ((this.tuner.inTune ? 3.2 : 2.2) - p.lum) * Math.min(1, dt * 8);
+      } else if (ticks?.has(p.id)) {
+        // A tick of the tuner's scale: held still and a little dim, so the needle reads against it.
+        const tk = ticks.get(p.id)!;
+        const at = needlePoint(tk.cents);
+        tx2 = at.x;
+        ty2 = at.y + tk.dy;
+        isBall = true;
+        p.vis += (1 - p.vis) * Math.min(1, dt * 10);
+        p.fade = 1;
+        p.lum += ((tk.cents === 0 ? 1.5 : 0.75) - p.lum) * Math.min(1, dt * 8);
       } else if (this.ball && p.id === this.ballId) {
         const b = this.ball === 'carried' ? { x: c.x, y: c.y - 1.25 } : this.ball;
         tx2 = b.x;
@@ -1111,6 +1491,7 @@ export class MoteBody implements Embodiment, AudioReactive {
         vis: prev?.vis ?? 1,
         lum: prev?.lum ?? 1,
         lag: prev?.lag ?? 0,
+        spark: 0,
         fade: prev?.fade ?? 1,
       });
     }
@@ -1123,6 +1504,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.ballId = (topDots.find((p) => p.accent) ?? topDots[0])?.id ?? -1;
     this.glass = null;
     this.formationRoles = null;
+    this.orbitIds = null;
+    this.reachIds = [];
+    this.finderIds = [];
+    this.finderHops = [];
+    this.tickRoles = null;
+    this.markRoles = null;
     this.computeSpread();
     this.computeRingRank();
     this.perf = { ...this.perf, scouts: this.pickScouts(this.perf.intent.focus), strayId: this.pickEdgeParticle(this.perf.strayDir) };
@@ -1135,10 +1522,14 @@ export class MoteBody implements Embodiment, AudioReactive {
   private resultDots(intent: ExpressionIntent): { highlightId: number; alternateIds: number[] } {
     if (intent.kind !== 'discover' || intent.variant === 'none' || !this.particles.length) return { highlightId: -1, alternateIds: [] };
     const ref = intent.referenceId ?? intent.requestId;
-    const highlightId = this.nearCentre(hash(ref));
+    // From outside (research): one of the feelers that reached out comes back carrying it.
+    // Otherwise the dot that holds this note, the same one every time.
+    // (The finders searching the notes rush to that dot when it is found.)
+    const outside = ref.startsWith('src-') && this.reachIds.length && this.time - this.reachSeenAt < 3;
+    const highlightId = outside ? this.reachIds[hash(ref) % this.reachIds.length]! : this.nearCentre(hash(ref), 0.75);
     const alternateIds: number[] = [];
     for (let i = 0; alternateIds.length < Math.min(intent.alternates ?? 0, 5) && i < 40; i++) {
-      const id = this.nearCentre(hash(`${ref}#${i}`), 0.9);
+      const id = this.nearCentre(hash(`${ref}#${i}`), 0.95);
       if (id !== highlightId && !alternateIds.includes(id)) alternateIds.push(id);
     }
     return { highlightId, alternateIds };
@@ -1213,6 +1604,37 @@ export class MoteBody implements Embodiment, AudioReactive {
     return this.signCache;
   }
 
+  /** Chill music's orbiters: the outermost dots by home radius (stable per body). */
+  private orbiters(): Set<number> {
+    if (this.orbitIds) return this.orbitIds;
+    const byR = [...this.particles].sort((a, b) => Math.hypot(b.hx, b.hy) - Math.hypot(a.hx, a.hy) || a.id - b.id);
+    this.orbitIds = new Set(byR.slice(0, Math.round(byR.length * ORBIT_SHARE)).map((p) => p.id));
+    this.orbitIds.delete(this.ballId);
+    return this.orbitIds;
+  }
+
+  /**
+   * Tick dots for the tuner's scale, taken from the dots the note sign tucks away (never from the
+   * note itself or the needle), the highest first, so they travel a short way up. Rebuilt when the
+   * note changes. With too few spare dots, the outer ticks are left out first.
+   */
+  private tunerTicks(sign: { assign: Map<number, Point>; hidden: Map<number, Point> }): Map<number, { cents: number; dy: number }> {
+    const key = this.signCache?.text ?? '';
+    if (this.tickRoles && this.tickSign === key) return this.tickRoles;
+    const spare = [...sign.hidden.keys()]
+      .filter((id) => id !== this.ballId)
+      .map((id) => this.particles[id]!)
+      .sort((a, b) => a.hy - b.hy || a.id - b.id);
+    // TUNER_TICKS lists the most important ticks first; the leftmost chosen dots take the leftmost ticks.
+    const ordered = TUNER_TICKS.slice(0, spare.length).sort((a, b) => a.cents - b.cents || a.dy - b.dy);
+    const chosen = spare.slice(0, ordered.length).sort((a, b) => a.hx - b.hx || a.id - b.id);
+    const out = new Map<number, { cents: number; dy: number }>();
+    chosen.forEach((p, i) => out.set(p.id, ordered[i]!));
+    this.tickRoles = out;
+    this.tickSign = key;
+    return out;
+  }
+
   /** Dot roles for the hourglass: frame dots nearest their spots, sand by height, a few for the trickle. */
   private hourglassRoles(): NonNullable<MoteBody['glass']> {
     if (this.glass) return this.glass;
@@ -1252,6 +1674,103 @@ export class MoteBody implements Embodiment, AudioReactive {
       .sort((a, b) => (b.hx * fx + b.hy * fy) / d - (a.hx * fx + a.hy * fy) / d || a.id - b.id)
       .slice(0, SCOUT_COUNT)
       .map((p) => p.id);
+  }
+
+  /** Finders: dots spread around the middle of the body, one per direction (stable per body). */
+  private pickFinders(): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < FINDER_COUNT; k++) {
+      const a = (k / FINDER_COUNT) * TAU + 0.3;
+      let best = -1;
+      let bestScore = -Infinity;
+      for (const p of this.particles) {
+        const r = Math.hypot(p.hx, p.hy);
+        if (r < 0.2 || r > 0.75 || out.includes(p.id) || p.id === this.ballId) continue;
+        const s = (p.hx * Math.cos(a) + p.hy * Math.sin(a)) / r - Math.abs(r - 0.45);
+        if (s > bestScore) {
+          bestScore = s;
+          best = p.id;
+        }
+      }
+      if (best >= 0) out.push(best);
+    }
+    return out;
+  }
+
+  /**
+   * Advance each finder along its hops (deterministic: time, seed and finder index) and return
+   * where each one is, from the centre. A hop travels for the first part, then rests on the spot
+   * it is checking. Each next spot is a dot a moderate step away, so finders roam the body.
+   */
+  private stepFinders(reduced: boolean): { x: number; y: number }[] {
+    const n = this.particles.length;
+    const spot = (id: number) => {
+      const q = this.particles[id]!;
+      const k = this.spreadFactor[id] ?? 1;
+      return { x: q.hx * k, y: q.hy * k };
+    };
+    const hopLen = FINDER_HOP_S * (reduced ? 1.8 : 1);
+    return this.finderIds.map((id, k) => {
+      const period = hopLen * (0.85 + 0.3 * hash01(k, this.seed ^ 0x51d));
+      const tau = this.time - this.findersStart + (k / Math.max(1, this.finderIds.length)) * period;
+      const hop = Math.floor(tau / period);
+      let h = this.finderHops[k];
+      if (!h) {
+        const s = spot(id);
+        h = this.finderHops[k] = { fx: s.x, fy: s.y, toId: id, n: hop - 1 };
+      }
+      while (h.n < hop) {
+        // Leave from where it was heading; pick the next spot: the candidate nearest a stride away.
+        const from = spot(h.toId);
+        let best = h.toId;
+        let bestErr = Infinity;
+        for (let c = 0; c < 6; c++) {
+          const cand = Math.floor(hash01(h.n * 6 + c + 1, (this.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0) * n) % n;
+          const s = spot(cand);
+          const err = Math.abs(Math.hypot(s.x - from.x, s.y - from.y) - (reduced ? 0.25 : 0.45));
+          if (err < bestErr && Math.hypot(s.x, s.y) < 1.05) {
+            bestErr = err;
+            best = cand;
+          }
+        }
+        h.fx = from.x;
+        h.fy = from.y;
+        h.toId = best;
+        h.n++;
+      }
+      const u = smooth(Math.min(1, (tau / period - hop) / FINDER_TRAVEL));
+      const to = spot(h.toId);
+      return { x: lerp(h.fx, to.x, u), y: lerp(h.fy, to.y, u) };
+    });
+  }
+
+  /** The spots finders are checking right now: lit while a finder rests there, fading as it leaves. */
+  private finderSparks(): Map<number, number> {
+    const out = new Map<number, number>();
+    const amt = this.lastPose.finders;
+    const hopLen = FINDER_HOP_S * (this.tuning.reducedMotion ? 1.8 : 1);
+    this.finderIds.forEach((_, k) => {
+      const h = this.finderHops[k];
+      if (!h) return;
+      const period = hopLen * (0.85 + 0.3 * hash01(k, this.seed ^ 0x51d));
+      const tau = this.time - this.findersStart + (k / Math.max(1, this.finderIds.length)) * period;
+      const u = tau / period - Math.floor(tau / period);
+      const resting = u < FINDER_TRAVEL ? 0 : Math.sin(((u - FINDER_TRAVEL) / (1 - FINDER_TRAVEL)) * Math.PI);
+      const v = 0.8 * amt * resting;
+      if (v > (out.get(h.toId) ?? 0)) out.set(h.toId, v);
+    });
+    return out;
+  }
+
+  /** Feelers: edge dots spread around the body, starting up and to the sides (stable per body). */
+  private pickReachers(): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < REACH_COUNT; k++) {
+      const a = -Math.PI / 2 + ((k + 0.5) / REACH_COUNT - 0.5) * Math.PI * 1.6;
+      const id = this.pickEdgeParticle({ x: Math.cos(a), y: Math.sin(a) });
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
   }
 
   private pickEdgeParticle(dir: { x: number; y: number }): number {

@@ -11,6 +11,11 @@ export interface CharacterDefinition {
   id: string;
   /** Provisional names are fine; renames require owner approval. */
   displayName: string;
+  /**
+   * Spellings a speech recognizer may hear for the name ("Mote" → "moat"), for answering to it.
+   * The display name always counts. Lowercase.
+   */
+  heardAs?: readonly string[];
   version: string;
   /** Director-tunable creative controls, 0..100. Informational in M0–M2. */
   traits: Record<string, number>;

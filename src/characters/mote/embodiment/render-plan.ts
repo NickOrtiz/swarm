@@ -108,10 +108,36 @@ export interface ResultDraw {
   accent: RGB;
 }
 
+/**
+ * Gravitational lensing around a figure built around an absence (Void's black
+ * hole). Only a GPU compositor can bend the video behind the character, so
+ * renderers without one ignore it (the Canvas look is unchanged).
+ *
+ * Point-lens optics: a background point seen at distance d from the centre
+ * comes from d − θE²/d, so light bends toward the hole, strongest near it, and
+ * inside θE the far side's image appears flipped (an Einstein ring). Inside
+ * the shadow no light escapes.
+ */
+export interface LensDraw {
+  x: number;
+  y: number;
+  /** Radius of the unlit shadow (plan px). */
+  shadow: number;
+  /** Einstein radius (plan px): where a background point directly behind would appear as a ring. */
+  einstein: number;
+  /** 0..1: how much of the effect shows (follows the figure fading in and out). */
+  amount: number;
+}
+
+/** Einstein radius as a multiple of the shadow radius (director-tunable look). */
+export const LENS_EINSTEIN = 1.35;
+
 export interface MotePlan {
   width: number;
   height: number;
   aura: AuraDraw | null;
+  /** Lensing of whatever is behind the figure (GPU compositor only); null when none. */
+  lens: LensDraw | null;
   shadow: ShadowDraw | null;
   links: { width: number; rgb: RGB; buckets: LinkBucket[] };
   dots: DotDraw[];
@@ -154,6 +180,44 @@ function toneColors(pal: MotePalette): RGB[] {
   return out;
 }
 
+/**
+ * The tuner needle's colour by how far off the note is: green within ±5 cents (in tune), through
+ * yellow (~20) to red (45 and beyond), so you can see how close you are from across the room.
+ * Meaning never rests on colour alone: the needle's position and the tick scale say the same.
+ */
+export const TUNER_GREEN: RGB = [96, 232, 112];
+export const TUNER_YELLOW: RGB = [246, 214, 84];
+export const TUNER_RED: RGB = [255, 84, 66];
+export function tunerColor(cents: number): RGB {
+  const off = Math.abs(cents);
+  if (!Number.isFinite(off) || off >= 45) return TUNER_RED;
+  if (off <= 5) return TUNER_GREEN;
+  if (off <= 20) return mix(TUNER_GREEN, TUNER_YELLOW, (off - 5) / 15);
+  return mix(TUNER_YELLOW, TUNER_RED, (off - 20) / 25);
+}
+
+/**
+ * A tint colour as it shows on Mote's dark field: dark colours (a navy, a deep purple) are lifted
+ * to a readable lightness, keeping their hue and saturation; light ones are unchanged.
+ */
+export function onDark(rgb: readonly number[], minLightness = 0.56): RGB {
+  const [r, g, b] = [rgb[0]! / 255, rgb[1]! / 255, rgb[2]! / 255];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (l >= minLightness) return [rgb[0]!, rgb[1]!, rgb[2]!];
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let hue = 0;
+  if (d !== 0) hue = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const L = minLightness;
+  const c = (1 - Math.abs(2 * L - 1)) * s;
+  const x = c * (1 - Math.abs((hue % 2) - 1));
+  const m = L - c / 2;
+  const [r1, g1, b1] = hue < 1 ? [c, x, 0] : hue < 2 ? [x, c, 0] : hue < 3 ? [0, c, x] : hue < 4 ? [0, x, c] : hue < 5 ? [x, 0, c] : [c, 0, x];
+  return [Math.round((r1 + m) * 255), Math.round((g1 + m) * 255), Math.round((b1 + m) * 255)];
+}
+
 const LINK_BUCKETS = 5;
 const MAX_LINKS = 3;
 
@@ -174,7 +238,11 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   let aura: AuraDraw | null = null;
   const fAmt = body.formationAmount;
   const fGlow = body.formationGlow;
-  const auraRgb = fGlow ? mix(palette.cool, fGlow, fAmt) : palette.cool;
+  const tAmt = body.tintAmount;
+  // A tint (a brand Mote is thinking about) colours the aura towards its main colour.
+  const tintAura = tAmt > 0.01 ? body.tintLead : null;
+  const baseAura = tintAura ? mix(palette.cool, onDark(tintAura), 0.6 * tAmt) : palette.cool;
+  const auraRgb = fGlow ? mix(baseAura, fGlow, fAmt) : baseAura;
   if (look.glow > 0.01 || fAmt > 0.01) {
     // A guest's light swells with its voice.
     const fv = body.formationVoice;
@@ -182,6 +250,13 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     // A figure built around an absence (a black hole) leaves its centre unlit.
     const hole = Math.min(0.8, ((body.formationHole * u * zoom) / ar0) * fAmt);
     aura = { x: sx(c.x), y: sy(c.y), r: ar0, rgb: auraRgb, alpha: round3((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b), hole: hole > 0.01 ? hole : 0 };
+  }
+
+  // Lensing: a figure with an unlit centre bends the light behind it.
+  let lens: LensDraw | null = null;
+  const holeR = body.formationHole * u * zoom;
+  if (holeR > 0 && fAmt > 0.01) {
+    lens = { x: sx(c.x), y: sy(c.y), shadow: holeR, einstein: holeR * LENS_EINSTEIN, amount: round3(Math.min(1, fAmt) * b) };
   }
 
   // Ground shadow: a faint soft ellipse under the body that shrinks and fades
@@ -228,7 +303,8 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
             const q = parts[j]!;
             const d = Math.hypot(p.x - q.x, p.y - q.y);
             if (d >= D) continue;
-            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis * p.fade, q.vis * q.fade);
+            // A wave of thought passing through lights the links it crosses.
+            const strength = (1 - d / D) ** 1.5 * Math.min(p.vis * p.fade, q.vis * q.fade) * (1 + 1.6 * Math.max(p.spark, q.spark));
             const bucket = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
             raw[bucket]!.push(sx(p.x), sy(p.y), sx(q.x), sy(q.y));
             degree[i]!++;
@@ -244,10 +320,59 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     }
   }
 
+  // Feelers reaching out stay tethered to the body by a faint line, so they read as Mote
+  // reaching, not as stray dots.
+  const reach = body.reachAmount;
+  if (reach > 0.02) {
+    const feelers = body.reaching;
+    const tether: number[] = [];
+    for (const id of feelers) {
+      const f = parts[id];
+      if (!f) continue;
+      let best: (typeof parts)[number] | null = null;
+      let bd = Infinity;
+      for (const q of parts) {
+        if (feelers.includes(q.id) || q.vis < 0.3) continue;
+        const d = Math.hypot(q.x - f.x, q.y - f.y);
+        if (d < bd) {
+          bd = d;
+          best = q;
+        }
+      }
+      if (best) tether.push(sx(best.x), sy(best.y), sx(f.x), sy(f.y));
+    }
+    if (tether.length) buckets.push({ alpha: round3(0.35 * reach * b), segs: tether });
+  }
+
+  // Constellation: the dot holding the answer joined to the other matches (or, alone, to its
+  // nearest neighbours) by brighter links: the pieces of an answer, connected inside Mote.
+  const hlAmt = body.highlightAmount;
+  const hd = parts[body.highlightId];
+  if (hd && hlAmt > 0.02) {
+    const others = body.alternateIds.map((id) => parts[id]).filter((q): q is NonNullable<typeof q> => !!q);
+    const ends =
+      others.length > 0
+        ? others
+        : parts
+            .filter((q) => q.id !== hd.id && q.vis > 0.3)
+            .sort((a, z) => Math.hypot(a.x - hd.x, a.y - hd.y) - Math.hypot(z.x - hd.x, z.y - hd.y) || a.id - z.id)
+            .slice(0, 3);
+    const segs: number[] = [];
+    for (const q of ends) segs.push(sx(hd.x), sy(hd.y), sx(q.x), sy(q.y));
+    for (let i = 1; i < others.length; i++) segs.push(sx(others[i - 1]!.x), sy(others[i - 1]!.y), sx(others[i]!.x), sy(others[i]!.y));
+    if (segs.length) buckets.push({ alpha: round3(Math.min(1, 0.6 * hlAmt * b)), segs });
+  }
+
   // Dots: additive glow, then a crisp core.
   const dots: DotDraw[] = [];
   const hl = body.highlightAmount;
   const ballId = body.ballParticle >= 0 ? body.ballParticle : body.needleParticle;
+  const tuner = body.tunerReading;
+  const needleId = tuner ? body.needleParticle : -1;
+  const needleRgb = tuner ? tunerColor(tuner.cents) : null;
+  // Finders: in the accent colour and a little larger, so you can follow them as they search.
+  const findAmt = Math.round(body.findersAmount * 10) / 10;
+  const finding = findAmt > 0 ? new Set(body.finding) : null;
   for (const p of parts) {
     if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
     let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
@@ -255,12 +380,22 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     const ti = toneIndex(p.id, look.colors);
     const guestRgb = fAmt > 0.01 ? body.formationColor(p.id) : null;
     // Quantized blend so the canvas glow-sprite cache stays small during the crossfade.
-    const rgb = guestRgb ? mix(tones[ti]!, guestRgb, Math.round(fAmt * 10) / 10) : tones[ti]!;
-    const neon = ti >= COOL_STEPS;
+    const isNeedle = p.id === needleId && needleRgb !== null;
+    // A mark's own colour wins over the tint for the dots that form it.
+    const tintRgb = tAmt > 0.01 || body.markAmount > 0.01 ? (body.markColor(p.id) ?? body.tintColor(p.id)) : null;
+    // Quantized like the guest blend, so the canvas glow-sprite cache stays small.
+    // The tint spreads outward from the dot holding the answer, so each dot has its own amount.
+    const tk = Math.round(Math.max(body.tintAmountOf(p.id), body.markAmount) * 10) / 10;
+    const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), tk) : tones[ti]!;
+    const finder = finding?.has(p.id) ?? false;
+    const base_ = isNeedle ? needleRgb : guestRgb ? mix(own, guestRgb, Math.round(fAmt * 10) / 10) : own;
+    const rgb = finder ? mix(base_, palette.accent, findAmt) : base_;
+    // The needle glows in its own colour, like the neon dots.
+    const neon = ti >= COOL_STEPS || isNeedle;
     // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
     const near = Math.max(-1, Math.min(1, p.depth));
     // The catch ball is one of Mote's own dots, drawn bigger so it reads as a ball.
-    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1);
+    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1) * (finder ? 1 + 1.1 * findAmt : 1);
     alpha *= 0.72 + (0.28 * (near + 1)) / 2;
     const glowOn = look.glow > 0.01;
     dots.push({
@@ -317,7 +452,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     result = { halo, ring, sparks, core: { x, y, r: rad, rgb: coreRgb, alpha: round3(Math.min(1, b * hp.glow * hp.vis * Math.max(hp.lum, hl))) }, accent };
   }
 
-  return { width: widthPx, height: heightPx, aura, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
+  return { width: widthPx, height: heightPx, aura, lens, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
 }
 
 /** Alpha to 3 decimals: what the Canvas renderer has always drawn (rgba strings). */

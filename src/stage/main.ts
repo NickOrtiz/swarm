@@ -11,6 +11,13 @@ import { startLoop } from '../hosts/browser/loop';
 import { LocalVision } from '../hosts/browser/vision-mediapipe';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
+import { MicrophoneSource } from '../hosts/browser/microphone';
+import { onDeviceListener, onDeviceSpeechStatus } from '../hosts/browser/speech';
+import { loadFixtureVault } from '../app/fixture-vault';
+import { LocalInbox } from '../app/inbox';
+import { localMarks } from '../culture/brand-marks';
+import { wikipedia } from '../hosts/browser/wikipedia';
+import { fetchReleases } from '../hosts/browser/github';
 import { IRIS_SPATIAL } from '../characters/iris';
 import { VOID_SPATIAL } from '../characters/void';
 import { attachOpenness, handCrop, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
@@ -36,6 +43,14 @@ const world = new World({
   storage,
   voiceOutput: voicePlayer,
   speechOutput: new BrowserSpeech(),
+  // Spoken requests ("Mote, tune my guitar", "Mote, look up …"): the same knowledge and
+  // research settings as the Habitat (shared storage), the tuner's microphone, and the
+  // name listener. All opt-in; Esc stops listening and the microphone at once.
+  openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
+  openListener: onDeviceListener(),
+  // Brand logos kept on this machine only (git-ignored); without them, brands show colours only.
+  brandMarks: localMarks(),
+  knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });
 world.dispatch({ type: 'command.wake' });
 
@@ -94,6 +109,7 @@ function setRenderer(webgl: boolean): void {
       gpuMade = true;
       gpu = { comp: c, mote: new MoteGlRenderer(c.gl) };
       gpu.comp.backing = comp.backing;
+      gpu.comp.lensing = state.lensing;
       if (state.mask) gpu.comp.setMask(state.mask.pixels);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
@@ -113,6 +129,11 @@ function switchRenderer(): void {
   clearTimeout(glRetryTimer);
   rendererNote = '';
   setRenderer(state.renderer !== 'webgl');
+}
+/** L: Void's gravitational lensing (WebGL only; Canvas 2D can't bend the video). */
+function toggleLensing(): void {
+  state.lensing = !state.lensing;
+  if (gpu) gpu.comp.lensing = state.lensing;
 }
 function toggleBacking(): void {
   comp.backing = !comp.backing;
@@ -154,6 +175,8 @@ const state = {
   visionTick: 0,
   timings: [] as string[],
   renderer: 'canvas' as 'canvas' | 'webgl',
+  /** Void bends the video around it (WebGL renderer only). */
+  lensing: true,
   /** How many times Chrome dropped the WebGL context (GPU resets) this session. */
   glLosses: 0,
   stats: { drawMs: 0, handTrackMs: 0, handSearchMs: 0, handRuns: 0, handRate: 0, handFound: 0, handFoundRate: 0, fps: 0, visionFps: 0, poseMs: 0, maskMs: 0, handMs: 0, frames: 0, visionFrames: 0, since: performance.now() },
@@ -196,12 +219,14 @@ const bar = h(
   h('button', { type: 'button', onclick: () => companion.setIntent({ kind: 'navigate_behind_user' }) }, 'Go behind (B)'),
   h('button', { type: 'button', onclick: () => toggleTouch() }, 'Touch (T)'),
   h('button', { type: 'button', onclick: () => void setSound(!world.voiceEnabled) }, 'Sound (V)'),
+  h('button', { type: 'button', onclick: () => void toggleEars() }, 'Ears (E)'),
   h('button', { type: 'button', onclick: () => void world.submitPrompt('talk to iris') }, 'Iris (I)'),
   h('button', { type: 'button', onclick: () => void world.submitPrompt('talk to void') }, 'Void (O)'),
   h('button', { type: 'button', onclick: () => toggleStayBehind() }, 'Stay behind (F)'),
   h('button', { type: 'button', onclick: () => toggleMirror() }, 'Mirror (M)'),
   h('button', { type: 'button', onclick: toggleBacking }, 'Backing (K)'),
   h('button', { type: 'button', onclick: switchRenderer }, 'Renderer (W)'),
+  h('button', { type: 'button', onclick: toggleLensing }, 'Lensing (L)'),
   h('button', { type: 'button', onclick: () => world.dispatch({ type: 'command.delight' }) }, 'Delight (D)'),
   h('button', { type: 'button', onclick: () => lab.setOpen(!lab.open) }, 'Touch check (J)'),
   h('button', { type: 'button', onclick: () => setClean(true) }, 'Clean (H)'),
@@ -210,10 +235,14 @@ const bar = h(
 const lab = new TouchLab(() => (state.camera ? state.camera.width / state.camera.height : FRAME_ASPECT));
 ui.append(indicator, hud, bar, lab.panel, lab.overlay);
 lab.onChange = () => refreshUi();
+world.onChange(() => refreshUi()); // the listening indicator follows the World (heard, stopped, errors)
 
 function refreshUi(): void {
   const on = state.camera !== null;
-  indicator.textContent = (on ? '● Camera on · local only' : state.starting ? '○ Starting camera…' : '○ Camera off') + (lab.recording ? ' · ● recording hand points' : '');
+  const ears = world.nameListening;
+  const earsText = ears.active ? ` · ● Listening for “${world.characterName}”${ears.heard ? `: “${ears.heard}”` : ''}` : ears.enabled && ears.error ? ` · ○ Not listening: ${ears.error}` : '';
+  const micText = world.audioStatus.source === 'microphone' ? ' · ● Microphone (tuner/music)' : '';
+  indicator.textContent = (on ? '● Camera on · local only' : state.starting ? '○ Starting camera…' : '○ Camera off') + earsText + micText + (lab.recording ? ' · ● recording hand points' : '');
   indicator.classList.toggle('on', on);
   startBtn.textContent = on ? 'Stop camera (Esc)' : 'Start camera';
   bar.hidden = state.clean;
@@ -346,6 +375,21 @@ function stopCamera(_reason: string): void {
   refreshUi();
 }
 
+/** Ears (E): answer to "Mote, …". Needs on-device recognition; never falls back to the cloud. */
+async function toggleEars(): Promise<void> {
+  if (world.nameListening.enabled) {
+    world.setNameListening(false);
+    return refreshUi();
+  }
+  const status = await onDeviceSpeechStatus();
+  if (status !== 'available') {
+    state.error = status === 'downloadable' ? 'Ears need the on-device language pack: install it once from the Habitat (Push-to-talk).' : 'On-device speech recognition isn’t available in this browser, so ears stay off.';
+    return refreshUi();
+  }
+  world.setNameListening(true);
+  refreshUi();
+}
+
 function toggleMirror(): void {
   state.mirrored = !state.mirrored;
   storage.setItem('swarm.stage.mirror', state.mirrored ? 'on' : 'off');
@@ -370,10 +414,13 @@ bindShortcuts({
       lab.stopRecording(true); // privacy stop drops the take in progress
       stopCamera('privacy stop');
       void setSound(false);
+      world.setNameListening(false);
+      world.stopAudio('privacy stop');
     },
   },
   t: { label: 'touch with your hands on / off', down: toggleTouch },
   v: { label: 'sound on / off', down: () => void setSound(!world.voiceEnabled) },
+  e: { label: 'ears: answer to its name on / off (on-device)', down: () => void toggleEars() },
   i: { label: 'bring out Iris', down: () => void world.submitPrompt('talk to iris') },
   o: { label: 'bring out Void', down: () => void world.submitPrompt('talk to void') },
   g: { label: 'follow me (again: hover)', down: () => toggleIntent('follow_user') },
@@ -384,6 +431,7 @@ bindShortcuts({
   m: { label: 'mirror', down: toggleMirror },
   k: { label: 'dark backing', down: toggleBacking },
   w: { label: 'renderer: Canvas 2D / WebGL', down: switchRenderer },
+  l: { label: "Void's lensing on / off (WebGL)", down: toggleLensing },
   j: { label: 'touch check (why touch is or isn\'t happening)', down: () => lab.setOpen(!lab.open) },
   n: { label: 'record a touch take / stop (numbers only)', down: () => lab.toggleRecording() },
   h: { label: 'clean output', down: () => setClean(!state.clean) },
@@ -490,7 +538,7 @@ startLoop((dt) => {
   if (state.renderer === 'webgl' && gpu) {
     const plan = planMote(world.body, L, L, DEFAULT_PALETTE, { shadow: false });
     const g = gpu;
-    lastFrame = g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf));
+    lastFrame = g.comp.draw(cam?.video ?? null, state.mirrored, pose, L, 1.6 * unitPx(L, L), (xf) => g.mote.draw(plan, xf), plan.lens);
   } else {
     renderMote(lctx, world.body, L, L, DEFAULT_PALETTE, { transparent: true, shadow: false });
     lastFrame = comp.draw(surface.ctx, surface.width, surface.height, cam?.video ?? null, state.mirrored, pose, layer, 1.6 * unitPx(L, L));
@@ -509,9 +557,10 @@ startLoop((dt) => {
     s.handFoundRate = s.handRuns ? s.handFound / s.handRuns : 0;
     s.frames = s.visionFrames = s.handRuns = s.handFound = 0;
     s.since = now;
+    refreshUi(); // the listening indicator's "heard" text expires on its own
     hud.textContent = [
       cam ? `${cam.label} · ${cam.width}×${cam.height}` : 'no camera',
-      `${state.renderer === 'webgl' ? 'WebGL2' : 'Canvas 2D'} (W) · draw ${s.drawMs.toFixed(1)} ms CPU${state.glLosses ? ` · GPU resets ${state.glLosses}` : ''}${rendererNote ? ` · ${rendererNote}` : ''}`,
+      `${state.renderer === 'webgl' ? 'WebGL2' : 'Canvas 2D'} (W) · draw ${s.drawMs.toFixed(1)} ms CPU${state.renderer === 'webgl' && !state.lensing ? ' · lensing off' : ''}${state.glLosses ? ` · GPU resets ${state.glLosses}` : ''}${rendererNote ? ` · ${rendererNote}` : ''}`,
       `render ${s.fps.toFixed(0)} fps · vision ${s.visionFps.toFixed(0)} fps (${state.vision?.delegate ?? '—'})`,
       `pose ${s.poseMs.toFixed(1)} ms · mask ${s.maskMs.toFixed(1)} ms`,
       `${mover} · ${pose.intent.replace(/_/g, ' ')} · tracking ${pose.tracking} · side ${pose.side} · behind ${pose.behind.toFixed(2)}${pose.crossing ? ' · crossing' : ''}`,

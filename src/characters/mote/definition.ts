@@ -8,6 +8,8 @@ import type { AmbientHabit, CharacterDefinition, HabitWhen } from '../../core';
 export const MOTE: CharacterDefinition = {
   id: 'mote',
   displayName: 'Mote',
+  // How on-device recognizers tend to write a heard "Mote" (only at the start of a phrase).
+  heardAs: ['moat', 'mowed', 'mode', 'mot', 'moke'],
   version: '0.1.0',
   traits: {
     curiosity: 95,

@@ -128,6 +128,11 @@ export interface HabitatBindings {
     setEnabled(v: boolean): void;
     interim(): string;
   };
+  /** Answering to the name: continuous on-device listening, opt-in, always indicated. */
+  ears: {
+    state(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null };
+    setEnabled(v: boolean): void;
+  };
 }
 
 export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HTMLElement; canvas: HTMLCanvasElement; dispose: () => void } {
@@ -254,6 +259,13 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   const speechBox = h('input', { type: 'checkbox', disabled: true });
   const speechLabel = h('label', { class: 'row speech' }, speechBox, ' Push-to-talk (hold Space)');
   const speechNote = h('span', { class: 'audio-msg' });
+  // Ears: answer to "Mote, …". A chip in the main controls shows whenever it is listening and
+  // turns it off with one click; Esc (privacy stop) stops it too.
+  const earsBox = h('input', { type: 'checkbox', disabled: true });
+  const earsLabel = h('label', { class: 'row speech' }, earsBox, ` Answer to “${b.characterName}, …” (listens while awake)`);
+  const earsChip = h('button', { type: 'button', class: 'chip listening', hidden: true, title: 'Listening for its name, on this device only. Click to stop listening.' });
+  earsBox.addEventListener('change', () => b.ears.setEnabled(earsBox.checked));
+  earsChip.addEventListener('click', () => b.ears.setEnabled(false));
   const speechInstall = h('button', { type: 'button', hidden: true }, 'Install on-device speech');
   speechBox.addEventListener('change', () => b.speech.setEnabled(speechBox.checked));
   speechInstall.addEventListener('click', async () => {
@@ -265,6 +277,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     const s = await b.speech.status();
     const ok = s === 'available';
     speechBox.disabled = !ok;
+    earsBox.disabled = !ok || !b.ears.state().available;
     if (!ok && b.speech.isEnabled()) b.speech.setEnabled(false);
     speechInstall.hidden = s !== 'downloadable';
     speechNote.textContent = ok
@@ -606,6 +619,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         'div',
         { class: 'controls' },
         stateChip,
+        earsChip,
         micBtn,
         tunerBtn,
         inputSel,
@@ -635,7 +649,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       weatherPanel,
       notesPanel,
       credits,
-      h('div', { class: 'controls' }, speechLabel, speechInstall, speechNote),
+      h('div', { class: 'controls' }, speechLabel, earsLabel, speechInstall, speechNote),
     ),
   );
 
@@ -683,6 +697,10 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
         : '');
     renderPlay();
     speechBox.checked = b.speech.isEnabled();
+    const ears = b.ears.state();
+    earsBox.checked = ears.enabled;
+    earsChip.hidden = !ears.active && !(ears.enabled && ears.error);
+    earsChip.textContent = ears.active ? (ears.heard ? `● Heard: “${ears.heard}”` : ears.heard === '' ? '● Listening… (say the rest)' : `● Listening for “${b.characterName}”`) : `○ Not listening: ${ears.error ?? ''}`;
     const heard = b.speech.interim();
     if (s.state === 'listening') readable.textContent = heard ? `Listening… “${heard}”` : 'Listening…';
   };

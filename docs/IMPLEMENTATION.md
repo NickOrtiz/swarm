@@ -711,7 +711,7 @@ The vault is bundled read-only with `import.meta.glob`.
 
 **Character bible (needs your wording approval):** `CHARACTER.md` says "Nonverbal by default; never spontaneously switch to long spoken responses." Short vocables are within "never long", but "nonverbal" no longer quite fits. Proposed wording: "Nonverbal by default: sounds, signs and occasional single-word vocables (wow, ooh, huh?); never sentences or long spoken responses." Gross-out sounds should also be noted under the humor rules: "only with humor on; never in serious moments."
 
-**Limitations:** you can't yet ask for a sound ("pull my finger"). The words have no consonant bursts (no real "k" or "p"). The fart habits have no dedicated visuals beyond the shake.
+**Limitations:** you can't yet ask for a sound ("pull my finger"). The words have no consonant bursts (no real "k" or "p"). (Part 5, 2026-12-11, adds consonants as audition-only words.) The fart habits have no dedicated visuals beyond the shake.
 
 ### Voice, part 4 — affection: purr and mrrp (2026-12-09)
 
@@ -1022,7 +1022,7 @@ Mote's bible moved from `docs/CHARACTER.md` to `docs/characters/MOTE.md`, next t
 
 **Not verified / limitations:**
 - **Not seen in a real window, with a real person in frame, or in OBS.** Headless Chrome on this GPU may behave differently. The director should judge by eye with W whether Mote still feels like Mote.
-- **Links overlap:** where two links meet at a dot, WebGL blends the overlap twice (Canvas fills a bucket's lines as one path). That's the measured 4–7% brightness difference.
+- **Links overlap:** where two links meet at a dot, WebGL blends the overlap twice (Canvas fills a bucket's lines as one path). That's the measured 4–7% brightness difference. *Fixed the same day: see "Renderer parity: links and discs".*
 - **Only the Stage:** the Habitat and Laboratory still use Canvas 2D.
 - **No GPU timing:** "draw" counts only CPU time; frame rate is the end-to-end measure.
 - **No new visuals yet:** this is parity only. Lensing, contact shadow and more dots come next.
@@ -1064,3 +1064,145 @@ Request: "make it look like Mote is IN my hand when I grab it… particles disap
   - **Swirl in:** closing now takes ~0.6 s (was ~0.45 s). The dots spiral inward (inner dots turn up to ~3 rad, outer ~1.4 rad), and fade only past 40% closed. The swirl direction is chosen per grab. On release the swirl unwinds over ~0.4 s *after* the burst, so the burst stays straight out (unwinding in the same 60 ms had cut the peak from 1.2× to 1.1×).
   - **Huddle as the hand closes:** `HandTouch.cupping` (0..1, from openness 1.9 → 1.35, only for a hand seen open on the body within the grab window) goes to `MoteBody.setCupped` each Stage frame: down to 60% size and a first quarter-turn, all dots visible. A body input like `setTravel`, not a runtime state, since it is continuous and has no meaning of its own until the grab.
   - Verified: 1 more test in `tests/touch.test.ts`, 2 more in `tests/grasp.test.ts`; headless frames show the huddle, the shrinking swirl and the fade. Not verified: how it feels with the hand model's ~10 Hz, jittery openness on a real hand (smoothed in the body); `cupFrom` 1.9 is a guess.
+
+## Renderer parity: links and discs (2026-12-11)
+
+The 4–7% brightness gap between WebGL2 and Canvas 2D had two causes, and both are fixed in `render-webgl.ts`.
+
+- **Links:** Canvas strokes each alpha bucket as one path, so where its lines overlap they cover once. WebGL now draws links in two passes. Pass 1 writes each bucket's coverage into its own channel of two RGBA8 scratch targets (8 channels; plans have at most 5 buckets) with `MAX` blending, which gives the union. Pass 2 is one resolve that composites the buckets over each other and then onto the target. Both passes are scissored to the links' bounding box. If a plan ever had more than 8 buckets, the extras share the last channel (approximate).
+- **Discs:** a 1-pixel linear edge adds about π/12 px² to a disc. On Mote's 1–2 px dots that's about 4%. The radius is now shrunk to keep the area, as Canvas does.
+
+**Verified (same laptop, headless Chrome, ANGLE Metal):** Stage smoke parity is idle 0.999, discover 1.027, glow off 0.997 (was 1.04–1.07); mean |Δ| 0.08–0.45/255. The smoke threshold is tightened from 0.92–1.10 to 0.97–1.05.
+
+**Not verified:** GPU cost of the extra pass on a real window (the CPU draw time is unchanged in the HUD; frame rate is the measure).
+
+## Void's gravitational lensing (2026-12-11)
+
+The first GPU-only feature, as planned in `SPATIAL.md` and the renderer test's next step.
+
+- **Plan:** `planMote` returns `lens: LensDraw | null`. It is set only for a figure with an unlit centre (`formationHole`, i.e. Void) and is centred on it. `shadow` is the hole's radius. `einstein` = shadow × `LENS_EINSTEIN` (1.35, director-tunable). `amount` follows the formation fading in and out. Canvas 2D ignores it, so the Canvas look is unchanged.
+- **Compositor:** `GlCompositor` bends the video with point-lens optics: a point seen at distance r comes from r − θE²/r, flipped inside θE (an Einstein ring). The pull is capped at 4× and fades out between 3θE and 6θE so the room far away stays put. No light comes from inside the shadow (soft edge). The person cut-out is drawn unbent, so someone in front of Void is never distorted. Only the current frame's texture is sampled: nothing is read back or stored.
+- **Stage:** on by default; **L** (or the Lensing button) toggles it. The HUD shows "lensing off" when on WebGL with it off.
+
+**Verified:** `tests/render-plan.test.ts` checks that Mote has no lens, and that Void's lens sits on the aura's unlit centre with the right radii. A new Stage smoke check draws a grid "video" with and without the lens: centre 0 (unlensed 209), 33% of the ring near the lens moved, 0.0% far away moved.
+
+**Not verified:** how it looks with a real room and person behind Void, in a real window or OBS. Whether 1.35 and the 3–6θE fade look right is the director's call.
+
+### Voice, part 5 — consonants, audition only (2026-12-11)
+
+Closes part 3's limitation (no real "k" or "p").
+
+- **Synthesis:** a new syllable type, `consonant`, with recipes in `CONSONANTS` for p, t, k, b, d, g and s. A stop is a closure (the gap before it) plus a burst (two very short band-passed noise grains placed by where the mouth closes: lips low, tongue tip high, back of the tongue in between). Voiceless stops add 35–50 ms of aspiration shaped by the next vowel. Voiced stops add a low, muffled voice bar during the closure instead. **s** is a ~110–130 ms high hiss with no burst. The next vowel's F2 glides from the consonant's locus, which is how ears tell b, d and g apart.
+- **Words:** `AUDITION_WORDS` = boop, oops, okay, ta-da. They are a new "Consonant words (audition only)" group in the Voice Lab.
+- **Audition only:** Mote never says these on its own. No channel rule selects them, and a test drives 600 varied intents through `MoteVoiceChannel` to confirm it. Each word needs the director's approval before Mote uses it: a consonant word moves Mote further from "nonverbal" (see part 3's proposed bible wording).
+- **Existing sounds unchanged:** the new kinds are appended to `VOICE_KINDS`, so earlier kinds keep their random streams.
+- **Listening helper:** `renderUtterance` in `hosts/browser/sound-player.ts` renders an utterance offline through the same scheduling, filters and compressor as the player. It is not wired to anything yet. Nothing is played, recorded or stored.
+
+**Verified:** 9 tests in `tests/voice-consonants.test.ts` (consonant order, burst placement, closure silence, aspiration vs voice bar, s hiss, locus ordering, deterministic and bounded, append-only kinds, never spontaneous). `pnpm check`: 403 tests pass, 2 skipped. Both smoke tests pass with no console errors.
+
+**Not verified:** whether the words are intelligible. That needs the director's ears in the Voice Lab.
+
+## Tuner colour and tick scale; dancing changes the body (2026-12-11)
+
+Request: the tuner needle should turn green in tune and fade through yellow to red further off, with ticks to show dead centre. Dancing should change Mote's body, not only how it moves: heavy more chaotic, chill spacey, upbeat cheerful.
+
+**Tuner**
+- **Colour:** `tunerColor(cents)` in `render-plan.ts` gives green within ±5 cents (the tracker's `IN_TUNE_CENTS`), green→yellow to 20 cents, yellow→red to 45, and red beyond. Flat and sharp are the same. The plan draws the needle in that colour with a neon-strength glow. Meaning still doesn't depend on colour alone: the position, the ticks and the HUD caption say the same thing (which matters for red/green colour blindness).
+- **Ticks:** `TUNER_TICKS` in `body.ts`: 0, ±10, ±25, ±50 cents along the needle's arc (`needlePoint`). The centre tick is three dots, two above the path and one below, so a centred needle sits visibly between them. Tick dots are Mote's own: taken from the dots the note sign would tuck away (the highest first, the leftmost to the leftmost tick), so nothing appears from nowhere. They are held still and dimmer (centre brighter). They are rebuilt when the note changes and released when tuning ends.
+- **Fix found on the way:** the needle dot could be one the sign was tucking away, so it settled at about half visibility. It now stays fully visible, as do the ticks.
+
+**Dancing** (new `Pose` fields, crossfaded like the others; reduced motion softens both)
+- **Heavy → `spikes`:** the outline breaks into 7 spikes of uneven length (outer dots reach furthest). On every beat they re-form at a new angle and with new lengths, so the body looks ragged and unsettled. It adds to the existing headbang. With reduced motion the spikes are 30% as long and don't move between beats.
+- **Chill → `orbit`:** the outermost 30% of dots drift out over ~4 s into a slow, tilted, flattened ring (radius 2.05, a turn every ~14 s). The near half is brighter, the far half dimmer, and the core draws in a little: a small planet adrift. With reduced motion it turns 5× slower.
+- **Upbeat → grin:** the smile face forms as the dance builds and widens on each hop.
+- Bright and untagged music keep their shapes.
+
+**Character note (proposal, not applied):** the bible's musical-awakening ritual covers the build-up. This gives each mood a body of its own, which is the start of musical taste. A possible next step for the director: Mote "has a favourite" (one mood it lights up for a little more, chosen per character and saved as a preset), rather than picking a favourite from listening history.
+
+**Verified:** 9 tests in `tests/dance-shapes.test.ts`: poses per mood, gradual arrival, heavy's outline ≥1.5× as uneven as plain dancing and changing between beats, chill's ring wider than tall with depth shading, determinism, reduced motion; tuner colour ramp and symmetry, needle colour in the plan, tick placement, a taller centre tick framing the needle, ticks released on leaving. `pnpm check`: 412 pass, 2 skipped. Both smoke tests pass with no console errors. Headless Canvas stills checked by eye (tuner at −38/−16/0, heavy, chill, upbeat).
+
+**Not verified:** how it looks live with real music and a real guitar, and in WebGL on a real window. Spike strength (1.6), ring size and the colour thresholds are first guesses for the director to tune.
+
+## Answering to its name — milestone 1 of "thinking out loud, silently" (2026-12-11)
+
+Request (director): "If Mote has audio enabled I expect it to be listening." Say "Mote, let's tune my guitar" or "Mote, look up OpenAI announcements", and the audience should understand what Mote is thinking without it speaking. Milestones: (1) answering to the name, this one; (2) brand-aware thinking: the loading ring in a brand's colours, then its mark while the answer is read; (3) a fresh, bounded source for "announcements".
+
+- **Parsing** (`perception/wake.ts`, pure): the name counts only at the start of a phrase, optionally after hey/hi/ok/okay. "I named it Mote", "remote", "Mote's tail" and "dark mode toggle" don't count. The character lists the spellings recognizers produce (`CharacterDefinition.heardAs`; Mote: moat, mowed, mode, mot, moke). Also recognizes "tune/tuner" and "stop / stop listening".
+- **Listening** (`hosts/browser/speech.ts` `onDeviceListener`): continuous Web Speech recognition with `processLocally` only, the same on-device check as push-to-talk. It restarts after the browser ends a session on silence. If it keeps ending (more than 6 starts in 10 s) or permission is refused, it stops and says why. Push-to-talk pauses it (one recognizer at a time).
+- **World:** `setNameListening` (stored), `nameListening` (for indicators), `hearPhrase` (routing). It runs only while awake and not privacy-stopped, and starts again on wake or resume if the setting is on. Routing: name only → `attention.request` + an 8 s wait for the rest; "stop" → tuner/music off; "stop listening" → the setting off; "tune…" → `startTuner()`; anything else → `submitPrompt(text, 'speech')`, exactly like typing.
+- **Habitat:** an "Answer to "Mote, …"" switch (needs on-device speech, same language pack as push-to-talk) and a mint chip in the main controls while listening ("● Listening for "Mote"" / "● Heard: "…""). Clicking it stops listening.
+- **Stage:** Ears (E). The always-visible status line shows "● Listening for "Mote"" and the microphone when the tuner is on. Esc now also stops listening (the setting goes off) and the microphone. The Stage now has the same knowledge, research and microphone wiring as the Habitat, so spoken requests work there too.
+
+**Verified:** 22 tests in `tests/wake.test.ts`, with a fake recognizer: parsing and false positives, listening only while awake with the setting on, privacy stop and sleep stop it and wake/resume restart it, unaddressed phrases dropped unread, a spoken request equals a typed one, name-then-request and the wait expiring, tuner on and off by voice, "stop listening", a recognizer giving up is reported. `pnpm check`: 434 pass, 2 skipped. Both smoke tests pass.
+
+**Not verified:** real on-device recognition. Headless Chrome has no language pack, so whether Chrome hears "Mote" reliably (and which misspellings it really produces), how long it keeps listening, and whether it coexists with the tuner's microphone all need a try in your Chrome. On the Stage the answer to a question isn't shown to the audience yet (text stays in the HUD/Habitat). That's milestone 2's job.
+
+## Brand colours — milestone 2 (2026-12-11)
+
+Director decisions: Mote keeps its own body (no logos or brand shapes; one-off figures may come later); colour only; no new sources: Wikipedia via the existing research is enough. A bundled list of 10–20 schemes is fine for the demo. Later, with an AI hookup, Mote might pick up brands you talk about a lot on its own.
+
+- **Schemes** (`culture/brands.ts`): 20 brands (Pepsi, Coca-Cola, Google, Microsoft, OpenAI, Anthropic, Spotify, Netflix, Starbucks, McDonald's, IKEA, LEGO, Amazon, Slack, Discord, Twitch, YouTube, Meta, FedEx, Instagram). Each has names, hex colours with weights, and no assets. **Provenance:** written from general knowledge of their published primary colours. They are approximate and not checked against current brand guidelines. `brandIn(text)` finds the earliest brand named as a whole word ("googled" and "remote" don't count). Names that are everyday words (Amazon, Slack, Discord, Twitch) are marked ambiguous: they only count if the answer reads like it is about a company (`answerIsAbout`).
+- **When:** the World remembers a brand named in a request (typed or "Mote, …"). The loading animation stays Mote's own. When the answer is presented and is actually about the brand (not an error, names it), the dots fade into its colours over ~0.8 s. They stay while you read and fade back over ~1.5 s when presenting ends, or at once on privacy stop.
+- **Body:** `MoteBody.setTint(colours | null)`: each dot takes one colour, stable per dot, by weight. Shape and motion are untouched. Plain RGB in, so embodiment doesn't know about brands.
+- **Look:** the plan blends each dot's own tone towards its tint colour (quantized, like guest colours, so the Canvas sprite cache stays small). The aura leans towards the main colour. `onDark` lifts dark colours (Pepsi's navy, FedEx's purple) to a readable lightness, keeping their hue. The retrieval result dot keeps its accent (that colour carries meaning). Meaning never rests on colour alone: the answer names the brand in text.
+
+**Verified:** 18 tests in `tests/brands.test.ts`: list shape, detection and false positives, ambiguous names, lifting dark colours, body tint shares/fade in/fade out, and in the World with a fake Wikipedia: no colours while searching, Pepsi colours when presented, gone after; no answer, no colours; privacy stop clears. `pnpm check`: 452 pass, 2 skipped. Both smoke tests pass. Headless stills of Pepsi, OpenAI, Google and FedEx checked by eye.
+
+**Not verified:** live, with real Wikipedia answers. Some articles may not name the brand in the extract's opening, and then no colours appear. Whether the colours read on the Stage over real video, and in WebGL.
+
+## Brand marks (logos), local only; Iris reports only real gaps (2026-12-11/12)
+
+Director change of mind: show logos for a small handful of brands (5), with Mote forming them from its own dots.
+
+- **Rights:** logos are trademarks and the repo is public, so marks are **not committed**. Each is a git-ignored `src/culture/marks/<brand>.local.json` (format in `src/culture/marks/README.md`), drawn by hand from simple shapes, with no image files copied. Without one, a brand shows colours only. Five exist on the owner's machine: Pepsi, Google, Microsoft, McDonald's, Spotify. Publishing recordings that show them is the owner's call.
+- **Format** (`culture/brand-marks.ts`): shapes in a −1..1 box painted in order: `circle` (disc, ring or ring segment), `rect`, `wave` (part of a circle above/below a sine wave), `stroke` (thick polyline). Color `"none"` cuts a gap (Spotify's bars). `parseBrandMark` validates every field and bounds every count. A file that doesn't validate is skipped whole. `sampleMark` fills an offset grid as finely as the dot budget allows (85% of the dots). `localMarks()` loads files with `import.meta.glob`. The World takes marks as an option, so tests never depend on local files.
+- **Body:** `MoteBody.setMark(dots | null)`: the nearest dots go to the mark's spots (upright, breathing very slightly), and spare dots step in behind and fade. Nothing appears or vanishes outright. While a mark shows it takes the place of the caption sign. The plan colours mark dots in the mark's own colours (over the tint).
+- **When:** exactly when the brand colours show (the answer is presented and is about the brand), together with the tint. It returns to the body when presenting ends (~6 s), or at once on privacy stop.
+- **Iris waits:** a queued guest report now waits while a brand moment is showing (`GuestHost.holding`).
+- **Iris and Wikipedia (director decision, 2026-12-12):** an answer found by research outside the notes is no longer a "gap". The reply already says it came from Wikipedia, not your notes, so Iris doesn't step in. In "gaps" mode Iris reports only when the notes came up short *and* research was off, found nothing or failed. "Every search" mode still reports everything.
+
+**Verified:** 5 tests in `tests/brand-marks.test.ts`, using synthetic shapes only: validation (rejects bad colours, unknown kinds, huge or NaN values, too many shapes), sampling budget and cut gaps, body formation (dots on their spots, spares hidden, all back after), World (mark while presenting, gone after; colours only without a mark). Plus 2 in `tests/brands.test.ts`: Iris stays out of a Wikipedia answer; real gaps still count. `pnpm check`: 459 pass, 2 skipped. Both smoke tests pass, and the build works. Headless stills of all five marks checked by eye (Spotify's arcs needed more curve to read at ~250 dots).
+
+**Not verified:** live, over video, in WebGL. How recognizable the marks are at Stage scale.
+
+## Mote as a universe of its own knowledge: retrieval without a camera move (2026-12-12, branch `inner-universe`)
+
+Director feedback: a visible flash between retrieval and the brand logo, worry about how it looks on camera, and a direction: Mote as a universe of information, each dot holding bits of what makes it up. How should it look when it retrieves from itself? On a branch to try before merging.
+
+**The flash, measured:** discovery zoomed the camera ~5× into the result dot, so Mote's total light rose ~3.5×. When the answer came, the zoom snapped back in 0.8 s while the logo formed and the colours came in, a peak of ~4× resting light. On the Stage that also ballooned the whole drawing over the person.
+
+**What changed**
+- **No camera move:** discovery no longer zooms (and no longer pulls the result dot to the centre). The result is emphasised in place: the other dots dim, and its halo and sparks stay.
+- **Searching itself** (`Pose.wave`, replacing the loading ring for knowledge searches): every 1.5 s a wave of light runs out from the centre through the dots (`Particle.spark`) and the links it crosses (brighter in the plan), reaching just past the edge.
+- **Reaching outward** (`Pose.reach`, research outside the notes): four feeler dots stretch out of the body, tethered back by faint lines, while a fainter wave continues. The answer's dot is one of those feelers coming home slowly, carrying the source. **Mote always has the same number of dots** (director decision): the "new dot" is representative, one of its own that went out to look.
+- **Constellation:** the dot holding the answer is joined to the other matches by brighter links (to its nearest neighbours when it's the only match). The pieces of an answer, connected inside Mote.
+- **Knowledge has a place:** `knowledgeDot(ref)` = the dot that holds a note, the same one every time for this body (seeded; within 0.75 of the centre). Asking about the same note again lights the same dot.
+- **Saved knowledge settles in:** saving a research draft to the Inbox sends a ripple out from the dot that will now hold it (`MoteBody.ripple`).
+- **Colour spreads, then the logo forms:** a brand's tint spreads outward from the dot that held the answer (~1.9 units/s, soft edge; `tintAmountOf`). The logo starts forming 1 s later, from dots already in colour.
+
+**Bible (proposed wording, needs your approval before merge):** MOTE.md's "Discovery dance: relevant knowledge particle(s) circle briefly before presentation" → "**Discovery:** a wave of light runs through Mote as it searches what it holds; the dot holding the answer lights where it is, joined to related matches by brighter links. Searching outside its notes, a few dots reach out, and one comes back carrying the source. No camera moves: emphasis is light, not size. Real retrievals use actual source-linked dots." The loading ring is still used for other kinds of waiting.
+
+**Verified:** `tests/inner-universe.test.ts` (5): feelers reach out and the source's dot is one that comes home; the number of dots never changes; a ripple travels outward from its dot and fades; the tint reaches near dots first; and the flash regression: through search → discovery → brand mark, no zoom, peak light under 1.8× resting (was ~4×), and no frame-to-frame change over 12%. The retrieval test in `tests/communication.test.ts` now checks the wave (a moving band that reaches over 90% of dots), no zoom, the constellation links, and that the same note lights the same dot. `pnpm check`: 464 pass, 2 skipped. Both smoke tests pass. Headless stills checked: wave, feelers with tethers, constellation, colour spreading.
+
+**Found on the way:** a headless Chrome left over from a smoke run that crashed early in the session (port 9333) had been loading the machine. Earlier "failures" (scenario test timeouts, one smoke failure) came from that, not from the code.
+
+**Not verified:** in motion in a real window, over video, in WebGL. Whether the wave reads on camera at Stage scale, and whether 1.5 s per wave feels like thinking or like a scanner.
+
+### The flash before the logo was the page, not the dots (2026-12-12)
+
+Director: all dots vanished at once and dropped back in, just before the logo. Recorded frame by frame in headless Chrome: the body's motion and light were continuous, but at the moment of the answer the readable line under the stage (`#readable`) wrapped from one line to three, the bar grew 41 px and the stage canvas shrank (410 → 369 px tall in a 1200×800 window), and it grew back on idle. Resizing a canvas clears it; nothing was drawn until the next frame, and Mote was redrawn at a new scale. **Fix:** the readout has a fixed three-line height and scrolls (`styles.css`); `main.ts` redraws immediately on any resize. A smoke check asserts the stage keeps its size through a long reply (fails without the fix: 2 resizes; passes: 0).
+
+### Finders: you can see what it's doing (2026-12-12, director request)
+
+Director: the search didn't say what Mote was doing; it wanted more "finders", and the result pulled into the centre again.
+
+- **Searching its notes** (`Pose.finders`): ten finder dots, in the accent colour and larger, hop from spot to spot through the body (a hop ≈ 0.6 s: travel, then rest on the spot), each spot glowing while it's checked (`Particle.spark`). The rest of the body dims a little (`dim` 0.6) so they read; the wave stays, faint (0.35). Paths are deterministic (seed, time, finder index).
+- **Researching outside:** seven feelers (was four) reach out and sweep slowly around, moving in and out a little.
+- **Found** (`Pose.gather`, `highlightPull`): the note's own dot (still `knowledgeDot`, the same dot every time) flares; the finders (or feelers) rush over and circle it, the discovery dance; it is drawn into the centre (0.9–1.8 s) with them around it; then they go home and the tint or logo spreads from the centre. Still no camera move.
+- **Nothing found:** the finders drift home with nothing lit, then the shrug.
+
+**Bible (approved by the director 2026-12-12 and applied to `docs/characters/MOTE.md`; replaces the wording proposed above):** "**Discovery:** finders, a few bright dots, hop through Mote checking what it holds; when one finds it, the others gather and circle the dot holding the answer, and it is drawn into Mote's centre, joined to related matches by brighter links. Searching outside its notes, feelers reach out and sweep; one comes back carrying the source. No camera moves. Real retrievals use actual source-linked dots."
+
+**Verified:** `tests/communication.test.ts`: ten finders travel (>0.8 units each in 1.6 s), check over 15 different spots, never more lit spots than finders; found: finders gather within 0.3 of the answer by 0.7 s, it is within 0.2 of the centre by 2 s, finders gone by 3.5 s, no zoom; the same note still lights the same dot. `tests/inner-universe.test.ts`: seven feelers. `pnpm check`: 465 pass, 2 skipped. Headless stills at 3× of the search, gather and centred answer.
+
+**Not verified:** the motion in a real window (stills only); whether ten finders at this hop speed feel like searching rather than fireflies; on the Stage over video. Smoke check "cursor sweep → curious" failed on this branch: the fixed-height readout makes the stage shorter (363 px in the smoke window), and the sweep's hard-coded path ran off its bottom, so "pointer left" ended the curiosity. The sweep now stays inside the stage wherever the layout puts it. While there, two timing races in the smoke suite were fixed: the guest-formation checks wait for the figure (up to 4 s) instead of a fixed sleep, and the flick sends its moves together so they land inside the 100 ms a throw is measured over. Three full runs: 122/122 each.

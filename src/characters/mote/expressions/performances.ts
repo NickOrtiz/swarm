@@ -61,6 +61,18 @@ export interface Pose {
    * out between the fingers. Not crossfaded: the body smooths it itself (quick to burst out).
    */
   enclosed: number;
+  /** 0..1 — jagged spikes burst out of the outline (heavy music); they re-form on each beat. */
+  spikes: number;
+  /** 0..1 — the outer dots leave as a slow, tilted ring around the body (chill music). */
+  orbit: number;
+  /** 0..1 — searching itself: a wave of light runs out through the dots and their links. */
+  wave: number;
+  /** 0..1 — reaching outward: a few feeler dots stretch out of the body (research outside the notes). */
+  reach: number;
+  /** 0..1 — finders: a handful of dots hop from spot to spot through the body, lighting each spot they check. */
+  finders: number;
+  /** 0..1 — the other finders (or feelers) rush to the dot that found it and circle it. */
+  gather: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -92,6 +104,12 @@ export const NEUTRAL: Pose = {
   hourglass: 0,
   guest: 0,
   enclosed: 0,
+  spikes: 0,
+  orbit: 0,
+  wave: 0,
+  reach: 0,
+  finders: 0,
+  gather: 0,
 };
 
 export interface PerformanceContext {
@@ -651,24 +669,30 @@ function gamePose(ctx: PerformanceContext): Pose {
   }
 }
 
-/** Loading: gather, then spin up into a ring with a comet-tail glow. */
+/**
+ * Searching its own knowledge (director direction, 2026-12-12: Mote as a universe of
+ * information): the body settles and finders, a handful of bright dots, hop from spot to spot
+ * through it, each spot lighting as it is checked, while a faint wave of light runs out from
+ * the centre. Outside the notes (research), feelers reach out of the body instead and sweep
+ * around, feeling for something.
+ */
 function searchPose(ctx: PerformanceContext): Pose {
   const t = ctx.elapsed;
-  const ring = seg(t, 0.05, 0.5);
+  const wave = seg(t, 0.05, 0.4);
   if (ctx.intent.variant === 'external') {
-    // External research looks different from a local search: a wider ring that
-    // turns the other way and "pings" outward, lifted as if reaching out.
-    const ping = Math.max(0, Math.sin(t * Math.PI * 1.3)) ** 3;
-    const wide = 1.22 + 0.14 * ping;
-    return { ...NEUTRAL, ring, ringSpin: -(1.5 + 2.5 * seg(t, 0.2, 1)), sx: wide, sy: wide * 0.92, oy: -0.05 * ring, liveliness: 0.5, brightness: 0.9 + 0.15 * ping };
+    return { ...NEUTRAL, wave: 0.3 * wave, reach: seg(t, 0.15, 0.9), sx: 0.97, sy: 0.97, oy: -0.04 * seg(t, 0, 0.6), liveliness: 0.45, brightness: 0.86 };
   }
-  return { ...NEUTRAL, ring, ringSpin: 2 + 4 * seg(t, 0.2, 1), sx: 1 - 0.1 * ring, sy: 1 - 0.1 * ring, liveliness: 0.4, brightness: 0.95 };
+  return { ...NEUTRAL, wave: 0.35 * wave, finders: seg(t, 0.1, 0.6), dim: 0.6 * seg(t, 0.1, 0.6), sx: 1 - 0.05 * wave, sy: 1 - 0.05 * wave, liveliness: 0.35, brightness: 0.88, breathe: 0.6 };
 }
 
 /**
- * Retrieval result. Found: the ring slows, one dot (an actual result id in M5)
- * lights up while the others dim and regroup, then the camera zooms in on it.
- * None: the ring slows and collapses into a small shrug — no fake highlight.
+ * Retrieval result. Found: the dot that holds the answer (an actual result id, the same dot
+ * every time) flares; the finders rush over and circle it (the discovery dance); then it is
+ * drawn into the centre, where the answer is presented, and they go home. The other matches light up joined
+ * into a constellation by bright links, while the rest dim. No camera move: contrast, not size.
+ * From outside (research), the feeler that reached out comes back carrying it, and the other
+ * feelers gather round it the same way.
+ * None: the finders drift home with nothing lit, then a small shrug. No fake highlight.
  */
 function discoverPose(ctx: PerformanceContext): Pose {
   if (ctx.intent.variant === 'none') {
@@ -676,8 +700,8 @@ function discoverPose(ctx: PerformanceContext): Pose {
     const shrug = envelope(p, 0.35, 0.5, 0.7, 0.9);
     return {
       ...NEUTRAL,
-      ring: 1 - seg(p, 0.1, 0.4),
-      ringSpin: 6 * (1 - seg(p, 0, 0.3)),
+      wave: 0.35 * (1 - seg(p, 0.05, 0.35)),
+      finders: 1 - seg(p, 0.05, 0.4),
       sx: 1 + 0.15 * shrug,
       sy: 1 - 0.18 * shrug,
       oy: 0.08 * shrug,
@@ -685,18 +709,19 @@ function discoverPose(ctx: PerformanceContext): Pose {
       brightness: 0.75,
     };
   }
-  // Found: open-ended. The zoom holds on the result dot for as long as the
-  // result is still being read; the next intent (presenting) zooms back out.
+  // Found: open-ended; holds while the result is read. Stop and flare, gather round, draw it in.
   const t = ctx.elapsed;
+  const outside = ctx.intent.referenceId?.startsWith('src-') ?? false;
   return {
     ...NEUTRAL,
-    ring: 1 - seg(t, 0.35, 0.9),
-    ringSpin: 6 * (1 - seg(t, 0, 0.7)),
-    highlight: seg(t, 0.2, 0.5),
-    highlightPull: seg(t, 0.5, 1.0),
-    dim: seg(t, 0.3, 0.7),
-    zoom: 1 + 4.5 * seg(t, 0.8, 1.6),
-    liveliness: 0.5,
+    wave: 0.35 * (1 - seg(t, 0.1, 0.5)),
+    reach: outside ? 1 - seg(t, 0.9, 1.9) : 0, // the feeler comes home slowly, carrying it
+    finders: outside ? 0 : 1 - seg(t, 1.6, 2.3),
+    gather: seg(t, 0.1, 0.6) * (1 - seg(t, 1.6, 2.3)),
+    highlight: seg(t, 0.05, 0.35),
+    highlightPull: seg(t, 0.9, 1.8),
+    dim: 0.75 * seg(t, 0.4, 0.9),
+    liveliness: 0.45,
     brightness: 0.95,
   };
 }
@@ -837,21 +862,26 @@ function musicPose(ctx: PerformanceContext): Pose {
       sy: 1 - 0.22 * hit + 0.05 * a.bass,
       jitter: (0.5 + 0.8 * a.level) * m,
       swirl: 0.3 * a.level,
+      // The body itself goes ragged: spikes punch out on each hit and re-form somewhere new.
+      spikes: m * dance * (0.35 + 0.65 * Math.max(hit, 0.6 * a.bass)),
       liveliness: 1.8,
       breathe: 0.2,
       brightness: 0.85 + 0.15 * Math.max(a.level, hit),
     };
   }
   if (style === 'chill') {
-    // Slow sway and float: eyes-closed-at-a-show energy.
+    // Slow sway and float: eyes-closed-at-a-show energy. The outer dots drift off into a
+    // slow tilted ring, a little planet adrift in space.
     const sway = Math.sin(t * 1.1);
     return {
       ...NEUTRAL,
+      orbit: m * seg(t, 0.8, 4) * (0.85 + 0.15 * a.level),
       tilt: 0.16 * sway * m,
       ox: 0.18 * sway * m,
       oy: -0.08 * (0.5 + 0.5 * Math.sin(t * 0.55)) * m,
-      sx: 1 + 0.05 * a.level,
-      sy: 1 + 0.05 * a.level,
+      // The core draws in a little as its ring leaves, so planet and ring read apart.
+      sx: 1 + 0.05 * a.level - 0.14 * m,
+      sy: 1 + 0.05 * a.level - 0.14 * m,
       swirl: 0.5 * m,
       liveliness: 0.6,
       breathe: 1.2,
@@ -860,10 +890,13 @@ function musicPose(ctx: PerformanceContext): Pose {
     };
   }
   if (style === 'upbeat') {
-    // Bounce on every beat, side step on alternate beats.
+    // Bounce on every beat, side step on alternate beats, grinning the whole time
+    // (the grin widens on each hop).
     const hop = a.onset * m;
     return {
       ...NEUTRAL,
+      smile: m * dance * (0.7 + 0.3 * hop),
+      face: 'smile',
       oy: -0.45 * hop,
       ox: side * 0.2 * dance * m,
       sx: 1 + 0.15 * (1 - hop) * a.bass - 0.06 * hop,
@@ -1228,7 +1261,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest', 'spikes', 'orbit', 'wave', 'reach', 'finders', 'gather'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // A face fades out of the old pose rather than switching to another mid-fade.
