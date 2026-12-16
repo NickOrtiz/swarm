@@ -135,6 +135,11 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .wordmark .dot { position: absolute; width: 0.16em; height: 0.16em; border-radius: 50%; top: -0.16em; }
 .wordmark .d1 { left: 0.06em; background: var(--halo); box-shadow: 0 0 0.25em var(--halo); }
 .wordmark .d2 { left: 0.34em; top: -0.3em; background: var(--orchid); box-shadow: 0 0 0.25em var(--orchid); }
+/* Live captions (testing): over the stage's top edge, so they never resize it. */
+.live-caption { position: absolute; top: 44px; left: 18px; max-width: min(560px, 70%); padding: 4px 10px; border-radius: 6px; background: rgba(8, 13, 25, 0.78); border: 1px solid var(--line); font: 500 12px var(--mono); color: var(--muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-caption.hearing { color: var(--text); border-color: var(--accent); }
+.live-caption.final { color: var(--accent); }
+.live-caption[hidden] { display: none; }
 .brand-corner { position: absolute; top: 14px; left: 18px; display: flex; align-items: center; gap: 10px; pointer-events: none; opacity: 0.92; }
 .brand-corner .tag { font: 400 11px var(--mono); color: var(--muted); letter-spacing: 0.08em; }
 .symbol-mark { color: var(--halo); }

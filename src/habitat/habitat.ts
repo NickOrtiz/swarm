@@ -133,6 +133,12 @@ export interface HabitatBindings {
     state(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null };
     setEnabled(v: boolean): void;
   };
+  /** Live captions (testing): can it hear me, and what is it hearing? Off by default; nothing kept. */
+  captions: {
+    get(): { canHear: boolean; text: string; final: boolean; source: 'push-to-talk' | 'name' | null } | null;
+    enabled(): boolean;
+    setEnabled(v: boolean): void;
+  };
 }
 
 export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HTMLElement; canvas: HTMLCanvasElement; dispose: () => void } {
@@ -165,7 +171,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     convoToggle.setAttribute('aria-expanded', String(open));
   });
   const brand = h('div', { class: 'brand-corner' }, symbolMark(20), wordmark('sm'), h('span', { class: 'tag' }, 'SWARM / CHARACTER 001'));
-  const stage = h('div', { class: 'stage', tabindex: 0, 'aria-describedby': 'readable' }, canvas, brand, convo);
+  // Live captions float over the stage, so they never change the layout (a resize clears the canvas).
+  const liveCaption = h('div', { class: 'live-caption', hidden: true, 'aria-live': 'off' });
+  const stage = h('div', { class: 'stage', tabindex: 0, 'aria-describedby': 'readable' }, canvas, brand, liveCaption, convo);
 
   const promptInput = h('input', {
     type: 'text',
@@ -263,6 +271,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   // turns it off with one click; Esc (privacy stop) stops it too.
   const earsBox = h('input', { type: 'checkbox', disabled: true });
   const earsLabel = h('label', { class: 'row speech' }, earsBox, ` Answer to “${b.characterName}, …” (listens while awake)`);
+  const captionsBox = h('input', { type: 'checkbox' });
+  const captionsLabel = h('label', { class: 'row speech', title: 'Shows on screen whether the microphone can hear you, and the words it is recognizing. For testing; nothing is kept.' }, captionsBox, ' Live captions (testing)');
+  captionsBox.addEventListener('change', () => b.captions.setEnabled(captionsBox.checked));
   const earsChip = h('button', { type: 'button', class: 'chip listening', hidden: true, title: 'Listening for its name, on this device only. Click to stop listening.' });
   earsBox.addEventListener('change', () => b.ears.setEnabled(earsBox.checked));
   earsChip.addEventListener('click', () => b.ears.setEnabled(false));
@@ -649,7 +660,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       weatherPanel,
       notesPanel,
       credits,
-      h('div', { class: 'controls' }, speechLabel, earsLabel, speechInstall, speechNote),
+      h('div', { class: 'controls' }, speechLabel, earsLabel, captionsLabel, speechInstall, speechNote),
     ),
   );
 
@@ -701,6 +712,16 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     earsBox.checked = ears.enabled;
     earsChip.hidden = !ears.active && !(ears.enabled && ears.error);
     earsChip.textContent = ears.active ? (ears.heard ? `● Heard: “${ears.heard}”` : ears.heard === '' ? '● Listening… (say the rest)' : `● Listening for “${b.characterName}”`) : `○ Not listening: ${ears.error ?? ''}`;
+    captionsBox.checked = b.captions.enabled();
+    const cap = b.captions.get();
+    liveCaption.hidden = !cap;
+    if (cap) {
+      const status = cap.source === null ? '○ not listening (turn on push-to-talk or ears)' : cap.canHear ? `● hearing${cap.source === 'push-to-talk' ? ' (push-to-talk)' : ''}` : cap.source === 'push-to-talk' ? '○ finishing…' : '○ not hearing (restarting)';
+      const words = cap.text.length > 90 ? `…${cap.text.slice(-90)}` : cap.text; // the latest words
+      liveCaption.textContent = words ? `${status} · “${words}”` : status;
+      liveCaption.classList.toggle('hearing', cap.canHear);
+      liveCaption.classList.toggle('final', cap.final);
+    }
     const heard = b.speech.interim();
     if (s.state === 'listening') readable.textContent = heard ? `Listening… “${heard}”` : 'Listening…';
   };

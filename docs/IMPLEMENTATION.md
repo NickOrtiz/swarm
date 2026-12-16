@@ -1206,3 +1206,34 @@ Director: the search didn't say what Mote was doing; it wanted more "finders", a
 **Verified:** `tests/communication.test.ts`: ten finders travel (>0.8 units each in 1.6 s), check over 15 different spots, never more lit spots than finders; found: finders gather within 0.3 of the answer by 0.7 s, it is within 0.2 of the centre by 2 s, finders gone by 3.5 s, no zoom; the same note still lights the same dot. `tests/inner-universe.test.ts`: seven feelers. `pnpm check`: 465 pass, 2 skipped. Headless stills at 3× of the search, gather and centred answer.
 
 **Not verified:** the motion in a real window (stills only); whether ten finders at this hop speed feel like searching rather than fireflies; on the Stage over video. Smoke check "cursor sweep → curious" failed on this branch: the fixed-height readout makes the stage shorter (363 px in the smoke window), and the sweep's hard-coded path ran off its bottom, so "pointer left" ended the curiosity. The sweep now stays inside the stage wherever the layout puts it. While there, two timing races in the smoke suite were fixed: the guest-formation checks wait for the figure (up to 4 s) instead of a fixed sleep, and the flick sends its moves together so they land inside the 100 ms a throw is measured over. Three full runs: 122/122 each.
+
+## Push-to-talk: no lost first words, no clipped ending (2026-12-12)
+
+Director: push-to-talk was slow to start hearing, and releasing right after speaking cut off the end.
+
+**Why:** every press re-asked the browser whether speech stays on-device (an async query), and "listening" showed as soon as the recognizer was *asked* to start, before the microphone was capturing, so the first words went nowhere. On release it stopped at once, dropping the words still being recognized, and a 1.5 s cap could give up before the final text arrived.
+
+**What changed** (`src/hosts/browser/speech.ts`, `src/app/world.ts`)
+- On-device availability is checked once per language, not on every press.
+- The capture resolves when the microphone is actually capturing (`audiostart`; 1.5 s fallback), so the listening indicator is honest about when to start talking.
+- If a recognizer ends before it starts (the name listener hasn't let go yet), it retries up to three times, 150 ms apart, and says why if it can't.
+- After release it keeps listening 500 ms, then asks for the final words and waits up to 2.5 s for them.
+- During that tail the capture stays reachable: privacy stop and sleep abort it at once and nothing is submitted. A press during the tail is ignored (one recognizer at a time).
+
+**Verified:** `tests/speech-host.test.ts` (6, fake recognizer with timed events): "ready" only after capture starts; availability asked once; words heard after release are kept and `stop` isn't called during the tail; abort during the tail returns nothing within 100 ms; retry after a failed start; a clear error if it can't start. All six fail against the old adapter. `tests/communication.test.ts`: privacy stop during the tail aborts and submits nothing; a press during the tail is ignored. `pnpm check`: 482 pass, 2 skipped. Smoke: 122/122 (one earlier run had a request stuck in "thinking" after the face prompts, through the typed-prompt path this change doesn't touch; not reproduced since; to watch).
+
+**Not verified:** with a real microphone and Chrome's on-device recognizer (headless has none). The 500 ms tail is a guess to tune by feel: longer catches trailing words, shorter answers sooner. The first moment after a press is still lost if you start talking before the indicator shows; only a recognizer that is already running (the "listening mode" idea, deferred) removes that entirely.
+
+## Live captions: can it hear me? (testing toggle, 2026-12-12)
+
+Director request: real-time captions, to know when it can hear, as a toggle for testing.
+
+- **Toggle, off by default, remembered** (`swarm.listen.captions.v1`): "Live captions (testing)" with the voice controls in the Habitat; **C** on the Stage.
+- **Shows:** whether the microphone is capturing right now ("● hearing"; "○ not hearing (restarting)" in the gap after each pause, when the name listener restarts; "○ not listening" with neither ears nor push-to-talk on), and the words as they are recognized, for both the name listener and push-to-talk. Every phrase is shown, including ones without the name, which are still not acted on.
+- **Privacy:** on screen only, the latest words for 4 s, never logged, kept or sent. The recognizer is asked for words in progress only while captions are on (turning them on or off restarts it). Privacy stop and sleep clear it at once and late words are ignored. On the Stage the caption is its own element, hidden by clean output (H), so it stays out of recordings; the camera/ears indicator is unchanged.
+- **Layout:** in the Habitat it floats over the stage (under the logo), so it never resizes the stage (which clears the canvas).
+- **Contract:** `OpenListener` takes an optional third argument, `ListenerFeedback` (`interim`, `capturing`); the browser listener reports `audiostart` and `end`.
+
+**Verified:** `tests/wake.test.ts` (4): off by default and no words in progress requested; on: capturing on/off, interim then final words, a phrase without the name is shown but not acted on or logged, gone after 4 s, setting stored; privacy stop clears it and ignores late words; off again stops asking for words in progress. `pnpm check`: 486 pass, 2 skipped. Smoke 122/122. Headless Chrome: the caption shows on both pages, the Habitat stage keeps its height when it's toggled, clean output hides it on the Stage.
+
+**Not verified:** with a real microphone and Chrome's on-device recognizer (headless has none): how quickly words in progress arrive, and how long the restart gaps really are.
