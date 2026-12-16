@@ -33,6 +33,7 @@ import { MoodTracker } from '../perception/music-mood';
 import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
 import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
 import { answerIsAbout, brandIn, hexRgb, type BrandScheme } from '../culture/brands';
+import { brainPoints } from '../characters/mote/embodiment/objects3d';
 import { sampleMark, type BrandMark } from '../culture/brand-marks';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
@@ -122,6 +123,17 @@ const PROACTIVE_KEY = 'swarm.culture.proactive.v1';
 const PUBLIC_KEY = 'swarm.public.v1';
 const NAME_LISTEN_KEY = 'swarm.listen.name.v1';
 const CAPTIONS_KEY = 'swarm.listen.captions.v1';
+/** "Brain details on" / "brain detail off": the prototype's detail layer, to compare. */
+const BRAIN_DETAIL = /^(?:mote,? )?brain details? (on|off)[.!]*$/i;
+/**
+ * Asking for the brain (whole prompt, forgiving): "brain", "brain mode", "show brain", "show me
+ * your brain", "can you become a brain?", "turn into a brain please"; and the way back: "hide the
+ * brain", "stop being a brain", "no more brain". Questions about a brain ("what's in my second
+ * brain about…") don't match and are asked as usual.
+ */
+const BRAIN_ASK = /^(?:(?:hey|ok|okay) )?(?:mote,? )?(?:(?:can|could|would|will) you |please )?(?:(?:show|hide|do|make)(?: me)?(?: (?:your|the|a))? brain(?: mode)?|(?:be|become|turn into|go|switch to)(?: (?:a|the|your))? brain(?: mode)?|brain(?: mode)?(?: (?:on|off))?|(?:stop|enough|no more|end)(?: being)?(?: (?:a|the|your))? brain(?: mode)?)(?:,? please)?[.!?]*$/i;
+/** The way back, within a brain ask. */
+const BRAIN_OFF = /\b(?:hide|stop|enough|no more|end|off)\b/i;
 /** How long a live caption stays up after the last words heard. */
 const CAPTION_MS = 4000;
 /** A brand's logo starts forming once its colour has spread through the body. */
@@ -511,6 +523,7 @@ export class World implements LabWorld {
           this.replies = [];
           this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.guest?.reset();
+          this.showBrain(false);
         }
         // Done presenting (or interrupted): the brand colours fade back to Mote's own.
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.brandShown) this.showBrand(null);
@@ -982,6 +995,17 @@ export class World implements LabWorld {
     if (text.length > MAX_PROMPT_CHARS) return `Keep it under ${MAX_PROMPT_CHARS} characters.`;
     if (this.player) return 'Stop the scenario first.';
     if (this.runtime.snapshot().state === 'stopped') return 'Paused for privacy. Resume first.';
+    // Prototype (director preview): the turning brain, on request only. Handled here, no AI.
+    const detail = BRAIN_DETAIL.exec(text);
+    if (detail) {
+      this.setBrainDetail(detail[1]!.toLowerCase() === 'on');
+      return null;
+    }
+    const brain = BRAIN_ASK.exec(text);
+    if (brain) {
+      this.showBrain(!BRAIN_OFF.test(brain[0]));
+      return null;
+    }
     const id = `req-${++this.requestCounter}`;
     const brand = brandIn(text);
     this.brandAsk = brand ? { id, brand } : null;
@@ -1771,6 +1795,32 @@ export class World implements LabWorld {
     this.listenerCapturing = false;
     this.nameWaitUntil = null;
     this.hearing = null;
+  }
+
+  // ── the brain (prototype): Mote becomes a slowly turning 3D brain made of its own dots ──
+  private brainOn = false;
+
+  /** Show or hide the turning brain. A preview for the director; not yet part of any ritual. */
+  showBrain(on: boolean): void {
+    if (on && this.runtime.snapshot().state === 'stopped') return;
+    if (on === this.brainOn) return;
+    this.brainOn = on;
+    this.body.setObject3D(on ? brainPoints(this.body.particles.length) : null); // every dot
+    this.changed();
+  }
+
+  get brainShown(): boolean {
+    return this.brainOn;
+  }
+
+  /** The brain's detail layer (beads of light and pulses on its lines): on by default, to compare. */
+  setBrainDetail(on: boolean): void {
+    this.body.object3DDetail = on;
+    this.changed();
+  }
+
+  get brainDetail(): boolean {
+    return this.body.object3DDetail;
   }
 
   // ── live captions (testing): can it hear me, and what is it hearing? ──

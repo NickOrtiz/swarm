@@ -320,6 +320,25 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     }
   }
 
+  // A 3D object's own lines (a brain's folds): steady ridges that turn with it, bright on the
+  // near side and faint behind, so the shape reads as solid and graphic.
+  const objAmt = body.object3DAmount;
+  if (objAmt > 0.01 && b > 0.01) {
+    const raw: number[][] = Array.from({ length: LINK_BUCKETS }, () => []);
+    for (const [i, j] of body.object3DEdges()) {
+      const p = parts[i];
+      const q = parts[j];
+      if (!p || !q) continue;
+      const near = Math.max(-1, Math.min(1, (p.depth + q.depth) / 2));
+      const strength = objAmt * Math.min(p.vis, q.vis) * (0.25 + 0.75 * ((near + 1) / 2) ** 1.5);
+      const k = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
+      raw[k]!.push(sx(p.x), sy(p.y), sx(q.x), sy(q.y));
+    }
+    for (let k = 0; k < LINK_BUCKETS; k++) {
+      if (raw[k]!.length) buckets.push({ alpha: round3(((k + 0.5) / LINK_BUCKETS) * (body.object3DDetail ? 0.45 : 0.85) * b), segs: raw[k]! });
+    }
+  }
+
   // Feelers reaching out stay tethered to the body by a faint line, so they read as Mote
   // reaching, not as stray dots.
   const reach = body.reachAmount;
@@ -452,6 +471,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     result = { halo, ring, sparks, core: { x, y, r: rad, rgb: coreRgb, alpha: round3(Math.min(1, b * hp.glow * hp.vis * Math.max(hp.lum, hl))) }, accent };
   }
 
+  if (objAmt > 0.01 && b > 0.01 && body.object3DDetail) objectDetail(body, objAmt * b, base, palette, sx, sy, dots);
   return { width: widthPx, height: heightPx, aura, lens, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
 }
 
@@ -462,4 +482,101 @@ function round3(a: number): number {
 
 function mix(a: readonly number[], b: readonly number[], t: number): RGB {
   return [Math.round(a[0]! + (b[0]! - a[0]!) * t), Math.round(a[1]! + (b[1]! - a[1]!) * t), Math.round(a[2]! + (b[2]! - a[2]!) * t)] as RGB;
+}
+
+// ── a 3D object's detail layer (prototype, director preview) ──
+// Light drawn on the object's own lines, not extra particles: Mote's dots stay the same dots.
+
+/** Beads per line, the pulses that may be travelling at once, and their timing (seconds). */
+const BEADS_PER_EDGE = 2;
+const PULSES = 2;
+const PULSE_CYCLE = 4.2;
+const PULSE_TRAVEL = 2;
+const PULSE_HOP = 0.16;
+
+function hashU(a: number, b: number): number {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+/**
+ * Small, faint beads of light along each line (finer detail than the dots alone can give), and
+ * now and then a spark that runs along the lines like a signal. Deterministic from the body's
+ * clock, so tests and recordings repeat. Near side brighter; restrained, not glittery.
+ */
+function objectDetail(
+  body: MoteBody,
+  amount: number,
+  base: number,
+  palette: MotePalette,
+  sx: (x: number) => number,
+  sy: (y: number) => number,
+  dots: DotDraw[],
+): void {
+  const parts = body.particles;
+  const edges = body.object3DEdges();
+  if (!edges.length) return;
+  const near01 = (d: number) => (Math.max(-1, Math.min(1, d)) + 1) / 2;
+  const bead = mix(palette.cool, [255, 255, 255], 0.3);
+  for (const [i, j] of edges) {
+    const p = parts[i]!;
+    const q = parts[j]!;
+    const vis = Math.min(p.vis, q.vis);
+    if (vis < 0.3) continue;
+    for (let k = 1; k <= BEADS_PER_EDGE; k++) {
+      const t = k / (BEADS_PER_EDGE + 1);
+      const nr = near01(p.depth + (q.depth - p.depth) * t);
+      const r = base * 0.55 * (0.7 + 0.5 * nr);
+      const alpha = round3(amount * vis * (0.15 + 0.5 * nr ** 1.5));
+      dots.push({ x: sx(p.x + (q.x - p.x) * t), y: sy(p.y + (q.y - p.y) * t), r, rgb: bead, alpha, glowR: r * 3, glowAlpha: round3(alpha * 0.35) });
+    }
+  }
+  // Pulses: each walks the lines from a start dot, one hop per PULSE_HOP, for part of its cycle.
+  const adj = new Map<number, number[]>();
+  for (const [i, j] of edges) {
+    (adj.get(i) ?? adj.set(i, []).get(i)!).push(j);
+    (adj.get(j) ?? adj.set(j, []).get(j)!).push(i);
+  }
+  const nodes = [...adj.keys()];
+  const at = (k: number, cycle: number, s: number): { x: number; y: number; depth: number } | null => {
+    // Where pulse k is, s seconds into its run: walk hop by hop, never straight back.
+    let prev = -1;
+    let cur = nodes[Math.floor(hashU(k * 7919 + 1, cycle) * nodes.length)]!;
+    const hops = Math.floor(s / PULSE_HOP);
+    for (let h = 0; h < hops; h++) {
+      const opts = (adj.get(cur) ?? []).filter((n) => n !== prev);
+      const list = opts.length ? opts : (adj.get(cur) ?? []);
+      if (!list.length) return null;
+      prev = cur;
+      cur = list[Math.floor(hashU(cycle * 131 + k, h + 17) * list.length)]!;
+    }
+    const opts = (adj.get(cur) ?? []).filter((n) => n !== prev);
+    const list = opts.length ? opts : (adj.get(cur) ?? []);
+    const a = parts[cur]!;
+    if (!list.length) return { x: a.x, y: a.y, depth: a.depth };
+    const b2 = parts[list[Math.floor(hashU(cycle * 131 + k, hops + 17) * list.length)]!]!;
+    const f = (s % PULSE_HOP) / PULSE_HOP;
+    return { x: a.x + (b2.x - a.x) * f, y: a.y + (b2.y - a.y) * f, depth: a.depth + (b2.depth - a.depth) * f };
+  };
+  const spark = mix(palette.accent, [255, 255, 255], 0.35);
+  for (let k = 0; k < PULSES; k++) {
+    const t = body.time + (k * PULSE_CYCLE) / PULSES;
+    const cycle = Math.floor(t / PULSE_CYCLE);
+    const s = t - cycle * PULSE_CYCLE;
+    if (s > PULSE_TRAVEL || hashU(k + 101, cycle) < 0.35) continue; // occasional, not constant
+    const life = Math.sin((Math.PI * s) / PULSE_TRAVEL); // fades in and out along its run
+    // The head and a short fading tail.
+    for (let tail = 0; tail < 6; tail++) {
+      const s2 = s - tail * 0.04;
+      if (s2 < 0) break;
+      const pos = at(k, cycle, s2);
+      if (!pos) break;
+      const nr = near01(pos.depth);
+      const fall = 1 - tail / 6;
+      const r = base * (tail ? 0.9 : 1.5) * (0.8 + 0.4 * nr) * fall ** 0.5;
+      const alpha = round3(Math.min(1, amount * Math.min(1, 1.6 * life) * fall * (0.45 + 0.55 * nr)));
+      dots.push({ x: sx(pos.x), y: sy(pos.y), r, rgb: spark, alpha, glowR: r * 6, glowAlpha: round3(alpha * 0.7) });
+    }
+  }
 }

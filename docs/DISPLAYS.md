@@ -94,7 +94,7 @@ surprised/shocked (O-mouth), sleepy, love-eyes (heart eyes), wink, skeptical (on
 1. **Faces** ✅ (2026-12-10): sad, angry, embarrassed, goofy, cringe; the smile reads better; typed emoji are mirrored; Laboratory → Faces.
 2. **Library registry and gallery:** one list of every display with the metadata above, and a Laboratory gallery to preview each one, which is where new entries get approved.
 3. **Digits in the dot font, plus the first bits:** 6-7, shrug, mic drop. Humor-gated, with cooldowns.
-4. **3D primitives:** one turning cube or planet as a proof, then objects.
+4. **3D primitives:** one turning cube or planet as a proof, then objects. *Started 2026-12-16 with a brain prototype (`objects3d.ts`, `setObject3D`); see IMPLEMENTATION.md.*
 5. **Forecast strip** from the live weather source.
 6. **Meme intake:** a short checklist for adding a bit (source, format, provenance, freshness, taste) and the review flow.
 7. **More faces** from the backlog, and occasional self-cringe.

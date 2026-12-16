@@ -1,4 +1,5 @@
 import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Formation, type FormationSlot, type Rng } from '../../../core';
+import type { Point3 } from './objects3d';
 import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
 import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
@@ -15,6 +16,14 @@ export interface SurfacePoint {
   x: number;
   y: number;
 }
+/** 3D objects: turning speed (rad/s), the tip toward the viewer, and size on screen. */
+const OBJ3D_TURN = 0.3;
+const OBJ3D_TIP_COS = Math.cos(0.32);
+const OBJ3D_TIP_SIN = Math.sin(0.32);
+const OBJ3D_SCALE = 1.85;
+const OBJ3D_START = 1.2;
+/** Longest line between two object points (body units, before scaling): folds, not chords. */
+const OBJ3D_EDGE_MAX = 0.2;
 /** Gravity for a thrown body (body units/s²) and where its centre lands. */
 const GRAVITY = 24;
 const FLOOR_Y = 0.15;
@@ -575,6 +584,92 @@ export class MoteBody implements Embodiment, AudioReactive {
     return this.markRoles;
   }
 
+  // ── a 3D object: the dots take its shape and it turns slowly (docs/DISPLAYS.md) ──
+  private obj3d: readonly Point3[] | null = null;
+  private obj3dRoles: Map<number, Point3> | null = null;
+  private obj3dEdges: [number, number][] | null = null;
+  private obj3dWant = 0;
+  private obj3dAmt = 0;
+  private obj3dTurn = 0;
+  /** Detail layer on a 3D object: beads along its lines and the occasional pulse (renderer only). */
+  object3DDetail = true;
+
+  /**
+   * Become a slowly turning 3D object made of Mote's own dots (body units around the centre,
+   * y up, z toward the viewer), or null to return to the body. Spare dots tuck in and fade.
+   * Plain data in: the body doesn't know what the object is.
+   */
+  setObject3D(points: readonly Point3[] | null): void {
+    const list = (points ?? []).filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z)).slice(0, this.particles.length);
+    if (list.length) {
+      if (this.obj3dAmt < 0.01) this.obj3dTurn = OBJ3D_START; // forms showing its most telling side
+      this.obj3d = list;
+      this.obj3dRoles = null;
+      this.obj3dEdges = null;
+    }
+    this.obj3dWant = list.length ? 1 : 0;
+  }
+
+  /** How far the dots have become the 3D object (0..1), for renderers and tests. */
+  get object3DAmount(): number {
+    return this.obj3d ? this.obj3dAmt : 0;
+  }
+
+  /**
+   * The object's own lines, as pairs of dot ids: each point joins its two nearest neighbours (in
+   * 3D) from the same line group, so a fold reads as one continuous ridge while it turns.
+   */
+  object3DEdges(): readonly [number, number][] {
+    if (!this.obj3d || this.obj3dAmt < 0.005) return [];
+    if (this.obj3dEdges) return this.obj3dEdges;
+    const slots = [...this.obj3dSlots()].filter(([, q]) => q.line !== undefined);
+    const seen = new Set<string>();
+    const edges: [number, number][] = [];
+    for (const [id, q] of slots) {
+      const near = slots
+        .filter(([j, r]) => j !== id && r.line === q.line)
+        .map(([j, r]) => [j, (r.x - q.x) ** 2 + (r.y - q.y) ** 2 + (r.z - q.z) ** 2] as const)
+        .filter(([, d]) => d < OBJ3D_EDGE_MAX ** 2)
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, 2);
+      for (const [j] of near) {
+        const key = id < j ? `${id}-${j}` : `${j}-${id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        edges.push([id, j]);
+      }
+    }
+    this.obj3dEdges = edges;
+    return edges;
+  }
+
+  /** Each dot takes the object point nearest its own place in the resting ball, so the change reads as one body reshaping. */
+  private obj3dSlots(): Map<number, Point3> {
+    if (this.obj3dRoles) return this.obj3dRoles;
+    const roles = new Map<number, Point3>();
+    if (this.obj3d) {
+      const free = new Set(this.particles.map((p) => p.id));
+      for (const q of this.obj3d) {
+        let bestId = -1;
+        let bestD = Infinity;
+        for (const id of free) {
+          const p = this.particles[id]!;
+          // Home y is down on screen; the object's y is up.
+          const d = (p.hx - q.x) ** 2 + (p.hy + q.y) ** 2 + (p.hz - q.z) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            bestId = id;
+          }
+        }
+        if (bestId < 0) break;
+        free.delete(bestId);
+        roles.set(bestId, q);
+      }
+    }
+    this.obj3dRoles = roles;
+    return roles;
+  }
+
   // ── thinking through itself: the search wave, feelers reaching out, ripples ──
   private waveStart = 0;
   private waveWas = 0;
@@ -736,6 +831,13 @@ export class MoteBody implements Embodiment, AudioReactive {
     // A mark (a brand's logo in Mote's dots) takes the place of any sign while it shows.
     const markWant = this.markWant > 0 && this.time < this.markAt ? 0 : this.markWant;
     this.markAmt += (markWant - this.markAmt) * Math.min(1, dt * (markWant > this.markAmt ? 2.8 : 2.2));
+    this.obj3dAmt += (this.obj3dWant - this.obj3dAmt) * Math.min(1, dt * (this.obj3dWant > this.obj3dAmt ? 1.8 : 2.2));
+    if (this.obj3dWant === 0 && this.obj3dAmt < 0.002) {
+      this.obj3dAmt = 0;
+      this.obj3d = null;
+      this.obj3dRoles = null;
+      this.obj3dEdges = null;
+    }
     if (this.markWant === 0 && this.markAmt < 0.002) {
       this.markAmt = 0;
       this.markDots = null;
@@ -893,6 +995,16 @@ export class MoteBody implements Embodiment, AudioReactive {
     const markAmt = smooth(this.markAmt);
     const marks = markAmt > 0.001 ? this.markSlots() : null;
     if (marks) this.figureAmount = Math.max(this.figureAmount, markAmt);
+    const objAmt = smooth(this.obj3dAmt);
+    const obj = objAmt > 0.001 ? this.obj3dSlots() : null;
+    let objCos = 1;
+    let objSin = 0;
+    if (obj) {
+      this.figureAmount = Math.max(this.figureAmount, objAmt);
+      this.obj3dTurn += OBJ3D_TURN * (reduced ? 0.25 : 1) * dt;
+      objCos = Math.cos(this.obj3dTurn);
+      objSin = Math.sin(this.obj3dTurn);
+    }
     // Heavy music: a ragged star whose spikes re-form (new angle, new lengths) on every beat.
     const spikes = clamp01(pose.spikes) * (reduced ? 0.3 : 1);
     const spikeSeed = reduced ? this.seed : (this.seed ^ Math.imul(this.beats + 1, 0x9e3779b1)) >>> 0;
@@ -1069,6 +1181,26 @@ export class MoteBody implements Embodiment, AudioReactive {
           visTarget = Math.min(visTarget, 1 - markAmt);
         }
       }
+      if (obj) {
+        // A turning 3D object: rotate about the vertical axis, tip it a little toward the viewer
+        // so the top shows, then project with a touch of perspective. Depth sizes and brightens.
+        const q = obj.get(p.id);
+        if (q) {
+          const x1 = q.x * objCos + q.z * objSin;
+          const z1 = -q.x * objSin + q.z * objCos;
+          const y2 = q.y * OBJ3D_TIP_COS - z1 * OBJ3D_TIP_SIN;
+          const z2 = q.y * OBJ3D_TIP_SIN + z1 * OBJ3D_TIP_COS;
+          const persp = 1 / (1 - 0.18 * z2);
+          tx2 = lerp(tx2, c.x + x1 * OBJ3D_SCALE * persp, objAmt);
+          ty2 = lerp(ty2, c.y - y2 * OBJ3D_SCALE * persp, objAmt);
+          p.depth = lerp(p.depth, Math.max(-1, Math.min(1, z2)), objAmt);
+          visTarget = lerp(visTarget, 1, objAmt);
+        } else {
+          tx2 = lerp(tx2, c.x + (tx2 - c.x) * 0.3, objAmt);
+          ty2 = lerp(ty2, c.y + (ty2 - c.y) * 0.3, objAmt);
+          visTarget = Math.min(visTarget, 1 - objAmt);
+        }
+      }
       if (glass) {
         // Hourglass: frame, sand (draining with the timer) and a trickle; spare dots tuck into the base.
         const f = glass.frame.get(p.id);
@@ -1139,6 +1271,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.depth = lerp(p.depth, front, orbitAmt);
         lumTarget = lerp(lumTarget, 0.75 + 0.4 * front, orbitAmt);
       }
+      // The far side of a 3D object is dimmer, so the shape reads as solid while it turns.
+      if (obj?.has(p.id)) lumTarget = lerp(lumTarget, 0.85 + 0.3 * Math.max(-1, Math.min(1, p.depth)), objAmt);
       // Searching itself: a wavefront runs out from the centre; each dot glows as it passes.
       let spark = 0;
       if (pose.wave > 0.001) {
