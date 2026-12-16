@@ -18,6 +18,15 @@ html, body.stage-page { margin: 0; height: 100%; background: #000; overflow: hid
   flex-wrap: wrap; justify-content: center; background: rgba(8, 13, 25, 0.72); padding: 6px; border-radius: 10px; z-index: 2;
 }
 .bar[hidden], .hud[hidden] { display: none; }
+/* Live captions (C): top centre, hidden in clean output so they never end up in a recording. */
+.live-caption {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); max-width: 60vw; z-index: 3;
+  padding: 4px 12px; border-radius: 6px; background: rgba(8, 13, 25, 0.8); border: 1px solid #2a3547;
+  font-size: 13px; color: #9aa7b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.live-caption.hearing { color: #e1eefc; border-color: #5fe0c2; }
+.live-caption.final { color: #5fe0c2; }
+.live-caption[hidden] { display: none; }
 .bar button, .bar select {
   font: inherit; color: inherit; background: #111823; border: 1px solid #2a3547; border-radius: 6px; padding: 4px 9px; cursor: pointer;
 }

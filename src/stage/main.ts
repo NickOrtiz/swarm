@@ -207,6 +207,8 @@ let obsHands = 0;
 const ui = document.getElementById('stage-ui')!;
 const indicator = h('div', { class: 'cam-indicator', role: 'status', 'aria-live': 'polite' });
 const hud = h('div', { class: 'hud mono' });
+// Live captions (C, for testing): can it hear me, and what is it hearing? Hidden in clean output (H).
+const liveCaption = h('div', { class: 'live-caption mono', hidden: true, 'aria-live': 'off' });
 const camSel = h('select', { 'aria-label': 'Camera' });
 const startBtn = h('button', { type: 'button', onclick: () => void (state.camera ? stopCamera('stopped') : startCamera()) });
 const bar = h(
@@ -233,7 +235,7 @@ const bar = h(
 );
 /** Touch check (J): why touch is or isn't happening, and a recorder for labelled takes (numbers only). */
 const lab = new TouchLab(() => (state.camera ? state.camera.width / state.camera.height : FRAME_ASPECT));
-ui.append(indicator, hud, bar, lab.panel, lab.overlay);
+ui.append(indicator, hud, liveCaption, bar, lab.panel, lab.overlay);
 lab.onChange = () => refreshUi();
 world.onChange(() => refreshUi()); // the listening indicator follows the World (heard, stopped, errors)
 
@@ -247,6 +249,15 @@ function refreshUi(): void {
   startBtn.textContent = on ? 'Stop camera (Esc)' : 'Start camera';
   bar.hidden = state.clean;
   hud.hidden = state.clean;
+  const cap = world.liveCaption;
+  liveCaption.hidden = state.clean || !cap;
+  if (cap && !state.clean) {
+    const status = cap.source === null ? '○ not listening (E turns ears on)' : cap.canHear ? '● hearing' : '○ not hearing (restarting)';
+    const words = cap.text.length > 90 ? `…${cap.text.slice(-90)}` : cap.text;
+    liveCaption.textContent = words ? `${status} · “${words}”` : status;
+    liveCaption.classList.toggle('hearing', cap.canHear);
+    liveCaption.classList.toggle('final', cap.final);
+  }
 }
 
 async function fillCameras(): Promise<void> {
@@ -421,6 +432,7 @@ bindShortcuts({
   t: { label: 'touch with your hands on / off', down: toggleTouch },
   v: { label: 'sound on / off', down: () => void setSound(!world.voiceEnabled) },
   e: { label: 'ears: answer to its name on / off (on-device)', down: () => void toggleEars() },
+  c: { label: 'live captions on / off (testing: can it hear me?)', down: () => world.setLiveCaptions(!world.liveCaptionsEnabled) },
   i: { label: 'bring out Iris', down: () => void world.submitPrompt('talk to iris') },
   o: { label: 'bring out Void', down: () => void world.submitPrompt('talk to void') },
   g: { label: 'follow me (again: hover)', down: () => toggleIntent('follow_user') },

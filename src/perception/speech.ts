@@ -21,4 +21,13 @@ export type OpenSpeech = () => Promise<SpeechCapture>;
 export interface PhraseListener {
   stop(): void;
 }
-export type OpenListener = (onPhrase: (text: string) => void, onEnd: (reason: string) => void) => Promise<PhraseListener>;
+/**
+ * Optional live feedback for captions (owner opt-in, for testing): words as they are being
+ * recognized, and whether the microphone is capturing right now (it isn't while the
+ * recognizer restarts after a pause). The caller shows them briefly and keeps nothing.
+ */
+export interface ListenerFeedback {
+  interim?(text: string): void;
+  capturing?(on: boolean): void;
+}
+export type OpenListener = (onPhrase: (text: string) => void, onEnd: (reason: string) => void, feedback?: ListenerFeedback) => Promise<PhraseListener>;

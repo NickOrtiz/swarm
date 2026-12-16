@@ -121,6 +121,9 @@ const TOPICAL_KEY = 'swarm.culture.enabled.v1';
 const PROACTIVE_KEY = 'swarm.culture.proactive.v1';
 const PUBLIC_KEY = 'swarm.public.v1';
 const NAME_LISTEN_KEY = 'swarm.listen.name.v1';
+const CAPTIONS_KEY = 'swarm.listen.captions.v1';
+/** How long a live caption stays up after the last words heard. */
+const CAPTION_MS = 4000;
 /** A brand's logo starts forming once its colour has spread through the body. */
 const MARK_AFTER_S = 1.0;
 /** After just the name, how long Mote waits (attentive) for the rest of the request. */
@@ -205,11 +208,18 @@ export class World implements LabWorld {
   private requestCounter = 0;
   private replies: Array<{ id: string; response: Response; readyAt: number }> = [];
   private speech: SpeechCapture | null = null;
+  /** A released capture still hearing the last words (privacy stop and sleep abort it too). */
+  private speechEnding: SpeechCapture | null = null;
   private pttHeld = false;
   // ── answering to its name (owner opt-in; on-device recognition; visible indicator) ──
   private readonly openListener: OpenListener | null;
   private listener: PhraseListener | null = null;
   private listenerStarting = false;
+  /** The name listener's microphone is capturing right now (not mid-restart). */
+  private listenerCapturing = false;
+  /** Live captions (owner opt-in, for testing): what is being heard, shown briefly, kept nowhere. */
+  private captionsOn = false;
+  private hearing: { text: string; final: boolean; at: number } | null = null;
   /** The owner's setting: listen for the name whenever Mote is awake and not privacy-stopped. */
   private nameListenOn: boolean;
   private nameListenError: string | null = null;
@@ -340,6 +350,7 @@ export class World implements LabWorld {
     this.openListener = options.openListener ?? null;
     this.brandMarks = options.brandMarks ?? new Map();
     this.nameListenOn = options.storage.getItem(NAME_LISTEN_KEY) === 'on';
+    this.captionsOn = options.storage.getItem(CAPTIONS_KEY) === 'on';
     this.responder = options.responder ?? new ScriptedResponder();
     const wall = options.wallClock ?? (() => Date.now());
     this.play = new Play({
@@ -1724,8 +1735,17 @@ export class World implements LabWorld {
       (text) => this.hearPhrase(text),
       (reason) => {
         this.listener = null;
+        this.listenerCapturing = false;
         this.nameListenError = reason;
         this.changed();
+      },
+      {
+        capturing: (on) => {
+          this.listenerCapturing = on;
+          this.changed();
+        },
+        // Words in progress are only asked for while captions are on.
+        ...(this.captionsOn ? { interim: (text: string) => this.caption(text, false) } : {}),
       },
     ).then(
       (l) => {
@@ -1748,7 +1768,50 @@ export class World implements LabWorld {
   private stopListener(): void {
     this.listener?.stop();
     this.listener = null;
+    this.listenerCapturing = false;
     this.nameWaitUntil = null;
+    this.hearing = null;
+  }
+
+  // ── live captions (testing): can it hear me, and what is it hearing? ──
+
+  /** Owner setting, off by default. Restarts the listener so it only asks for words in progress while on. */
+  setLiveCaptions(on: boolean): void {
+    this.captionsOn = on;
+    this.storage.setItem(CAPTIONS_KEY, on ? 'on' : 'off');
+    this.hearing = null;
+    if (this.listener) {
+      this.stopListener();
+      this.ensureListener();
+    }
+    this.changed();
+  }
+
+  /**
+   * What the captions show (null while they are off): whether the microphone can hear right
+   * now, and the words being recognized (push-to-talk first, else the name listener), for a
+   * few seconds. Shown on screen only; never logged or kept.
+   */
+  get liveCaption(): { canHear: boolean; text: string; final: boolean; source: 'push-to-talk' | 'name' | null } | null {
+    if (!this.captionsOn) return null;
+    const ptt = this.speech ?? this.speechEnding;
+    if (ptt) return { canHear: this.speech !== null, text: ptt.interim, final: false, source: 'push-to-talk' };
+    const now = this.runtime.snapshot().now;
+    const h = this.hearing && now - this.hearing.at < CAPTION_MS ? this.hearing : null;
+    const listening = this.listener !== null;
+    return { canHear: listening && this.listenerCapturing, text: h?.text ?? '', final: h?.final ?? false, source: listening ? 'name' : null };
+  }
+
+  get liveCaptionsEnabled(): boolean {
+    return this.captionsOn;
+  }
+
+  private caption(text: string, final: boolean): void {
+    if (!this.captionsOn) return;
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped' || state === 'dormant') return;
+    this.hearing = { text: text.replace(/\s+/g, ' ').trim().slice(0, 200), final, at: this.runtime.snapshot().now };
+    this.changed();
   }
 
   /**
@@ -1760,6 +1823,7 @@ export class World implements LabWorld {
   hearPhrase(raw: string): void {
     const state = this.runtime.snapshot().state;
     if (state === 'stopped' || state === 'dormant' || this.player || this.pttHeld) return;
+    this.caption(raw, true); // captions (if on) show every phrase, acted on or not
     const now = this.runtime.snapshot().now;
     const waiting = this.nameWaitUntil !== null && now <= this.nameWaitUntil;
     const match = parseWake(raw, this.answersTo);
@@ -1802,7 +1866,7 @@ export class World implements LabWorld {
 
   /** Push-to-talk pressed: attention first, then on-device capture. */
   async beginPushToTalk(): Promise<void> {
-    if (this.pttHeld) return;
+    if (this.pttHeld || this.speechEnding) return; // still finishing the last one
     this.pttHeld = true;
     this.stopListener(); // one recognizer at a time; back on release
     this.dispatch({ type: 'attention.request' });
@@ -1831,8 +1895,12 @@ export class World implements LabWorld {
       this.ensureListener();
       return;
     }
+    this.speechEnding = capture;
     const text = await capture.stop();
+    const aborted = this.speechEnding !== capture;
+    this.speechEnding = null;
     this.ensureListener(); // the push-to-talk recognizer has finished: listen for the name again
+    if (aborted) return; // privacy stop / sleep while it finished
     if (this.runtime.snapshot().state !== 'listening') return; // privacy stop / sleep in the meantime
     this.dispatch({ type: 'speech.end' });
     if (text.trim()) this.submitPrompt(text, 'speech');
@@ -1840,13 +1908,16 @@ export class World implements LabWorld {
   }
 
   get speechInterim(): string {
-    return this.speech?.interim ?? '';
+    return (this.speech ?? this.speechEnding)?.interim ?? '';
   }
 
   private abortSpeech(): void {
     this.pttHeld = false;
+    this.hearing = null;
     this.speech?.abort();
     this.speech = null;
+    this.speechEnding?.abort();
+    this.speechEnding = null;
   }
 
   onConversation(l: () => void): () => void {

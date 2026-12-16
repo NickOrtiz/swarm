@@ -276,6 +276,11 @@ const habitat = mountHabitat(habitatEl, {
     state: () => world.nameListening,
     setEnabled: (v) => world.setNameListening(v),
   },
+  captions: {
+    get: () => world.liveCaption,
+    enabled: () => world.liveCaptionsEnabled,
+    setEnabled: (v) => world.setLiveCaptions(v),
+  },
 });
 const STAGE_PROFILES: Record<string, SpatialProfile> = { mote: MOTE_SPATIAL, iris: IRIS_SPATIAL, void: VOID_SPATIAL };
 const approved = (id: string) => STAGE_PROFILES[id] ?? MOTE_SPATIAL;

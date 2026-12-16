@@ -281,6 +281,52 @@ describe('push-to-talk', () => {
     expect(w.conversation).toHaveLength(0);
   });
 
+  it('privacy stop while it is still hearing the last words: aborted, nothing submitted', async () => {
+    let aborted = 0;
+    let finish: (t: string) => void = () => undefined;
+    const slow: SpeechCapture = {
+      interim: 'secret plans',
+      stop: () => new Promise<string>((r) => (finish = r)),
+      abort: () => {
+        aborted++;
+        finish('');
+      },
+    };
+    const w = makeWorld({ speech: slow });
+    await w.beginPushToTalk();
+    const ending = w.endPushToTalk(); // released; the capture is still finishing
+    await flush();
+    w.dispatch({ type: 'privacy.stop' });
+    expect(aborted).toBe(1);
+    await ending;
+    expect(w.conversation).toHaveLength(0);
+    expect(w.snapshot().state).toBe('stopped');
+  });
+
+  it('a press while the last capture is still finishing is ignored (one recognizer at a time)', async () => {
+    let opened = 0;
+    let finish: (t: string) => void = () => undefined;
+    const mem = new Map<string, string>();
+    const w = new World({
+      seed: 1,
+      tuning: DEFAULT_TUNING,
+      storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v) },
+      openSpeech: async () => {
+        opened++;
+        return { interim: '', stop: () => new Promise<string>((r) => (finish = r)), abort: () => finish('') };
+      },
+    });
+    w.dispatch({ type: 'command.wake' });
+    for (let i = 0; i < 200; i++) w.tick(16);
+    await w.beginPushToTalk();
+    const ending = w.endPushToTalk();
+    await w.beginPushToTalk(); // pressed again during the tail
+    expect(opened).toBe(1);
+    finish('hello mote');
+    await ending;
+    expect(w.conversation[0]).toMatchObject({ via: 'speech', text: 'hello mote' });
+  });
+
   it('without a speech adapter, Space is plain attention', async () => {
     const w = makeWorld();
     await w.beginPushToTalk();

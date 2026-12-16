@@ -3,7 +3,7 @@ import { DEFAULT_TUNING } from '../src/characters/mote';
 import { World } from '../src/app/world';
 import { isTunerCommand, parseWake, stopCommand } from '../src/perception/wake';
 import type { AudioSource } from '../src/perception/audio';
-import type { OpenListener } from '../src/perception/speech';
+import type { ListenerFeedback, OpenListener } from '../src/perception/speech';
 
 const NAMES = ['mote', 'moat', 'mode'];
 
@@ -38,11 +38,12 @@ function setup(opts: { listen?: boolean; mic?: boolean } = {}) {
   const m = new Map<string, string>();
   if (opts.listen !== false) m.set('swarm.listen.name.v1', 'on');
   const storage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
-  const ear = { say: (_: string) => {}, end: (_: string) => {}, opened: 0, stopped: 0 };
-  const openListener: OpenListener = async (onPhrase, onEnd) => {
+  const ear = { say: (_: string) => {}, end: (_: string) => {}, opened: 0, stopped: 0, fb: {} as ListenerFeedback };
+  const openListener: OpenListener = async (onPhrase, onEnd, feedback) => {
     ear.opened++;
     ear.say = onPhrase;
     ear.end = onEnd;
+    ear.fb = feedback ?? {};
     return { stop: () => void ear.stopped++ };
   };
   const mic: AudioSource = { kind: 'microphone', purpose: 'tuner', label: 'test mic', mock: false, ended: false, read: () => null, stop: () => {} } as unknown as AudioSource;
@@ -60,6 +61,63 @@ function setup(opts: { listen?: boolean; mic?: boolean } = {}) {
   return { w, ear, tick, storage: m };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('live captions (testing: can it hear me?)', () => {
+  it('off by default: nothing shown, and the recognizer is not even asked for words in progress', async () => {
+    const { w, ear } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    expect(w.liveCaption).toBeNull();
+    expect(ear.fb.interim).toBeUndefined();
+  });
+
+  it('on: shows whether it can hear, the words as they come, and every phrase — but acts on none and keeps none', async () => {
+    const { w, ear, tick, storage } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    w.setLiveCaptions(true);
+    await flush();
+    expect(storage.get('swarm.listen.captions.v1')).toBe('on');
+    expect(ear.opened).toBe(2); // restarted so it asks for words in progress
+    expect(w.liveCaption).toMatchObject({ canHear: false, source: 'name' }); // not capturing yet
+    ear.fb.capturing!(true);
+    expect(w.liveCaption).toMatchObject({ canHear: true, text: '' });
+    ear.fb.interim!('nice weather');
+    expect(w.liveCaption).toMatchObject({ text: 'nice weather', final: false });
+    ear.say('nice weather today');
+    expect(w.liveCaption).toMatchObject({ text: 'nice weather today', final: true });
+    expect(w.conversation).toHaveLength(0); // shown, not acted on, not logged
+    ear.fb.capturing!(false); // restarting after a pause: deaf for a moment
+    expect(w.liveCaption!.canHear).toBe(false);
+    tick(4200);
+    expect(w.liveCaption!.text).toBe(''); // gone after a few seconds
+  });
+
+  it('privacy stop clears the caption and ignores late words', async () => {
+    const { w, ear } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    w.setLiveCaptions(true);
+    await flush();
+    ear.fb.interim!('something private');
+    w.dispatch({ type: 'privacy.stop' });
+    expect(w.liveCaption).toMatchObject({ text: '', canHear: false });
+    ear.fb.interim!('more words');
+    expect(w.liveCaption!.text).toBe('');
+  });
+
+  it('off again: stops asking for words in progress', async () => {
+    const { w, ear } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    w.setLiveCaptions(true);
+    await flush();
+    w.setLiveCaptions(false);
+    await flush();
+    expect(w.liveCaption).toBeNull();
+    expect(ear.fb.interim).toBeUndefined();
+  });
+});
 
 describe('answering to its name in the World', () => {
   it('listens only while awake, with the owner’s setting on', async () => {
