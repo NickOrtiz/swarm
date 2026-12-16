@@ -175,3 +175,121 @@ describe('the brain’s detail layer (beads and pulses, prototype)', () => {
     expect(w.conversation).toHaveLength(0);
   });
 });
+
+describe('searching its own notes, Mote becomes the brain (retrieval)', () => {
+  const step = (b: MoteBody, ms: number) => {
+    for (let t = 0; t < ms; t += 16) b.step(16);
+  };
+  function searcher() {
+    const body = new MoteBody(3);
+    body.setViewport(1200, 800);
+    body.setSearchForm(brainPoints(body.particles.length));
+    return body;
+  }
+  const discover = { requestId: 'd', kind: 'discover', intensity: 0.8, referenceId: 'note-a', alternates: 2, mock: true } as const;
+
+  it('the brain forms quickly while finders hop through it, from brain dot to brain dot', () => {
+    const body = searcher();
+    body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
+    step(body, 900);
+    expect(body.object3DAmount).toBeGreaterThan(0.9);
+    const finders = body.finding;
+    expect(finders.length).toBe(10);
+    for (const id of finders) expect(body.particles[id]!.vis).toBeGreaterThan(0.8); // never tucked away
+    const brainDots = new Set(body.object3DEdges().flat());
+    const touched = new Set<number>();
+    let moved = 0;
+    for (let f = 0; f < 100; f++) {
+      const prev = finders.map((id) => ({ x: body.particles[id]!.x, y: body.particles[id]!.y }));
+      step(body, 16);
+      finders.forEach((id, i) => (moved += Math.hypot(body.particles[id]!.x - prev[i]!.x, body.particles[id]!.y - prev[i]!.y)));
+      body.particles.filter((p) => p.spark > 0.5).forEach((p) => touched.add(p.id));
+    }
+    expect(touched.size).toBeGreaterThan(15);
+    // The spots being checked are the brain's own dots (folds, cerebellum, stem) or its outline.
+    const onBrain = [...touched].filter((id) => brainDots.has(id) || body.particles[id]!.vis > 0.8);
+    expect(onBrain.length).toBe(touched.size);
+    expect(moved / finders.length).toBeGreaterThan(0.8);
+    // It spans the brain, wider than Mote at rest.
+    const xs = body.particles.filter((p) => p.vis > 0.5).map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(2.2);
+  });
+
+  it('thoughts fire while it searches: more pulses than the quiet brain', () => {
+    const sparks = (body: MoteBody, frames: number) => {
+      let n = 0;
+      for (let f = 0; f < frames; f++) {
+        step(body, 16);
+        body.object3DDetail = false;
+        const base = planMote(body, 1200, 800).dots.length;
+        body.object3DDetail = true;
+        n += planMote(body, 1200, 800).dots.slice(base).filter((d) => d.glowR > d.r * 4.5 && d.alpha > 0.15).length;
+      }
+      return n;
+    };
+    const busy = searcher();
+    busy.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
+    step(busy, 900);
+    expect(busy.object3DBusy).toBeGreaterThan(0.9);
+    const quiet = new MoteBody(3);
+    quiet.setViewport(1200, 800);
+    quiet.setObject3D(brainPoints(quiet.particles.length));
+    step(quiet, 900);
+    expect(quiet.object3DBusy).toBe(0);
+    expect(sparks(busy, 200)).toBeGreaterThan(sparks(quiet, 200) * 1.5);
+  });
+
+  it('found: the finders circle the answer inside the brain, then the brain lets go as it is drawn into the centre', () => {
+    const body = searcher();
+    body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
+    step(body, 1500);
+    const finders = body.finding;
+    body.perform(discover);
+    step(body, 16);
+    const id = body.highlightId;
+    expect(id).toBe(body.knowledgeDot('note-a')); // the same dot that holds that note
+    const at = () => body.particles[id]!;
+    const spread = () => finders.reduce((s, f) => s + Math.hypot(body.particles[f]!.x - at().x, body.particles[f]!.y - at().y), 0) / finders.length;
+    const startSpread = spread();
+    step(body, 700);
+    expect(body.object3DAmount).toBeGreaterThan(0.8); // still the brain while they gather
+    expect(spread()).toBeLessThan(Math.min(0.3, startSpread * 0.5));
+    step(body, 1300);
+    expect(Math.hypot(at().x - body.center.x, at().y - body.center.y)).toBeLessThan(0.2);
+    step(body, 1500);
+    expect(body.object3DAmount).toBe(0); // Mote again, holding the answer
+    expect(body.finding).toEqual([]);
+    expect(body.particles.filter((p) => p.vis < 0.5)).toHaveLength(0);
+    expect(body.camera.zoom).toBeLessThan(1.01);
+  });
+
+  it('nothing found: the brain lets go too, with no fake highlight', () => {
+    const body = searcher();
+    body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
+    step(body, 1200);
+    body.perform({ requestId: 'n', kind: 'discover', intensity: 0.5, durationMs: 2600, variant: 'none', mock: true });
+    step(body, 600);
+    expect(body.object3DAmount).toBeGreaterThan(0.5); // the finders give up first, then the brain lets go
+    step(body, 3000);
+    expect(body.highlightId).toBe(-1);
+    expect(body.object3DAmount).toBe(0);
+  });
+
+  it('searching outside its notes (feelers) keeps Mote as itself', () => {
+    const body = searcher();
+    body.perform({ requestId: 'x', kind: 'search', intensity: 0.6, variant: 'external', mock: true });
+    step(body, 1500);
+    expect(body.object3DAmount).toBe(0);
+  });
+
+  it('asked to be a brain, it stays one through a search and after', () => {
+    const body = searcher();
+    body.setObject3D(brainPoints(body.particles.length));
+    step(body, 1000);
+    body.perform({ requestId: 's', kind: 'search', intensity: 0.6, mock: true });
+    step(body, 1000);
+    body.perform(discover);
+    step(body, 3500);
+    expect(body.object3DAmount).toBeGreaterThan(0.95);
+  });
+});

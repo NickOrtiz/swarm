@@ -328,7 +328,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     for (const [i, j] of body.object3DEdges()) {
       const p = parts[i];
       const q = parts[j];
-      if (!p || !q) continue;
+      if (!p || !q || stretched(p, q)) continue;
       const near = Math.max(-1, Math.min(1, (p.depth + q.depth) / 2));
       const strength = objAmt * Math.min(p.vis, q.vis) * (0.25 + 0.75 * ((near + 1) / 2) ** 1.5);
       const k = Math.min(LINK_BUCKETS - 1, Math.floor(strength * LINK_BUCKETS));
@@ -484,6 +484,14 @@ function mix(a: readonly number[], b: readonly number[], t: number): RGB {
   return [Math.round(a[0]! + (b[0]! - a[0]!) * t), Math.round(a[1]! + (b[1]! - a[1]!) * t), Math.round(a[2]! + (b[2]! - a[2]!) * t)] as RGB;
 }
 
+/**
+ * A fold line whose dot has been pulled off the object (a finder hopping, the answer drawn to the
+ * centre) would stretch across it as a long chord: those aren't folds, so they aren't drawn.
+ */
+function stretched(p: { x: number; y: number }, q: { x: number; y: number }): boolean {
+  return Math.hypot(p.x - q.x, p.y - q.y) > 0.6;
+}
+
 // ── a 3D object's detail layer (prototype, director preview) ──
 // Light drawn on the object's own lines, not extra particles: Mote's dots stay the same dots.
 
@@ -523,7 +531,7 @@ function objectDetail(
     const p = parts[i]!;
     const q = parts[j]!;
     const vis = Math.min(p.vis, q.vis);
-    if (vis < 0.3) continue;
+    if (vis < 0.3 || stretched(p, q)) continue;
     for (let k = 1; k <= BEADS_PER_EDGE; k++) {
       const t = k / (BEADS_PER_EDGE + 1);
       const nr = near01(p.depth + (q.depth - p.depth) * t);
@@ -535,6 +543,7 @@ function objectDetail(
   // Pulses: each walks the lines from a start dot, one hop per PULSE_HOP, for part of its cycle.
   const adj = new Map<number, number[]>();
   for (const [i, j] of edges) {
+    if (stretched(parts[i]!, parts[j]!)) continue;
     (adj.get(i) ?? adj.set(i, []).get(i)!).push(j);
     (adj.get(j) ?? adj.set(j, []).get(j)!).push(i);
   }
@@ -560,11 +569,14 @@ function objectDetail(
     return { x: a.x + (b2.x - a.x) * f, y: a.y + (b2.y - a.y) * f, depth: a.depth + (b2.depth - a.depth) * f };
   };
   const spark = mix(palette.accent, [255, 255, 255], 0.35);
-  for (let k = 0; k < PULSES; k++) {
-    const t = body.time + (k * PULSE_CYCLE) / PULSES;
+  // While finders search through it, thoughts fire: more pulses, none skipped. Otherwise quiet.
+  const busy = body.object3DBusy;
+  const lanes = PULSES + Math.round(3 * busy);
+  for (let k = 0; k < lanes; k++) {
+    const t = body.time + (k * PULSE_CYCLE) / lanes;
     const cycle = Math.floor(t / PULSE_CYCLE);
     const s = t - cycle * PULSE_CYCLE;
-    if (s > PULSE_TRAVEL || hashU(k + 101, cycle) < 0.35) continue; // occasional, not constant
+    if (s > PULSE_TRAVEL || hashU(k + 101, cycle) < 0.35 * (1 - busy)) continue; // occasional, not constant
     const life = Math.sin((Math.PI * s) / PULSE_TRAVEL); // fades in and out along its run
     // The head and a short fading tail.
     for (let tail = 0; tail < 6; tail++) {
