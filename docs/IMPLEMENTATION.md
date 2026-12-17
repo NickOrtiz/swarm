@@ -1568,3 +1568,28 @@ Step 1 of the revised order in `COMPANIONSHIP.md` (item 55): get the browser bui
 - Pour-out and stream-back rituals are proposals, not built; summon and dismiss use the existing wake and sleep.
 
 **Next smallest step:** the desktop spike (item 55, step 2): a throwaway Electron and Tauri shell each loading `companion.html?transparent&dismissed`, toggling click-through with `swarmCompanion.hitTest`, a menu bar icon and global shortcut calling `summon` / `dismiss`, and checks of ears and the notes folder; pass/fail numbers agreed first.
+
+## Wandering along the top (2026-12-17, branch `wander`, director-approved)
+
+**Built**
+- **Where Mote lives:** the companion view's canvas is now a strip across the top of the screen. Home is at its right end; the panel and buttons hang below home. Clicks still pass through everywhere except Mote's dots.
+- **Walking:** the body gains `setRest(point)`, a resting spot its centre springs toward (the middle, as before, when unset). The wandering controller walks that spot along slowly, and the body's own spring and chase trail make the dots stream behind as it goes. No new animation.
+- **The controller** (`src/spatial/roam.ts`, pure and seeded): strolls; the cursor story (notice → walk over cautiously → stop short and look → follow if it moves → give up → go back, 90 s cooldown); a hurry home when called; holding still while handled, adopting where it's put down. The companion maps runtime states onto it:
+  - **Home at once:** attentive, listening, thinking, presenting, guest, warning, focus, tuning, the Ask box open, or just summoned.
+  - **Hold:** touched, playing a habit, celebrating, game, music, asleep, stopped.
+  - **Wander:** only when idle or curious.
+- **Looking at the cursor** reuses the existing curious tilt. On noticing, the runtime sees the pointer swing from Mote to the cursor, which crosses the novelty threshold. Ordinary mouse movement only counts within 170 px of Mote, so crossing the menu bar doesn't keep making it curious.
+- **Controls:** R or the Wander/Stay button (saved); `?wander=0` keeps it home; `?wander=quick` strolls within seconds and drops the cursor cooldown, for trying it out. Walking always draws at full frame rate.
+
+**Verified**
+- `tests/roam.test.ts` (13 tests): starts home; never leaves when not allowed; in a simulated hour it strolls 5–25 times, stays within the margins and always comes home; waits before the first stroll; replays exactly per seed; hurries home when called; holds while handled and adopts the drop spot.
+- The cursor story: noticed once, stops short, looks, goes back; ignores a moving cursor and one far below the top; follows, gives up, goes back; cooldown; called mid-story it goes home. The body walks to a resting spot and back.
+- `pnpm measure`: all 8 checks pass.
+- Screenshots: a stroll with a visible trail, and the cursor story stopping about 80 px short.
+- Full suite: 607 pass. Two heavy simulation tests (brain, retrieval) time out under the machine's current load (load average 80–130); they pass when run alone, with and without this change.
+
+**Not verified / limitations**
+- The curious tilt shows when the cursor is noticed, then Mote settles to idle while it walks over and looks. Staying curious through the approach, or a small "huh" when it gives up, would need a new expression: a proposal for later.
+- Top lane only. Screen edges and windows wait for the desktop spike.
+- Frequency and speeds are first guesses: stroll speed 70 px/s, approach 55 px/s, home for 2 minutes then about a 1-in-90-per-second chance. They should become Laboratory sliders with M9.3.
+- In a browser tab the "top of the screen" is the top of the page.

@@ -154,6 +154,14 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 51. **Device: no work now.** The cheap path later is a Raspberry Pi (or similar) running the static browser build in kiosk mode. No syncing between devices until there's a real need.
 52. Mote living in several places at once (M10.2) stays "later". It waits until desktop and familiarity have proved useful.
 
+### Wandering (director decisions, 2026-12-17)
+
+- **Home is top right,** under the menu bar icon Mote comes from. Its answer panel and buttons hang below home.
+- **It wanders along the top only, for now.** Later, in the spirit of sheep.exe, it walks the screen edges and interacts with windows: perching on title bars, riding a window you drag, falling when one closes. That needs window positions, so it comes after the desktop spike (items 32, 38, 39).
+- **Strolling is an approved habit:** now and then it ambles along the top, lingers, maybe ambles on, and goes home. It stays calm: a couple of minutes at home first, and roughly one stroll every few minutes. The 7-day test tunes this.
+- **The cursor story is approved (item 12).** A cursor resting near the top gets noticed: Mote turns curious, walks over cautiously, stops short and looks. If the cursor moves away, it follows briefly, gives up and goes back. A long cooldown keeps this a moment, not a chase.
+- **The rules still apply.** It goes home at once when summoned, asked, listening, answering, or in focus or tuning. It stays put while handled, and where it's put down becomes its spot for a while. It never wanders with wandering off (R, or the Wander button), with reduced motion, or when not idle. It never covers controls or takes focus (item 20).
+
 ### Continuity: desktop → camera → phone (M10.2 plan, director approved 2026-12-16)
 
 Mote isn't the window it's drawn in. It's state that one body at a time is lent: who it is, the current conversation, the running task, its mood, its favourites. Moving between places means passing that state over and playing an exit and an entrance.

@@ -351,6 +351,8 @@ export class MoteBody implements Embodiment, AudioReactive {
   private travel: { x: number; y: number; mode: 'held' | 'run' } | null = null;
   /** Thrown: ballistic flight until it settles or times out. */
   private flight: { until: number } | null = null;
+  /** Where the body rests when nothing steers it: the view's centre unless a host moves it (wandering). World units. */
+  private rest = { x: 0, y: 0 };
   /** The ball (one of Mote's own dots) for catch: a world point, or riding on top of the body. */
   private ball: { x: number; y: number } | 'carried' | null = null;
   private ballId = -1;
@@ -405,6 +407,15 @@ export class MoteBody implements Embodiment, AudioReactive {
   setTravel(t: (SurfacePoint & { mode: 'held' | 'run' }) | null): void {
     this.travel = t ? { ...this.toWorld(t), mode: t.mode } : null;
     if (t) this.flight = null;
+  }
+
+  /**
+   * Where the body rests when nothing else steers it, as a surface point; null puts it back in
+   * the middle. A host walks this point along slowly to make the body wander (the companion's
+   * strolls): the centre follows on its usual spring, so the dots trail as it goes.
+   */
+  setRest(p: SurfacePoint | null): void {
+    this.rest = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? this.toWorld({ x: clamp01(p.x), y: clamp01(p.y) }) : { x: 0, y: 0 };
   }
 
   /**
@@ -1138,8 +1149,8 @@ export class MoteBody implements Embodiment, AudioReactive {
       // Held: follows the hand closely (dangling lag); running: a quicker version of the usual spring.
       const wt = tr ? (tr.mode === 'held' ? 16 : Math.max(wc, 6.5)) : wc;
       const zt = tr ? (tr.mode === 'held' ? 0.55 : Math.max(zc, 0.7)) : zc;
-      const gx = tr ? tr.x + tx * 0.3 : tx;
-      const gy = tr ? tr.y + ty * 0.3 : ty;
+      const gx = tr ? tr.x + tx * 0.3 : this.rest.x + tx;
+      const gy = tr ? tr.y + ty * 0.3 : this.rest.y + ty;
       c.vx += (wt * wt * (gx - c.x) - 2 * zt * wt * c.vx) * dt;
       c.vy += (wt * wt * (gy - c.y) - 2 * zt * wt * c.vy) * dt;
       c.x += c.vx * dt;

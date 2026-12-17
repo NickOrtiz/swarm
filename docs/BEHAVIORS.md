@@ -85,3 +85,12 @@ Approved to build as proposed habits; feel and timing still need director review
 | Hide and peek | Slips out of view, then peeks back |
 | Daydreaming | While resting, dots drift into a recognizable shape and dissolve |
 | Shadow boxing | Splits into two small opponents, then rejoins |
+
+### Wandering (approved 2026-12-17, `COMPANIONSHIP.md`)
+
+| Behaviour | Description | Status |
+|---|---|---|
+| Stroll | Ambles along the top of the screen, lingers, maybe ambles on, goes home. Calm: a couple of minutes at home first, roughly one every few minutes | Approved habit; feel and frequency to review once seen |
+| Cursor story | A cursor resting near the top: turns curious, walks over cautiously, stops short and looks; if it moves away, follows briefly, gives up, goes back. Long cooldown | Approved; feel to review |
+
+Arbitration: wandering is autonomous play (below music, above ambient). It happens only while idle or curious, and goes home at once for intentional interaction, active tasks, focus and tuning.
