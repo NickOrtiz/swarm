@@ -29,11 +29,13 @@ export const INTENT_SOUNDS = [
 /** Little robot words, WALL-E style: used here and there, never sentences. */
 export const WORD_SOUNDS = ['wow', 'ooh', 'ahh', 'yum', 'huh', 'uh-oh', 'hmm'] as const;
 /**
- * Words with real consonants (p, t, k, b, d, g, s). Audition only: the Voice
- * Lab plays them, but Mote never says them on its own until the director
- * approves each one (docs/IMPLEMENTATION.md, Voice part 5).
+ * Words with real consonants (p, t, k, b, d, g, s). The Voice Lab plays them all; Mote says one on
+ * its own only once the director approves it (docs/IMPLEMENTATION.md, Voice part 5).
  */
 export const AUDITION_WORDS = ['boop', 'oops', 'okay', 'ta-da'] as const;
+/** Consonant words Mote may say, here and there (director approval, 2026-12-16). "boop" stays audition only. */
+export const SPOKEN_CONSONANT_WORDS = ['oops', 'okay', 'ta-da'] as const;
+export type SpokenConsonantWord = (typeof SPOKEN_CONSONANT_WORDS)[number];
 /**
  * Assistant sounds: a hummed "mm-hm" (yes) and "uh-uh" (no), understood without words, and the
  * click of a note filed away. Always the same, so they're learned like a phone's sounds.
@@ -56,7 +58,7 @@ export const VOICE_GROUPS: ReadonlyArray<{ label: string; kinds: readonly VoiceK
   { label: 'Assistant (yes, no, saved)', kinds: ASSISTANT_SOUNDS },
   { label: 'Gist of an answer', kinds: GIST_SOUNDS },
   { label: 'Silly (humor setting)', kinds: SILLY_SOUNDS },
-  { label: 'Consonant words (audition only)', kinds: AUDITION_WORDS },
+  { label: 'Consonant words (oops, okay, ta-da approved; boop audition only)', kinds: AUDITION_WORDS },
 ];
 const isSilly = (k: VoiceKind) => (SILLY_SOUNDS as readonly string[]).includes(k);
 

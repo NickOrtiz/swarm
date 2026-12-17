@@ -30,6 +30,8 @@ export interface KnowledgePanelStatus {
 
 export interface HabitatBindings {
   characterName: string;
+  /** Where the newest source card is on the stage (0..1, y down), or null: Mote points at it. */
+  sourceAt?(at: { x: number; y: number } | null): void;
   snapshot(): RuntimeSnapshot;
   onText(l: (text: string, kind: string) => void): () => void;
   onChange(l: () => void): () => void;
@@ -744,7 +746,28 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   renderKnowledge();
   renderWeather(b.weather.state());
   renderConvo();
-  const timer = window.setInterval(refresh, 100);
+  // Where the newest answer's source card sits on the stage (it moves with layout and scrolling).
+  let lastSource = '';
+  const syncSource = () => {
+    if (!b.sourceAt) return;
+    const last = convoList.lastElementChild;
+    const card = last?.querySelector('.citations .cite') ?? null;
+    const sr = stage.getBoundingClientRect();
+    let at: { x: number; y: number } | null = null;
+    if (card instanceof HTMLElement && card.offsetParent && sr.width > 0 && sr.height > 0) {
+      const r = card.getBoundingClientRect();
+      at = { x: Math.round(((r.left + r.width / 2 - sr.left) / sr.width) * 1000) / 1000, y: Math.round(((r.top + r.height / 2 - sr.top) / sr.height) * 1000) / 1000 };
+    }
+    const key = at ? `${at.x},${at.y}` : '';
+    if (key !== lastSource) {
+      lastSource = key;
+      b.sourceAt(at);
+    }
+  };
+  const timer = window.setInterval(() => {
+    refresh();
+    syncSource();
+  }, 100);
   refresh();
   return {
     stage,

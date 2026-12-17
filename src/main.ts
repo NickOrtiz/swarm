@@ -183,6 +183,7 @@ async function setVoice(on: boolean): Promise<void> {
 }
 
 const habitat = mountHabitat(habitatEl, {
+  sourceAt: (at) => world.setSourceAnchor(at),
   voice: {
     supported: SoundPlayer.supported(),
     isEnabled: () => world.voiceEnabled,

@@ -142,6 +142,8 @@ export function needlePoint(cents: number): { x: number; y: number } {
 }
 const SIGN_Y = -0.35;
 const SCOUT_COUNT = 4;
+/** Pointing at something on screen (a found note's source card): a dotted line of this many dots. */
+const POINT_DOTS = 9;
 const PUFF_COUNT = 3;
 const TAU = Math.PI * 2;
 
@@ -327,6 +329,10 @@ export class MoteBody implements Embodiment, AudioReactive {
   private perf: Performance;
   private lastPose: Pose = NEUTRAL;
   private focusWorld: { x: number; y: number } | null = null;
+  /** Where Mote is pointing (world units), how far the pointer is out, and its dots (id → place along the line). */
+  private pointWorld: { x: number; y: number } | null = null;
+  private pointAmt = 0;
+  private pointCache: { key: string; ids: Map<number, number> } | null = null;
   private view = { w: 16, h: 10 };
   private accumulator = 0;
   private signCache: { text: string; assign: Map<number, Point>; hidden: Map<number, Point>; pitch: number } | null = null;
@@ -913,6 +919,45 @@ export class MoteBody implements Embodiment, AudioReactive {
     return { x: (p.x - 0.5) * this.view.w, y: (p.y - 0.5) * this.view.h };
   }
 
+  /**
+   * Point at a spot on the surface (normalized, like focus), or null to stop: a dotted line of dots
+   * stretches from the body's edge toward it with a pulse running along it, and the body leans
+   * that way. Its dots come from those the current sign tucks away, so a sign stays whole. Not
+   * while it is a 3D object or a guest's figure.
+   */
+  pointAt(at: FocusPoint | null): void {
+    this.pointWorld = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: (Math.max(0, Math.min(1, at.x)) - 0.5) * this.view.w, y: (Math.max(0, Math.min(1, at.y)) - 0.5) * this.view.h } : null;
+  }
+
+  /** How far the pointer is out (0..1), for renderers and tests. */
+  get pointing(): number {
+    return this.pointAmt;
+  }
+
+  /** The pointer's dots, ordered from the body out to the tip (for tests). */
+  get pointerDots(): number[] {
+    return [...(this.pointCache?.ids ?? new Map<number, number>()).entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  }
+
+  private pointerIds(c: { x: number; y: number }, sign: { hidden: Map<number, Point> } | null): { ids: Map<number, number>; dir: { x: number; y: number }; dist: number } | null {
+    if (!this.pointWorld) return null;
+    const dx = this.pointWorld.x - c.x;
+    const dy = this.pointWorld.y - c.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1.2) return null; // it's right here: nothing to point across
+    const dir = { x: dx / dist, y: dy / dist };
+    const key = `${this.signCache?.text ?? ''}|${Math.round(dir.x * 10)},${Math.round(dir.y * 10)}`;
+    if (this.pointCache?.key !== key) {
+      const skip = new Set([this.ballId, this.highlightId, this.filing?.id ?? -1]);
+      const pool = (sign ? [...sign.hidden.keys()].map((id) => this.particles[id]!) : this.particles).filter((p) => !skip.has(p.id));
+      const chosen = [...pool].sort((a, b) => b.hx * dir.x + b.hy * dir.y - (a.hx * dir.x + a.hy * dir.y) || a.id - b.id).slice(0, POINT_DOTS);
+      // Nearest the edge go first; the most forward dot is the tip.
+      chosen.sort((a, b) => a.hx * dir.x + a.hy * dir.y - (b.hx * dir.x + b.hy * dir.y) || a.id - b.id);
+      this.pointCache = { key, ids: new Map(chosen.map((p, k) => [p.id, k])) };
+    }
+    return { ids: this.pointCache.ids, dir, dist };
+  }
+
   setFocus(focus: FocusPoint | null): void {
     this.focusWorld = focus ? { x: (focus.x - 0.5) * this.view.w, y: (focus.y - 0.5) * this.view.h } : null;
   }
@@ -1053,10 +1098,18 @@ export class MoteBody implements Embodiment, AudioReactive {
     const motionScale = reduced ? 0.25 : 1;
     const wc = lerp(11, 3.2, tune.inertia) * (reduced ? 0.8 : 1);
     const zc = reduced ? 1 : lerp(0.9, 0.42, tune.elasticity);
-    const tx = pose.ox * motionScale;
+    let tx = pose.ox * motionScale;
     // A high note lifts the body a little; a low one settles it.
-    const ty = pose.oy * motionScale - 0.22 * vf.pitch * vf.level * vm;
+    let ty = pose.oy * motionScale - 0.22 * vf.pitch * vf.level * vm;
     const c = this.center;
+    if (this.pointWorld && this.pointAmt > 0.002) {
+      // Leaning a little toward what it points at.
+      const dx = this.pointWorld.x - c.x;
+      const dy = this.pointWorld.y - c.y;
+      const d = Math.hypot(dx, dy) || 1;
+      tx += (dx / d) * 0.18 * smooth(this.pointAmt) * motionScale;
+      ty += (dy / d) * 0.1 * smooth(this.pointAmt) * motionScale;
+    }
     if (this.flight) {
       // Thrown: ballistic, bouncing off the floor and the walls, then the spring takes it home.
       c.vy += GRAVITY * dt;
@@ -1151,6 +1204,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     const smileAmt = pose.smile * (reduced ? 0.6 : 1);
     const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
+    // Pointing: eases out and back; never while it is asked to be a 3D object (a prop, a preview) or a
+    // guest's figure. The search brain fading out after a found note doesn't stop it.
+    const pointWant = this.pointWorld && this.obj3dWant === 0 && this.formationAmt < 0.01 && !glass ? 1 : 0;
+    this.pointAmt += (pointWant - this.pointAmt) * Math.min(1, dt * (pointWant ? 3 : 5));
+    const pointer = this.pointAmt > 0.002 ? this.pointerIds(c, sign) : null;
+    const pointS = smooth(this.pointAmt);
     const n = this.particles.length;
     const markAmt = smooth(this.markAmt);
     const marks = markAmt > 0.001 ? this.markSlots() : null;
@@ -1407,6 +1466,15 @@ export class MoteBody implements Embodiment, AudioReactive {
           visTarget = Math.min(visTarget, 1 - smooth(clamp01((enc - 0.4) / 0.55)));
         }
       }
+      const pk = pointer ? pointer.ids.get(p.id) : undefined;
+      if (pointer && pk !== undefined) {
+        // A dotted line from the edge of the body toward the spot, most of the way there.
+        const reach = Math.min(pointer.dist * 0.6, 2) * (reduced ? 0.6 : 1);
+        const u = (pk + 1) / POINT_DOTS;
+        tx2 = lerp(tx2, c.x + pointer.dir.x * (0.9 + reach * u), pointS);
+        ty2 = lerp(ty2, c.y + pointer.dir.y * (0.9 + reach * u), pointS);
+        visTarget = lerp(visTarget, 1, pointS);
+      }
       p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);
 
       let lumTarget = 1;
@@ -1536,6 +1604,12 @@ export class MoteBody implements Embodiment, AudioReactive {
           visTarget = 1 - fa;
           p.vis += (visTarget - p.vis) * Math.min(1, dt * 10);
         }
+      }
+      if (pk !== undefined) {
+        // A pulse runs out along the line, again and again ("over there"); steady with reduced motion.
+        const ph = (((this.time * 0.9 - (pk + 1) / POINT_DOTS) % 1) + 1) % 1;
+        const pulse = reduced ? 0.4 : Math.max(0, 1 - ph * 4);
+        lumTarget = lerp(lumTarget, 1.5 + 1.5 * pulse, pointS);
       }
       p.lum += (lumTarget - p.lum) * Math.min(1, dt * 8);
 
