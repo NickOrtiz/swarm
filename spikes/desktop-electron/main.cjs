@@ -237,7 +237,8 @@ app.whenReady().then(async () => {
     win.setIgnoreMouseEvents(!v, { forward: true });
   });
   win.webContents.on('did-finish-load', () => void run(INSTALL));
-  await win.loadURL(companionUrl(PROBE ? '&wander=0' : ''));
+  // SWARM_START: a full companion URL to start on (the shared measuring script uses it).
+  await win.loadURL(process.env.SWARM_START || companionUrl(PROBE ? '&wander=0' : ''));
   win.showInactive();
 
   tray = new Tray(nativeImage.createEmpty());

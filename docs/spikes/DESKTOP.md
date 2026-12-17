@@ -20,26 +20,56 @@ This is a throwaway spike, not the menu bar app. It answers the questions in `CO
 
 The CPU budget is relative to the browser baseline on this machine (`IMPLEMENTATION.md`, "Companion view": summoned busy 9–17% of the main thread in headless Chrome). The proposal's "under 2% idle" target is for later, after the simulation cost is reduced.
 
-## Results: Electron (2026-12-17)
+## Results (2026-12-17)
 
-Electron 45.8.1 (Chromium 156). Shell: `spikes/desktop-electron/`. Automatic numbers come from `npm run probe` (30 s each), memory from macOS `footprint` (Activity Monitor's measure) with the shell running alone. The machine was under heavy unrelated load during the run (load average 30–100), so CPU and timing figures are pessimistic.
+Electron 45.8.1 (Chromium 156), in `spikes/desktop-electron/`. Tauri 2 (the system WebKit; a debug build of the tiny Rust side), in `spikes/desktop-tauri/`. Both shells are built the same way: a menu bar item (◍) with no Dock icon; the companion view in a transparent, always-on-top window on every Space; ⌘⇧M to summon or dismiss and ⌥⌘⇧M for privacy stop.
 
-| Question | Result | Verdict |
-|---|---|---|
-| Clicks pass through, Mote clickable | Built: the window ignores clicks with forwarded mouse moves; the page reports when the pointer is over Mote or its panel (the companion's existing `hitTest`) and the shell takes clicks only then | **Pending:** director to try |
-| Transparency | Built: transparent, frameless, no shadow, always on top (floating level), on every Space including fullscreen ones | **Pending:** director to look |
-| Window positions without prompts | The Swift helper reads 11 on-screen windows (rectangles and layers only); no prompt appeared when run from the terminal, and it returned data when run from the shell | **Likely pass:** director to confirm no prompt appeared |
-| Polling cost (4 Hz, 30 s) | Median 1.42 ms a call, 95th percentile 9.85 ms, worst 126 ms (one stall under load); helper CPU 0.2% of one core | **Pass on CPU; mixed on time:** typical calls pass, the tail doesn't under this load. Polling off the main thread (in the helper) keeps stalls away from Mote |
-| Fullscreen guess | Built: a normal-layer window covering a whole display. No false alarm on the ordinary desktop | **Pending:** director to test with an app in fullscreen (menu: "Check: is an app fullscreen?") |
-| Idle CPU | Summoned, idle: mean 11.1%, peak 19.3% of one core. Summoned, wandering: mean 9.0%, peak 16.0%. Dismissed: mean 0.3%, peak 0.5% | **Pass** (≤ 12% summoned, ≤ 1% dismissed), barely when summoned |
-| Memory | Full work-area window: 459 MB, of which 103 MB graphics (the Retina full-screen transparent surface). Top-strip window: 371 MB, 18 MB graphics | **Fail** (≤ 350 MB), close with the strip window. Most of it is Chromium's own baseline |
-| Summon, dismiss, privacy stop | Menu bar item (◍) and shortcuts: ⌘⇧M summon/dismiss, ⌥⌘⇧M privacy stop. Each calls the companion's existing functions | **Pending:** director to try |
-| Ears | `SpeechRecognition` exists, and so do the on-device `available`/`install` calls, but on-device English reports **unavailable**. `install()` was not tried (it would download a language pack) | **A native ears adapter is likely needed** (Apple's on-device recognition), unless `install()` works in Electron |
-| Notes folder | `showDirectoryPicker` exists | **Pass:** no native folder adapter needed in Electron |
+**Measured with one script for both** (`node spikes/measure-shells.mjs`). Each shell is launched on the companion page, left 15 s to settle, then measured for 30 s:
+- **CPU:** CPU time used by all of the shell's processes, including Tauri's WebKit helper processes, divided by wall time.
+- **Memory:** macOS `footprint` across those processes, the measure Activity Monitor uses.
 
-## Results: Tauri
+Load average was 3–7 during these runs.
 
-Not run yet: building Tauri needs the Rust toolchain, which isn't installed on this machine.
+| | Electron, work-area window | Tauri, work-area window | Electron, top-strip window | Tauri, top-strip window |
+|---|---|---|---|---|
+| Summoned, idle | 50.9% CPU, 464 MB | 63.6%, 147 MB | 47.3%, 409 MB | 49.3%, 119 MB |
+| Summoned, wandering | 50.3%, 456 MB | 54.4%, 117 MB | 44.8%, 387 MB | 46.2%, 111 MB |
+| Dismissed | 2.6%, 230 MB | 8.5%*, 86 MB | 1.3%, 147 MB | 0.3%, 88 MB |
+
+CPU is % of one core; this Mac has 4.
+
+\* Tauri's dismissed figure in the first run included its cursor reports, which ran while Mote was hidden. They now pause while dismissed (the strip run).
+
+**Correction:** the first Electron run reported 11% summoned from Electron's own `getAppMetrics`. That figure appears to be divided across the 4 cores; counting CPU time gives about 4× as much. All CPU figures here use CPU time.
+
+| Question | Electron | Tauri | Verdict |
+|---|---|---|---|
+| Clicks pass through, Mote clickable | Built: clicks pass through while mouse moves are still forwarded, and the page's `hitTest` says when to take clicks | Built with a workaround: Tauri's click-through is all or nothing (the page gets no mouse moves), so the shell reads the cursor about 30 times a second and asks the page. Its cost is in the CPU figures | **Pending:** director to try both |
+| Transparency | Built | Built; needs Tauri's macOS private-API flag (fine for a personal app; rules out the Mac App Store) | **Pending:** director to look |
+| Window positions without prompts | Shared Swift helper, rectangles and layers only. No prompt when run from the terminal; returned data when run from the shell | Same helper | **Likely pass:** director to confirm no prompt appeared |
+| Polling cost (4 Hz) | Median 1.42 ms a read, 95th percentile 9.85 ms, worst 126 ms (a stall under heavy load); helper 0.2% CPU | Same helper | **Pass on CPU;** rare slow reads under load, out of process |
+| Fullscreen guess | Built (menu item "Check: is an app fullscreen?"); no false alarm on the ordinary desktop | Same helper, no menu item yet | **Pending:** director to test |
+| CPU, summoned | 45–51% of one core | 46–64% of one core | **Fail for both** (≤ 12%). The shell isn't the cause: a strip window barely helps, so the cost is Mote's page itself (the 120 Hz simulation and drawing). See below |
+| CPU, dismissed | 1.3–2.6% | 0.3% | **Tauri passes; Electron is just over** (≤ 1%) |
+| Memory | 387–464 MB summoned, 147–230 MB dismissed | 111–147 MB summoned, 86–88 MB dismissed | **Electron fails** (≤ 350 MB); **Tauri passes,** at about a third of Electron's memory |
+| Summon, dismiss, privacy stop | Menu and shortcuts built | Menu and shortcuts built | **Pending:** director to try |
+| Ears | `SpeechRecognition` and the on-device calls exist, but on-device English reports **unavailable** (`install()` not tried: it downloads a language pack) | A `webkitSpeechRecognition` exists, with no on-device mode | **Native ears adapter needed in either shell** (Apple's on-device recognition) |
+| Notes folder | `showDirectoryPicker` works | Not available | **Tauri needs a native folder adapter;** Electron doesn't |
+
+### What this means
+
+- **CPU is Mote's cost, not the shell's.** About half a core while summoned, in either shell, on this 2020 Intel MacBook, so neither shell is the fix. The fix is in the page, probably by running the 120 Hz simulation less often when Mote is calm, plus drawing cost. Changing that rate is a director decision (`IMPLEMENTATION.md`, "Companion view").
+- **Memory is the difference between the shells.** Tauri uses about a third of Electron's (roughly 115 MB against 400 MB summoned; 88 MB against 150–230 MB dismissed).
+- **Electron is simpler where Tauri needs work:** real click-through with forwarded mouse moves, and a folder picker. Tauri needs the cursor workaround (built and costed here), a native folder adapter, and the private-API flag for transparency.
+- **Both need a native ears adapter.**
+
+**Recommendation, pending the hands-on checks:** Tauri, for the memory, if its cursor workaround feels right in use. If click-through feels laggy or unreliable in Tauri, choose Electron and accept about 400 MB.
+
+## Trying the Tauri shell
+
+1. In the repo root: `pnpm dev`.
+2. In `spikes/desktop-tauri/src-tauri/`: `cargo run` (a few minutes the first time). `SWARM_WINDOW=strip cargo run` tries the smaller window.
+3. Do the same checks as for Electron below, except the fullscreen menu item, which only the Electron shell has. Quit from the ◍ menu.
 
 ## Trying the Electron shell
 

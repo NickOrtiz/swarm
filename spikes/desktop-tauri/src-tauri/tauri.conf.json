@@ -1,0 +1,12 @@
+{
+  "productName": "Mote spike (Tauri)",
+  "version": "0.0.0",
+  "identifier": "dev.swarm.spike.tauri",
+  "build": { "frontendDist": "../placeholder" },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}
