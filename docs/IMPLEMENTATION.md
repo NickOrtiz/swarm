@@ -1454,3 +1454,27 @@ Idea 4 continued: after an answer, an approved object from the display library c
 Full suite 568 pass; smoke 122/122.
 
 **Not built yet:** pointing at the source card for a found note. It needs the host to tell the world where the conversation panel is.
+
+## Speaking without a voice, part 4: Iris as the interpreter (2026-12-16)
+
+Idea 5: some answers need sentences. Mote stays nonverbal: it finds the answer and shows it (sounds, signs, glance, prop), then the dots circle up into Iris's eye and **Iris reads the answer aloud**. This is the R2-D2 and C-3PO pattern.
+
+- **Setting** (Laboratory → Iris → "Reads answers aloud": never / long answers / every answer; `swarm.guest.iris.read.v1`). Default **long answers** (approved by the director 2026-12-16); it only acts when the voice is on. "Long" means a spoken length of 120 characters or more (`LONG_ANSWER_CHARS`).
+- **Only when it would be heard:** the voice is on (V), an on-device voice exists, and the reply is an answer (not a greeting, ritual, error or not-sure). With the voice off, the text on screen is the whole story, so Iris doesn't front silently.
+- **Logged once:** the words are already Mote's answer in the conversation, so the relay turn (`GuestStage.report(…, { log: false })`) doesn't log them again. The text line still says the swarm becomes Iris.
+- **What's read** (`speakable`): no links, markdown or bracketed references, at most about 600 characters in whole sentences, then "The rest is on screen."
+- **Same rules as every Iris turn:** it waits until Mote's answer has shown for 1.6 s, is cut off at once by a new question, privacy stop or sleep, and never speaks while the microphone is open. A search report (when notes come up short) replaces a waiting relay.
+
+**Verified:** `tests/interpreter.test.ts` (7 tests):
+- speakable text and the limit;
+- long answers by default;
+- long answers read after Mote's answer, logged once;
+- short answers only with "every answer";
+- never with the voice off, without an on-device voice, or for greetings;
+- a new question and privacy stop cut it off, and nothing more is said.
+
+Full suite 575 pass; smoke 122/122.
+
+**Not verified:** with real on-device speech in a browser (headless Chrome has none).
+
+**Iris bible:** approved by the director 2026-12-16 and added to "When it appears" (with the default set to long answers): "**Interpreter (owner setting, off by default):** when Mote's answer needs sentences, Mote shows it first, then Iris reads it aloud, only with the voice on, never logging the words twice. Iris reads Mote's words as written; it does not add its own analysis."

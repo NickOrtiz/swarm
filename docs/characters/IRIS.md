@@ -99,6 +99,7 @@ Today Iris acts as the swarm's **status voice**: it reports what a knowledge sea
   - Mote shows its own honest answer first.
   - Then Iris reports what the search did: notes searched, partial matches by title, whether outside research ran, and what you can do.
   - The other settings are **after every search** and **only when asked**. You can also say "Iris, report after every search", "iris off" or "iris on".
+- **Interpreter (owner setting, default: long answers):** when Mote's answer needs sentences, Mote shows it first, then Iris reads it aloud, only with the voice on, never logging the words twice. Iris reads Mote's words as written; it does not add its own analysis. (Director approval, 2026-12-16.)
 - **On request:**
   - "status report" or "status check": what's on and what's off (notes, research, weather, mic, AI model, timer, last search)
   - "what did you find?": the last search

@@ -41,9 +41,30 @@ const SPEECH_GRACE_MS = 6000;
 const QUEUE_TTL_MS = 20_000;
 /** Keep the colours while the dots travel home, then hand the body back fully. */
 const RETURN_MS = 1500;
+/** Most of an answer read aloud; the rest stays on screen. */
+export const MAX_SPOKEN_CHARS = 600;
+
+/**
+ * An answer as it should be read aloud: no links, markdown, bracketed references or symbols that
+ * a voice would spell out; at most a few sentences (whole ones), then "The rest is on screen."
+ */
+export function speakable(text: string, max = MAX_SPOKEN_CHARS): string {
+  let t = text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // [title](url) → title
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\[\d+\]|\[\[|\]\]/g, '')
+    .replace(/[*_`#>|]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+  t = (end > max * 0.3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(' '))}…`).trim();
+  return `${t} The rest is on screen.`;
+}
 
 type Job =
-  | { phase: 'queued'; pack: GuestPack; text: string; since: number }
+  | { phase: 'queued'; pack: GuestPack; text: string; since: number; log: boolean }
   | { phase: 'forming'; pack: GuestPack; text: string; at: number }
   | { phase: 'speaking'; pack: GuestPack; text: string; heard: boolean; follow: SpeechFollower; done: boolean; endBy: number }
   | { phase: 'returning'; pack: GuestPack; until: number };
@@ -73,11 +94,19 @@ export class GuestStage {
     return this.job?.pack ?? null;
   }
 
-  /** Queue a turn (by default for the first guest). A newer turn replaces one that hasn't started yet. */
-  report(text: string, pack: GuestPack = this.pack): void {
+  /**
+   * Queue a turn (by default for the first guest). A newer turn replaces one that hasn't started yet.
+   * `log: false` reads words already in the conversation (relaying an answer) without logging them twice.
+   */
+  report(text: string, pack: GuestPack = this.pack, opts: { log?: boolean } = {}): void {
     if (this.host.replaying()) return;
     if (this.job && this.job.phase !== 'queued' && this.job.phase !== 'returning') this.end(false);
-    this.job = { phase: 'queued', pack, text, since: this.host.snapshot().now };
+    this.job = { phase: 'queued', pack, text, since: this.host.snapshot().now, log: opts.log !== false };
+  }
+
+  /** A turn waiting for a calm moment (for tests and the host). */
+  get queued(): string | null {
+    return this.job?.phase === 'queued' ? this.job.text : null;
   }
 
   tick(): void {
@@ -100,7 +129,7 @@ export class GuestStage {
           return; // not now; try again next frame until the queue expires
         }
         if (this.host.voiceAllowed()) this.host.playSound(job.pack.online());
-        this.host.say(job.text, job.pack.definition.displayName);
+        if (job.log) this.host.say(job.text, job.pack.definition.displayName);
         this.job = { phase: 'forming', pack: job.pack, text: job.text, at: now + FORM_MS };
         return;
       }

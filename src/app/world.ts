@@ -41,7 +41,7 @@ import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
 import type { WeatherReading } from '../perception/weather';
 import { Play, type SurfacePointer } from './play';
-import { GuestStage, type GuestPack } from './guest';
+import { GuestStage, speakable, type GuestPack } from './guest';
 import { EYE, introduction, IRIS, IRIS_SPEECH, onlineChirp, searchReport, signOff, systemReport } from '../characters/iris';
 import { arrival, BLACK_HOLE, introduction as voidIntroduction, release, VOID, VOID_SPEECH } from '../characters/void';
 import { isGap, type ReportMode, type SearchOutcome, type SystemStatus } from '../cognition/status';
@@ -113,6 +113,10 @@ const READ_MS = 1800;
 const NOTHING_FOUND_MS = 1500;
 const RESEARCH_KEY = 'swarm.research.v1';
 const IRIS_MODE_KEY = 'swarm.guest.iris.v1';
+const READ_ALOUD_KEY = 'swarm.guest.iris.read.v1';
+/** An answer this long (spoken length) counts as long: Iris may read it aloud. */
+export const LONG_ANSWER_CHARS = 120;
+export type ReadAloudMode = 'off' | 'long' | 'all';
 const IRIS_PACK: GuestPack = { definition: IRIS, formation: EYE, speech: IRIS_SPEECH, online: onlineChirp, offline: signOff };
 const VOID_PACK: GuestPack = { definition: VOID, formation: BLACK_HOLE, speech: VOID_SPEECH, online: arrival, offline: release };
 const AUTOSAVE_KEY = 'swarm.inbox.autosave.v1';
@@ -397,6 +401,7 @@ export class World implements LabWorld {
       seed: () => this.seed,
     });
     this.irisMode = (['off', 'gaps', 'all'] as const).find((m) => m === options.storage.getItem(IRIS_MODE_KEY)) ?? 'gaps';
+    this.readAloud = (['off', 'long', 'all'] as const).find((m) => m === options.storage.getItem(READ_ALOUD_KEY)) ?? 'long';
     this.guest = new GuestStage(
       {
         dispatch: (e) => this.dispatch(e),
@@ -423,6 +428,27 @@ export class World implements LabWorld {
   /** When Iris speaks up after a search: off, only when the notes came up short, or every search. */
   irisMode: ReportMode;
   private lastOutcome: SearchOutcome | null = null;
+  /** Whether Iris reads Mote's answers aloud (the interpreter): off, long answers, or every answer. */
+  readAloud: ReadAloudMode;
+
+  setReadAloud(mode: ReadAloudMode): void {
+    this.readAloud = mode;
+    this.storage.setItem(READ_ALOUD_KEY, mode);
+    this.changed();
+  }
+
+  /**
+   * The interpreter: Mote found the answer and showed it; Iris reads it aloud. Only with the voice
+   * on and an on-device voice to speak with (otherwise the text on screen is the whole story), only
+   * for answers (not greetings, rituals or errors), and never logged twice.
+   */
+  private relay(result: RequestResult): void {
+    if (this.readAloud === 'off' || !this.voiceOn || !this.speechOut || this.irisVoice === null) return;
+    if (result.tone !== 'answer' || result.flourish) return;
+    const text = speakable(result.message);
+    if (!text || (this.readAloud === 'long' && text.length < LONG_ANSWER_CHARS)) return;
+    this.guest.report(text, IRIS_PACK, { log: false });
+  }
 
   setIrisMode(mode: ReportMode): void {
     this.irisMode = mode;
@@ -1162,6 +1188,7 @@ export class World implements LabWorld {
       }
       result = this.shaped(id, result);
       this.dispatch({ type: 'request.result', requestId: id, result });
+      this.relay(result);
       this.log({
         role: 'character',
         text: result.message,
@@ -1742,6 +1769,7 @@ export class World implements LabWorld {
     }
     result = this.shaped(id, result);
     this.dispatch({ type: 'request.result', requestId: id, result });
+    this.relay(result);
     // Show only citations the runtime accepted (it drops ids that were not retrieved).
     const retrieved = new Set(this.runtime.snapshot().retrieval?.documentIds ?? []);
     const citations = (result.citations ?? [])

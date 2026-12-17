@@ -115,6 +115,8 @@ export interface LabWorld {
   /** Iris, the swarm's status voice: when it speaks up, and asking it for a report. */
   irisMode: 'off' | 'gaps' | 'all';
   setIrisMode(mode: 'off' | 'gaps' | 'all'): void;
+  readAloud: 'off' | 'long' | 'all';
+  setReadAloud(mode: 'off' | 'long' | 'all'): void;
   irisReport(what: 'status' | 'search' | 'intro'): void;
   readonly irisVoice: string | null;
   /** Void, the interpretive guest (introduction only until a model is connected). */
