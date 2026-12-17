@@ -18,7 +18,27 @@ export interface VoiceChoice {
   cooldownMs: number;
   /** Important: bypasses the gap and budget (never the quiet rules). */
   important?: boolean;
+  /**
+   * An assistant sound: the outcome of something you asked (heard you, thinking, found it,
+   * nothing found, here it is, yes, no, oops, filed). Always the same sound, so it's learned like a
+   * phone's sounds and understood without looking. A word may follow it, never replace it. It
+   * answers you, so it isn't held back by the gap or the minute's budget (still by quiet rules).
+   */
+  earcon?: boolean;
 }
+
+/** The assistant sounds, for the Lab and docs: what each outcome sounds like. */
+export const EARCONS = [
+  { outcome: 'Heard you', kind: 'attend' },
+  { outcome: 'Thinking', kind: 'think' },
+  { outcome: 'Found it', kind: 'discover' },
+  { outcome: 'Nothing found', kind: 'uncertain' },
+  { outcome: 'Here it is', kind: 'idle' },
+  { outcome: 'Yes', kind: 'mm-hm' },
+  { outcome: 'No', kind: 'uh-uh' },
+  { outcome: 'Not sure', kind: 'uncertain' },
+  { outcome: 'Saved to your notes', kind: 'filed' },
+] as const;
 
 export type VoiceDecision =
   | { voiced: true; intent: ExpressionIntent; utterance: VoiceUtterance }
@@ -35,27 +55,31 @@ export function voiceFor(intent: ExpressionIntent): VoiceChoice | null {
     case 'notice':
       return { kind: 'notice', mood: tweak('notice'), key: 'notice', cooldownMs: 10_000 };
     case 'attend':
-      return { kind: 'attend', mood: tweak('attend'), key: 'attend', cooldownMs: 3_000 };
+      return { kind: 'attend', mood: tweak('attend'), key: 'attend', cooldownMs: 3_000, ...(intent.reason === 'attention requested' ? { earcon: true } : {}) };
     case 'think':
-      return { kind: 'think', mood: tweak('think'), key: 'think', cooldownMs: 6_000 };
+      return { kind: 'think', mood: tweak('think'), key: 'think', cooldownMs: 6_000, earcon: true };
     case 'search':
-      return { kind: 'think', mood: tweak('think', v === 'external' ? { arousal: 0.55 } : {}), key: 'think', cooldownMs: 6_000 };
+      return { kind: 'think', mood: tweak('think', v === 'external' ? { arousal: 0.55 } : {}), key: 'think', cooldownMs: 6_000, earcon: true };
     case 'discover':
       return v === 'none'
-        ? { kind: 'uncertain', mood: tweak('uncertain', { valence: -0.4, arousal: 0.3 }), key: 'discover', cooldownMs: 2_000 }
-        : { kind: 'discover', mood: tweak('discover'), key: 'discover', cooldownMs: 2_000 };
+        ? { kind: 'uncertain', mood: tweak('uncertain', { valence: -0.4, arousal: 0.3 }), key: 'discover', cooldownMs: 2_000, earcon: true }
+        : { kind: 'discover', mood: tweak('discover'), key: 'discover', cooldownMs: 2_000, earcon: true };
     case 'present':
+      // A yes or a no, hummed: understood without words (the body nods or shakes with it).
+      if (intent.verdict === 'yes') return { kind: 'mm-hm', mood: tweak('mm-hm'), key: 'present', cooldownMs: 0, earcon: true };
+      if (intent.verdict === 'no') return { kind: 'uh-uh', mood: tweak('uh-uh'), key: 'present', cooldownMs: 0, earcon: true };
+      if (intent.verdict === 'unsure') return { kind: 'uncertain', mood: tweak('uncertain'), key: 'present', cooldownMs: 0, earcon: true };
       if (v === 'joke') return { kind: 'play', mood: tweak('play'), key: 'present', cooldownMs: 2_000 };
       if (v === 'drumroll') return { kind: 'think', mood: tweak('think', { arousal: 0.7, intensity: 0.6 }), key: 'present', cooldownMs: 2_000 };
       if (v === 'oracle') return { kind: 'discover', mood: tweak('discover', { arousal: 0.5 }), key: 'present', cooldownMs: 2_000 };
       if (v === 'greeting') return { kind: 'attend', mood: tweak('attend', { valence: 0.8, arousal: 0.75 }), key: 'present', cooldownMs: 2_000 };
       if (v === 'acknowledge' || v === 'action') return { kind: 'attend', mood: tweak('attend', { valence: 0.5, arousal: 0.4, intensity: 0.45 }), key: 'present', cooldownMs: 2_000 };
       // An answer usually follows a voiced discovery: a soft "here".
-      return { kind: 'idle', mood: tweak('idle', { valence: 0.4, arousal: 0.45, intensity: 0.45 }), key: 'present', cooldownMs: 2_000 };
+      return { kind: 'idle', mood: tweak('idle', { valence: 0.4, arousal: 0.45, intensity: 0.45 }), key: 'present', cooldownMs: 2_000, ...(v === 'answer' ? { earcon: true } : {}) };
     case 'uncertain':
       return v === 'error'
-        ? { kind: 'uncertain', mood: tweak('uncertain', { valence: -0.6 }), key: 'uncertain', cooldownMs: 2_000 }
-        : { kind: 'uncertain', mood: tweak('uncertain'), key: 'uncertain', cooldownMs: 2_000 };
+        ? { kind: 'uncertain', mood: tweak('uncertain', { valence: -0.6 }), key: 'uncertain', cooldownMs: 2_000, earcon: true }
+        : { kind: 'uncertain', mood: tweak('uncertain'), key: 'uncertain', cooldownMs: 2_000, earcon: true };
     case 'celebrate':
       return { kind: 'celebrate', mood: tweak('celebrate', { intensity: Math.min(1, 0.5 + intent.intensity * 0.4) }), key: 'celebrate', cooldownMs: 2_500 };
     case 'warn':
@@ -197,7 +221,7 @@ export class MoteVoiceChannel implements IntentSink {
     const since = now - (this.last.get(choice.key) ?? -Infinity);
     if (since < choice.cooldownMs) return this.decide({ voiced: false, intent, reason: `cooldown (${choice.key})` });
     this.recent = this.recent.filter((t) => now - t < 60_000);
-    if (!choice.important) {
+    if (!choice.important && !choice.earcon) {
       if (now - this.lastAny < (this.o.minGapMs ?? 900)) return this.decide({ voiced: false, intent, reason: 'too soon after the last sound' });
       if (this.recent.length >= (this.o.perMinute ?? 10)) return this.decide({ voiced: false, intent, reason: 'sound budget for this minute used' });
     }
@@ -210,6 +234,24 @@ export class MoteVoiceChannel implements IntentSink {
     this.decide({ voiced: true, intent, utterance });
   }
 
+  /**
+   * A saved note has landed in its place: the "filed" sound (an assistant sound, so always the
+   * same). Same rules as any sound: off unless voicing is on, silent when quiet is required.
+   */
+  filed(): void {
+    const intent: ExpressionIntent = { requestId: 'filed', kind: 'present', intensity: 0.5, variant: 'saved', reason: 'note filed away' };
+    if (!this.o.enabled()) return;
+    const quiet = this.o.quiet();
+    if (quiet) return this.decide({ voiced: false, intent, reason: quiet });
+    const now = this.o.now();
+    if (now - (this.last.get('filed') ?? -Infinity) < 1_500) return this.decide({ voiced: false, intent, reason: 'cooldown (filed)' });
+    const utterance = composeVoice('filed', INTENT_MOODS.filed, this.o.signature(), earconSeed('filed'), this.o.name);
+    this.last.set('filed', now);
+    this.lastAny = now;
+    this.o.emit(utterance, intent);
+    this.decide({ voiced: true, intent, utterance });
+  }
+
   /** The usual sound, or now and then a word, or (humor permitting, rarely) something rude. */
   private flavor(intent: ExpressionIntent, choice: VoiceChoice, seed: number, now: number): VoiceUtterance {
     const sig = this.o.signature();
@@ -218,6 +260,22 @@ export class MoteVoiceChannel implements IntentSink {
     const humor = this.o.humor?.() ?? 'low';
     const gross = GROSS[humor];
     const grossOk = (r: number) => r < gross.chance && now - this.lastGross >= gross.cooldownMs;
+    if (choice.earcon) {
+      // Always the same sound for the same outcome; now and then a little word after it.
+      const sound = composeVoice(choice.kind, choice.mood, sig, earconSeed(`${choice.kind}:${choice.key}`), name);
+      const w = wordFor(intent, roll(2));
+      if (w && roll(3) < w.chance && now - this.lastWord >= WORD_COOLDOWN_MS) {
+        this.lastWord = now;
+        let word = composeVoice(w.word, { ...INTENT_MOODS[w.word], intensity: Math.min(1, choice.mood.intensity) }, sig, seed, name);
+        if (w.word === 'yum' && grossOk(roll(4))) {
+          this.lastGross = now;
+          const burp = composeVoice('burp', INTENT_MOODS.burp, sig, seed + 1, name);
+          word = chainVoices(word, burp, 350, `${name} says “yum”, then ${burp.caption.slice(name.length + 1, -1)}.`);
+        }
+        return chainVoices(sound, word, 180, `${sound.caption.replace(/\.$/, '')}, then ${word.caption.slice(name.length + 1)}`);
+      }
+      return sound;
+    }
 
     if (intent.kind === 'play' && !intent.referenceId && FART_HABITS.has(intent.variant ?? '') && grossOk(roll(1))) {
       this.lastGross = now;
@@ -254,6 +312,11 @@ export class MoteVoiceChannel implements IntentSink {
     this.lastDecision = d;
     this.listeners.forEach((l) => l(d));
   }
+}
+
+/** A fixed seed per assistant sound: the same every time, every session. */
+function earconSeed(key: string): number {
+  return hash(`earcon:${key}`);
 }
 
 function hash(s: string): number {

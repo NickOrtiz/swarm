@@ -65,6 +65,34 @@ export interface RequestResult {
    * real retrieval returned — a responder cannot invent a citation.
    */
   citations?: string[];
+  /** The answer to a yes-or-no question, so a character can show it without words. */
+  verdict?: Verdict;
+}
+
+/** Yes, no, or not sure: the gist of an answer to a yes-or-no question. */
+export const VERDICTS = ['yes', 'no', 'unsure'] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+const YES_NO_QUESTION =
+  /^(?:(?:hey|ok(?:ay)?|so|and|but|well)[,!]?\s+)?(?:please[,]?\s+)?(?:is|are|am|was|were|do|does|did|can|could|will|would|should|shall|has|have|had|may|might|must|isn'?t|aren'?t|wasn'?t|don'?t|doesn'?t|didn'?t|can'?t|won'?t|shouldn'?t|haven'?t|hasn'?t)\b/i;
+const UNSURE = /^(?:i'?m not (?:sure|certain)|not (?:sure|certain)|unclear|i (?:don'?t|do not) know|maybe\b|possibly\b|perhaps\b|it depends|hard to say|i can'?t (?:tell|say))/i;
+const YES = /^(?:yes|yep|yeah|yup|correct|that'?s right|definitely|absolutely|sure)\b/i;
+const NO = /^(?:no|nope|nah|not really|negative)\b/i;
+
+/**
+ * The verdict of an answer, when the question was a yes-or-no one and the answer says so up
+ * front ("Yes, …", "No, …", "Not sure …"). Plain wording only; anything else gets none, so a
+ * character never nods at something that wasn't a yes. Pure, deterministic.
+ */
+export function verdictOf(question: string, answer: string, tone: ResultTone = 'answer'): Verdict | undefined {
+  if (!YES_NO_QUESTION.test(question.trim())) return undefined;
+  const a = answer.trim().replace(/^[“"'(]+/, '');
+  if (UNSURE.test(a)) return 'unsure';
+  if (tone === 'uncertain') return 'unsure';
+  if (tone !== 'answer' && tone !== 'acknowledge') return undefined;
+  if (YES.test(a)) return 'yes';
+  if (NO.test(a)) return 'no';
+  return undefined;
 }
 
 /** Stable logical document id (vault notes): lowercase slug. */
@@ -96,6 +124,7 @@ export function parseRequestResult(raw: unknown): RequestResult {
   }
   if (r.symbol !== undefined && !SYMBOLS.includes(r.symbol as SymbolId)) throw new ValidationError('unknown symbol');
   if (r.flourish !== undefined && !FLOURISHES.includes(r.flourish as Flourish)) throw new ValidationError('unknown flourish');
+  if (r.verdict !== undefined && !VERDICTS.includes(r.verdict as Verdict)) throw new ValidationError('unknown verdict');
   if (r.citations !== undefined) {
     if (!Array.isArray(r.citations) || r.citations.length > MAX_CITATIONS || !r.citations.every((c) => typeof c === 'string' && DOC_ID.test(c))) {
       throw new ValidationError(`citations must be ≤ ${MAX_CITATIONS} note ids`);
@@ -109,6 +138,7 @@ export function parseRequestResult(raw: unknown): RequestResult {
     ...(r.symbol !== undefined ? { symbol: r.symbol as SymbolId } : {}),
     ...(r.flourish !== undefined ? { flourish: r.flourish as Flourish } : {}),
     ...(r.citations !== undefined ? { citations: [...(r.citations as string[])] } : {}),
+    ...(r.verdict !== undefined ? { verdict: r.verdict as Verdict } : {}),
   };
 }
 

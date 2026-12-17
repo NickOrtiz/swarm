@@ -722,6 +722,7 @@ export class CharacterRuntime {
           variant: r.flourish ?? r.tone,
           ...(r.caption ? { caption: r.caption } : {}),
           ...(r.symbol ? { symbol: r.symbol } : {}),
+          ...(r.verdict ? { verdict: r.verdict } : {}),
         };
       }
       case 'curious':

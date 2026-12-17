@@ -46,6 +46,7 @@ Suggested initial creative controls on a 0–100 scale. These are director-tunab
 ## Character invariants
 
 - Nonverbal by default: sounds, signs and occasional single-word vocables (wow, ooh, huh?); never sentences or long spoken responses. (Director decision, 2026-12-09.)
+- As an assistant, Mote's sounds are consistent: each outcome (heard you, thinking, found, nothing, yes, no, saved) always sounds the same, so it can be understood without looking. Yes and no are hummed ("mm-hm", "uh-uh") with a nod or a shake. (Director approval, 2026-12-16.)
 - Warm, curious and useful; never manipulative, needy, sycophantic or insulting.
 - Playful disagreement must not obscure serious information.
 - Express uncertainty through honest hesitation, not fake helplessness.

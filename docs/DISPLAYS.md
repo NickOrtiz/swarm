@@ -117,6 +117,6 @@ surprised/shocked (O-mouth), sleepy, love-eyes (heart eyes), wink, skeptical (on
 1. Make (or get the rights to) a **low-poly** model and save it as Wavefront `.obj` under `models/`, with a comment line saying where it came from.
 2. Convert: `node scripts/obj-to-points.mjs models/<name>.obj --id <name>`. Sharp edges (faces meeting at more than `--angle` degrees, default 40, and open borders) become dotted lines, drawn like the brain's folds with beads and pulses. About a fifth of the dots go on the surfaces to hold the outline. Output: `src/characters/mote/embodiment/objects/<name>.json`, centred, ±1 unit, y up.
 3. Add its entry to `OBJECT_INFO` in the registry (label, text, provenance, tags), status `proposed`, then preview it in the gallery.
-4. Smooth curved sides have no sharp edges, so they carry only surface dots: give the model a few deliberate creases if a side should read as a line.
+4. Smooth curved sides have no sharp edges, so the converter keeps them as **outline edges**: as the object turns, the ones on its silhouette are drawn as lines (a mug's walls). For a line that should always show, model a deliberate crease.
 
 First converted object: **coffee mug** (`models/mug.obj`, original; director approved 2026-12-16).

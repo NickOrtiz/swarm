@@ -95,17 +95,26 @@ describe('here and there, not all the time', () => {
   }
   const isWord = (u: Utterance) => (WORD_SOUNDS as readonly string[]).includes(u.kind);
 
-  it('words replace the usual sound only occasionally, never twice within the cooldown', () => {
+  it('words only occasionally, never twice within the cooldown; after an assistant sound, never instead of it', () => {
     const c = channel();
     for (let i = 0; i < 300; i++) {
       c.ch.perform(intent('discover', { referenceId: 'n' }));
       c.advance(5_000);
     }
-    const words = c.out.filter((x) => isWord(x.u));
+    // "Found it" is an assistant sound: it always plays, and a word may follow it.
+    expect(c.out.every((x) => x.u.kind === 'discover')).toBe(true);
+    const words = c.out.filter((x) => /, then says/.test(x.u.caption));
     expect(words.length / c.out.length).toBeGreaterThan(0.08);
     expect(words.length / c.out.length).toBeLessThan(0.35);
     for (let i = 1; i < words.length; i++) expect(words[i]!.at - words[i - 1]!.at).toBeGreaterThanOrEqual(WORD_COOLDOWN_MS);
-    expect(new Set(words.map((x) => x.u.kind))).toEqual(new Set(['ooh', 'wow', 'yum']));
+    expect(new Set(words.map((x) => /then says “(\w+)/.exec(x.u.caption)![1]))).toEqual(new Set(['ooh', 'wow', 'yum']));
+    // Elsewhere a word still stands in for the usual sound now and then (a noticed thing: "ooh").
+    const n = channel();
+    for (let i = 0; i < 300; i++) {
+      n.ch.perform(intent('notice'));
+      n.advance(30_000);
+    }
+    expect(n.out.some((x) => isWord(x.u))).toBe(true);
   });
 
   it('warnings and greetings never become words or jokes (a greeting may get a friendly mrrp)', () => {
@@ -161,7 +170,7 @@ describe('here and there, not all the time', () => {
       off.ch.perform(intent('discover', { referenceId: 'n' }));
       off.advance(30_000);
     }
-    expect(off.out.some((x) => /then/.test(x.u.caption))).toBe(false);
+    expect(off.out.some((x) => /burp/.test(x.u.caption))).toBe(false);
   });
 });
 

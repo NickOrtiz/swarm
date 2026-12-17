@@ -132,10 +132,14 @@ export function brainPoints(budget: number): Point3[] {
 
 // ── objects converted from original low-poly models (scripts/obj-to-points.mjs) ──
 
+/** A smooth edge: [a(3), b(3), n1(3), n2(3)], the faces' directions on either side. */
+export type OutlineEdge = readonly number[];
+
 interface ObjectFile {
   id: string;
   source: string;
   points: Point3[];
+  outline?: OutlineEdge[];
 }
 
 const FILES = import.meta.glob<ObjectFile>('./objects/*.json', { eager: true, import: 'default' });
@@ -146,9 +150,18 @@ export const OBJECTS: ReadonlyMap<string, ObjectFile> = new Map(
     .filter((f) => f && typeof f.id === 'string' && Array.isArray(f.points) && f.points.length >= 12)
     .map((f) => [
       f.id,
-      { ...f, points: f.points.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Math.max(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z)) <= 1.5) },
+      {
+        ...f,
+        points: f.points.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Math.max(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z)) <= 1.5),
+        outline: (Array.isArray(f.outline) ? f.outline : []).filter((e) => Array.isArray(e) && e.length === 12 && e.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.5)).slice(0, 2000),
+      },
     ]),
 );
+
+/** A converted object's smooth edges (for its outline as it turns); none for the brain. */
+export function objectOutline(id: string): readonly OutlineEdge[] {
+  return OBJECTS.get(id)?.outline ?? [];
+}
 
 /** Any 3D object's points by id ('brain' is built in code), for `budget` dots, or null if unknown. */
 export function objectPoints(id: string, budget: number): Point3[] | null {

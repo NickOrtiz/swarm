@@ -6,7 +6,7 @@
  * Deliberately excluded: particle counts, formations, voices or any other
  * anatomy. Character-specific hints travel as the opaque `variant` string.
  */
-import type { SymbolId } from './requests';
+import type { SymbolId, Verdict } from './requests';
 
 export type IntentKind =
   | 'wake' // coming online from rest
@@ -47,6 +47,8 @@ export interface ExpressionIntent {
   caption?: string;
   /** Semantic symbol to express (check, question, light bulb…). */
   symbol?: SymbolId;
+  /** present/uncertain: the gist of an answer to a yes-or-no question (yes, no, not sure). */
+  verdict?: Verdict;
   /** Longer readable text for a secondary panel. */
   message?: string;
   focus?: FocusPoint;

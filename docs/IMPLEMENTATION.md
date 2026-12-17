@@ -1230,7 +1230,7 @@ Director request: real-time captions, to know when it can hear, as a toggle for 
 
 - **Toggle, off by default, remembered** (`swarm.listen.captions.v1`): "Live captions (testing)" with the voice controls in the Habitat; **C** on the Stage.
 - **Shows:** whether the microphone is capturing right now ("● hearing"; "○ not hearing (restarting)" in the gap after each pause, when the name listener restarts; "○ not listening" with neither ears nor push-to-talk on), and the words as they are recognized, for both the name listener and push-to-talk. Every phrase is shown, including ones without the name, which are still not acted on.
-- **Privacy:** on screen only, the latest words for 4 s, never logged, kept or sent. The recognizer is asked for words in progress only while captions are on (turning them on or off restarts it). Privacy stop and sleep clear it at once and late words are ignored. On the Stage the caption is its own element, hidden by clean output (H), so it stays out of recordings; the camera/ears indicator is unchanged.
+- **Privacy:** on screen only, the latest words for 4 s, never logged, kept or sent. The recognizer is asked for words in progress only while captions are on (turning them on or off restarts it). *Superseded 2026-12-16: words in progress are now always requested while the ears are on, so Mote can turn to its name at once (see "Feeling natural" below); they are still dropped after that check.* Privacy stop and sleep clear it at once and late words are ignored. On the Stage the caption is its own element, hidden by clean output (H), so it stays out of recordings; the camera/ears indicator is unchanged.
 - **Layout:** in the Habitat it floats over the stage (under the logo), so it never resizes the stage (which clears the canvas).
 - **Contract:** `OpenListener` takes an optional third argument, `ListenerFeedback` (`interim`, `capturing`); the browser listener reports `audiostart` and `end`.
 
@@ -1324,3 +1324,83 @@ Director: "move forward" with tooling for more advanced shapes. Slice 2 of `docs
 Headless Chrome: the gallery lists 54 entries, and clicking Coffee mug turns Mote into a recognisable turning mug, with no errors.
 
 **Not verified / limits:** smooth sides carry no lines (no view-dependent silhouette yet). The gallery has no keyboard filter beyond the select. Logos only show in the gallery where the local mark files exist.
+
+## Feeling natural: no waiting to be noticed, optional follow-ups (2026-12-16)
+
+Director: make the assistant feel more natural (the primary use: a Siri or Alexa-style companion). Traced the waits with "Answer to Mote" on:
+
+- **It reacts to its name at once.** The name listener now always asks the on-device recognizer for words in progress. If they start with the name (`parseWake`), Mote turns to you (`attention.request`) right away instead of after the phrase is finished (about a second after you stop). It still acts only on the **finished** phrase. If nothing follows, it settles back after 5 s (`EARLY_NAME_MS`). Words in progress are used for this check and captions (if on) only, then dropped, and never logged.
+- **A shorter deaf gap:** the listener restarts 60 ms after each phrase instead of 250 ms.
+- **Follow-ups without the name** (owner setting, **off by default**; Habitat checkbox "Follow-ups without the name"): after it answers a question you **asked out loud**, it listens for **6 s** for one more without the name. The window shows as "● Go ahead (follow-up, no name needed)" in the Habitat chip and on the Stage, and closes on its own, after one follow-up, or on privacy stop or sleep. Typed questions never open it. It is opt-in because speech without the name then reaches a request (AGENTS.md: ordinary sounds must not trigger requests); the window is short, signalled, and only follows your own spoken question.
+- **Captions** no longer restart the recognizer when switched.
+
+**Verified:** `tests/wake.test.ts` (5 new, 2 updated):
+- the name in words in progress makes it attentive before the phrase ends, with nothing acted on until it's finished;
+- words in progress without the name do nothing;
+- a name heard but nothing finished settles back;
+- follow-ups off by default (ignored);
+- follow-ups on: one follow-up without the name, then the window closes;
+- typed questions never open one, and privacy stop closes it.
+
+Full suite 526 pass; smoke 122/122.
+
+**Not verified:** with a real microphone and Chrome's on-device recognizer, which headless Chrome doesn't have: how soon words in progress arrive (usually a few hundred ms), and how often the recognizer mishears the name early.
+
+## Outlines of smooth sides on 3D objects (2026-12-16)
+
+Smooth curved sides (a mug's walls) have no sharp edges, so they had only loose surface dots.
+
+- **Converter:** `modelOutline` also exports the model's smooth edges (between two faces at under 40°, not flat), each with both faces' directions (`outline` in the object JSON).
+- **Body:** `object3DOutline()` turns those directions with the object (same turn and tip as the dots). An edge is on the outline when one face points toward the viewer and the other away. It is projected like the dots, with depth.
+- **Renderer:** outline edges are drawn as steady lines as bright as the beaded edges. This is light only: no dots move, and the brain (whose folds are its lines) has none.
+
+**Verified:** `tests/displays.test.ts` (2 new, 2 extended):
+- a fine cylinder exports one vertical outline edge per side, and a cube none;
+- the committed mug matches a fresh conversion, outline included;
+- the mug shows both walls at every one of 12 angles, at its left and right, moving with the turn;
+- the brain has none, and none remains after.
+
+Headless Chrome: the mug's walls are drawn, closing its shape.
+
+## Speaking without a voice, part 1: assistant sounds and yes / no (2026-12-16)
+
+Director: Mote is nearing the limit of a wordless assistant. Learn from Wall-E: melody carries the meaning, a few rare words, show instead of tell, the body sells it. The six ideas are approved in principle; found audio clips come later. This part builds the first two. Sounds still play only when the owner turns voicing on; all quiet rules apply.
+
+- **Assistant sounds (earcons):** the outcome of something you asked always gets the **same** sound, so it's learned like a phone's sounds and understood without looking:
+  - heard you (called by name);
+  - thinking or searching;
+  - found it;
+  - nothing found;
+  - here it is;
+  - yes; no; not sure;
+  - oops;
+  - saved to your notes.
+
+  Each uses a fixed seed (`earconSeed`), not the request's. A little word ("ooh", "wow", "yum") may now **follow** the sound, never replace it. Assistant sounds answer you, so the gap and per-minute budget don't hold them back; the quiet rules still do. Other sounds (play, touch, habits) keep their variety and their limits. The table is `EARCONS` in `voice/channel.ts`.
+- **Yes, no, not sure (`verdict`):** a new optional field on results and on present intents (`yes | no | unsure`, validated). `verdictOf(question, answer, tone)` in core sets it only when:
+  - the question was a yes-or-no question (starts with is, are, do, can, should…), and
+  - the answer says so up front ("Yes, …", "No, …", "Not sure…", "Maybe…").
+
+  An uncertain answer to a yes-or-no question counts as not sure. Anything else gets none, so Mote never nods at something that wasn't a yes. A responder may also give one directly.
+  - **Sound:** a hummed "mm-hm" (rising) for yes, "uh-uh" (falling) for no, the uncertain warble for not sure. New kinds go at the end of `VOICE_KINDS`, so earlier sounds are unchanged. They're in the Voice Lab under "Assistant (yes, no, saved)".
+  - **Body:** two nods (dips) for yes, two shakes (side to side with a lean) for no, a head tilt for not sure. They run over the first 1.5 s of the answer and read without sound.
+- **Saved:** a small slide and click ("filed") plays when a saved note lands in the brain (`MoteBody.filedCount`). It also plays when the save shows as a plain ripple.
+
+**Verified:** `tests/assistant-sounds.test.ts` (17 tests):
+- verdicts from wording, including the cases that must get none;
+- validation;
+- the runtime passing the verdict on;
+- identical sounds across requests, sessions and seeds;
+- mm-hm rising and uh-uh falling;
+- back-to-back outcomes not held back;
+- "filed" plays, but not when voicing is off or quiet is required;
+- the nod with two dips and no sideways motion, the shake to both sides, the tilt, and all three ending by 2 s;
+- the body counting a landing once.
+
+Voice tests updated for "a word follows an assistant sound". Full suite 543 pass; smoke 122/122.
+
+**Not verified:**
+- how the new hums sound to a person; audition them in the Voice Lab;
+- whether the scripted and model replies start yes-or-no answers with a plain "Yes" or "No" often enough. A model responder could be asked to give `verdict` directly.
+
+**Bible:** approved by the director 2026-12-16 and added to `docs/characters/MOTE.md` (Character invariants): "As an assistant, Mote's sounds are consistent: each outcome (heard you, thinking, found, nothing, yes, no, saved) always sounds the same, so it can be understood without looking. Yes and no are hummed ('mm-hm', 'uh-uh') with a nod or a shake."

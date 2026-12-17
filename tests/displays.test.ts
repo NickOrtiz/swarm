@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SYMBOLS } from '../src/core';
-import { DEFAULT_TUNING } from '../src/characters/mote';
+import { DEFAULT_TUNING, MoteBody, planMote } from '../src/characters/mote';
 import { moteDisplays } from '../src/characters/mote/displays';
-import { objectPoints, OBJECTS } from '../src/characters/mote/embodiment/objects3d';
+import { brainPoints, objectOutline, objectPoints, OBJECTS } from '../src/characters/mote/embodiment/objects3d';
 import { World } from '../src/app/world';
 // @ts-expect-error: a plain Node script, no type declarations
-import { modelPoints, parseObj } from '../scripts/obj-to-points.mjs';
+import { modelOutline, modelPoints, parseObj } from '../scripts/obj-to-points.mjs';
 
 type P = { x: number; y: number; z: number; line?: number };
 
@@ -60,9 +60,15 @@ describe('the model converter (scripts/obj-to-points.mjs)', () => {
       const j = (i + 1) % n;
       f.push(`f ${2 * i + 1} ${2 * j + 1} ${2 * j + 2} ${2 * i + 2}`);
     }
-    const pts: P[] = modelPoints(parseObj([...v, ...f].join('\n')), { budget: 120 });
+    const model = parseObj([...v, ...f].join('\n'));
+    const pts: P[] = modelPoints(model, { budget: 120 });
     for (const p of pts.filter((q) => q.line)) expect(Math.abs(Math.abs(p.y) - 1)).toBeLessThan(1e-3); // top or bottom rim
     expect(new Set(pts.filter((q) => q.line).map((q) => q.line)).size).toBe(2);
+    // …and its smooth side edges are kept for the outline: one per side, vertical.
+    const outline: number[][] = modelOutline(model);
+    expect(outline).toHaveLength(n);
+    for (const e of outline) expect(Math.abs(e[1]! - e[4]!)).toBeGreaterThan(1.9);
+    expect(modelOutline(parseObj(CUBE))).toEqual([]); // all sharp: no outline needed
   });
 
   it('rejects what is not a model', () => {
@@ -71,7 +77,9 @@ describe('the model converter (scripts/obj-to-points.mjs)', () => {
 
   it('the committed mug matches its model (regenerate after editing models/mug.obj)', () => {
     const file = JSON.parse(readFileSync('src/characters/mote/embodiment/objects/mug.json', 'utf8'));
-    expect(file.points).toEqual(modelPoints(parseObj(readFileSync('models/mug.obj', 'utf8')), { budget: 300, angle: 40 }));
+    const model = parseObj(readFileSync('models/mug.obj', 'utf8'));
+    expect(file.points).toEqual(modelPoints(model, { budget: 300, angle: 40 }));
+    expect(file.outline).toEqual(modelOutline(model, { angle: 40 }));
   });
 });
 
@@ -124,5 +132,49 @@ describe('the gallery in the World (Laboratory)', () => {
     w.dispatch({ type: 'privacy.stop' });
     expect(w.displayPreviewing).toBeNull();
     expect(w.objectShown).toBeNull();
+  });
+});
+
+describe('the outline of smooth sides, as an object turns', () => {
+  const step = (b: MoteBody, ms: number) => {
+    for (let t = 0; t < ms; t += 16) b.step(16);
+  };
+
+  it('a mug shows its two walls as lines at every angle, at the edges of its dots, and they move with the turn', () => {
+    const b = new MoteBody(3);
+    b.setViewport(1200, 800);
+    b.setObject3D(objectPoints('mug', b.particles.length), objectOutline('mug'));
+    step(b, 2000);
+    let lastX = NaN;
+    let moved = false;
+    for (let k = 0; k < 12; k++) {
+      step(b, 900);
+      const o = b.object3DOutline();
+      const walls = o.filter((e) => Math.abs(e.y1 - e.y2) > 0.5); // the long vertical side edges
+      expect(walls.length, `turn ${k}`).toBeGreaterThanOrEqual(2);
+      // They sit at the left and right of the mug's body, not across its middle.
+      const xs = walls.map((e) => (e.x1 + e.x2) / 2 - b.center.x);
+      expect(Math.min(...xs)).toBeLessThan(-0.35);
+      expect(Math.max(...xs)).toBeGreaterThan(0.35);
+      if (!Number.isNaN(lastX) && Math.abs(Math.max(...xs) - lastX) > 1e-4) moved = true;
+      lastX = Math.max(...xs);
+    }
+    expect(moved).toBe(true);
+    // Drawn as light: line segments in the plan, the same dots.
+    const segs = planMote(b, 1200, 800).links.buckets.reduce((n, k) => n + k.segs.length / 4, 0);
+    expect(segs).toBeGreaterThanOrEqual(b.object3DEdges().length * 0.5 + 2);
+  });
+
+  it('none for the brain (folds are its lines), none once Mote is itself again', () => {
+    const b = new MoteBody(3);
+    b.setViewport(1200, 800);
+    b.setObject3D(brainPoints(b.particles.length));
+    step(b, 1000);
+    expect(b.object3DOutline()).toEqual([]);
+    b.setObject3D(objectPoints('mug', b.particles.length), objectOutline('mug'));
+    step(b, 1000);
+    b.setObject3D(null);
+    step(b, 3000);
+    expect(b.object3DOutline()).toEqual([]);
   });
 });
