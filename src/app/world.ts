@@ -2252,6 +2252,11 @@ export class World implements LabWorld {
     return { ...this.tuning };
   }
 
+  /** Testing aid: keep the character from dozing off after inactivity (review sessions). */
+  setStayAwake(on: boolean): void {
+    this.runtime.setStayAwake(on);
+  }
+
   setTuning(t: TuningValues): void {
     this.tuning = sanitizeTuning(t, this.tuning);
     this.body.setTuning(this.tuning);

@@ -5,7 +5,7 @@ import { World } from '../app/world';
 import { pickFrameRate } from '../app/frame-rate';
 import { createRng, type RuntimeState } from '../core';
 import { DEFAULT_ROAM, Roam, type RoamOutput } from '../spatial/roam';
-import { DEFAULT_PALETTE, DEFAULT_TUNING, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type MotePlan } from '../characters/mote';
+import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
 import { CanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer, bindShortcuts } from '../hosts/browser/input';
@@ -61,8 +61,9 @@ if (params.has('transparent')) document.documentElement.classList.add('transpare
 const WANDER_KEY = 'swarm.companion.wander';
 let wanderOn = storage.getItem(WANDER_KEY) !== 'off' && params.get('wander') !== '0';
 let wanderButton: HTMLButtonElement;
-function setWander(on: boolean): void {
+function setWander(on: boolean, explain = false): void {
   wanderOn = on;
+  if (on && explain) explainStayingHome();
   storage.setItem(WANDER_KEY, on ? 'on' : 'off');
   wanderButton.setAttribute('aria-pressed', String(on));
   wanderButton.textContent = on ? 'Wander' : 'Stay';
@@ -85,7 +86,7 @@ const tools = h(
   { class: 'tools solid', role: 'toolbar', 'aria-label': 'Companion controls' },
   h('button', { type: 'button', title: 'Ask (/)', onclick: () => openAsk() }, 'Ask'),
   h('button', { type: 'button', title: 'Hide (H)', onclick: () => dismiss() }, 'Hide'),
-  (wanderButton = h('button', { type: 'button', title: 'Let it wander along the top, or keep it home (R)', 'aria-pressed': 'true', onclick: () => setWander(!wanderOn) }, 'Wander')),
+  (wanderButton = h('button', { type: 'button', title: 'Let it wander along the top, or keep it home (R)', 'aria-pressed': 'true', onclick: () => setWander(!wanderOn, true) }, 'Wander')),
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
 const dock = h('div', { class: 'dock' }, chips, reply, ask, tools);
@@ -160,7 +161,12 @@ bindPointer(
   (x, y) => hitTest(x, y),
 );
 let cursor: { x: number; y: number } | null = null;
-window.addEventListener('pointermove', (ev) => (cursor = { x: ev.clientX, y: ev.clientY }));
+/** The cursor is on Mote's own panel or buttons: that's the owner using the companion, not something to investigate. */
+let cursorOnUi = false;
+window.addEventListener('pointermove', (ev) => {
+  cursor = { x: ev.clientX, y: ev.clientY };
+  cursorOnUi = ev.target instanceof Element && ev.target.closest('.solid') !== null;
+});
 document.documentElement.addEventListener('pointerleave', () => (cursor = null));
 
 function openAsk(): void {
@@ -196,10 +202,17 @@ bindShortcuts({
   '.': { label: 'pause', down: () => world.setPaused(!world.paused) },
   v: { label: 'voice', down: () => void setVoice(!world.voiceEnabled) },
   f: { label: 'focus 25 min (again: stop)', down: () => (world.play.timer.current?.kind === 'focus' ? world.play.stopTimer() : world.play.startTimer('focus', 25 * 60_000)) },
-  m: { label: 'reduced motion', down: () => world.setTuning({ ...world.getTuning(), reducedMotion: !world.getTuning().reducedMotion }) },
+  m: {
+    label: 'reduced motion',
+    down: () => {
+      world.setTuning({ ...world.getTuning(), reducedMotion: !world.getTuning().reducedMotion });
+      explainStayingHome(true);
+    },
+  },
   i: { label: 'stats', down: () => (stats.hidden = !stats.hidden) },
-  r: { label: 'wander on / off', down: () => setWander(!wanderOn) },
+  r: { label: 'wander on / off', down: () => setWander(!wanderOn, true) },
   b: { label: 'hit bounds', down: () => (boundsBox.hidden = !boundsBox.hidden) },
+  g: { label: 'travel style: varied, then each in turn', down: () => cycleGait() },
 });
 
 async function setVoice(on: boolean): Promise<void> {
@@ -249,11 +262,25 @@ setInterval(refresh, 500);
 const RECALL: ReadonlySet<RuntimeState> = new Set(['attentive', 'listening', 'thinking', 'presenting', 'guest', 'warning', 'focus', 'tuning']);
 /** Performing or being handled where it is. */
 const HOLD: ReadonlySet<RuntimeState> = new Set(['touched', 'playing', 'celebrating', 'game', 'music', 'dormant', 'stopped']);
-// ?wander=quick: strolls start within seconds and the cursor story has no cooldown (for trying it out).
+// ?wander=quick: strolls start within seconds and the cursor story comes round sooner (for trying it out).
 const quick = params.get('wander') === 'quick';
+// Review sessions: ?awake (and ?wander=quick) keep it from dozing off after 3 minutes alone, so
+// it keeps wandering. The character's nap is untouched otherwise.
+const stayAwake = quick || params.has('awake');
+world.setStayAwake(stayAwake);
+// How it travels: varied by default; G (or ?gait=hop) holds one style, for review.
+let gaitHeld: GaitStyle | null = GAIT_STYLES.find((g) => g === params.get('gait')) ?? null;
+world.body.setGaitStyle(gaitHeld);
+function cycleGait(): void {
+  // Always a visible change: from varied, hold the style after the one it is using now; after the last, back to varied.
+  const i = GAIT_STYLES.indexOf(gaitHeld ?? world.body.gait.style);
+  gaitHeld = gaitHeld && i === GAIT_STYLES.length - 1 ? null : GAIT_STYLES[(i + 1) % GAIT_STYLES.length]!;
+  world.body.setGaitStyle(gaitHeld);
+  showReply('Travel style', gaitHeld ? `${gaitHeld} (G for the next)` : 'varied (G to hold one)');
+}
 const roam = new Roam(
   createRng((Number(params.get('seed') ?? 1) >>> 0) ^ 0x524f414d),
-  quick ? { ...DEFAULT_ROAM, minHomeMs: 3000, strollChancePerS: 0.5, cursorCooldownMs: 5000 } : DEFAULT_ROAM,
+  quick ? { ...DEFAULT_ROAM, minHomeMs: 3000, strollChancePerS: 0.5, cursorCooldownMs: 20_000 } : DEFAULT_ROAM,
 );
 let lastRoam: RoamOutput | null = null;
 let lookUntil = 0;
@@ -271,10 +298,13 @@ function roamStep(dt: number): void {
     recall: RECALL.has(state) || !ask.hidden || performance.now() < recallUntil,
     hold: HOLD.has(state),
     bodyX: world.body.surfaceCenter.x * W,
-    cursor: cursor ? { x: cursor.x - canvas.getBoundingClientRect().left, y: cursor.y - laneY } : null,
+    cursor: cursor && !cursorOnUi ? { x: cursor.x - canvas.getBoundingClientRect().left, y: cursor.y - laneY } : null,
   });
   lastRoam = out;
   world.body.setRest({ x: out.x / W, y: 0.5 });
+  // Along the top it swims: limbs reach ahead and pull it along (not when it zips home).
+  // (Not while a habit or a touch holds it: the controller only follows the body then.)
+  world.body.setWalking(wanderOn && !HOLD.has(state));
   // Looking at the cursor uses the existing curious tilt: the runtime sees the pointer there.
   const now = performance.now();
   if (out.moment === 'noticed') {
@@ -378,13 +408,30 @@ setInterval(() => {
     `draw    ${drawMs.toFixed(2)} ms`,
     `heap    ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : 'n/a'}`,
     `on mote ${overMote ? 'yes' : 'no'}`,
-    `wander  ${wanderOn ? lastRoam?.goal ?? '-' : 'off'}`,
+    `wander  ${!wanderOn ? 'off' : world.getTuning().reducedMotion ? `stays home: reduced motion${prefersReduced ? ' (browser setting)' : ' (M)'}` : lastRoam?.goal ?? '-'}`,
+    `gait    ${gaitHeld ? `${gaitHeld} (held)` : `varied, now ${world.body.gait.style}`}`,
   ].join('\n');
 }, 500);
 
 // Timers keep wall-clock time, also while dismissed.
 world.play.restore();
 setInterval(() => world.play.pollTimer(), 1000);
+
+/** Reduced motion keeps Mote home (no strolls, no travel styles): say so, rather than leave it looking broken. */
+function explainStayingHome(toggled = false): void {
+  if (!wanderOn) return;
+  if (!world.getTuning().reducedMotion) {
+    if (toggled) showReply('Wandering', 'Reduced motion is off: Mote is free to wander again.');
+    return;
+  }
+  showReply(
+    'Wandering',
+    prefersReduced
+      ? 'Mote stays home because this browser asks for reduced motion (a system or browser setting). Press M to let it wander anyway.'
+      : 'Mote stays home while reduced motion is on. Press M to turn it off.',
+  );
+}
+explainStayingHome();
 
 // The surface a desktop shell talks to (a preload bridge, later).
 const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander };

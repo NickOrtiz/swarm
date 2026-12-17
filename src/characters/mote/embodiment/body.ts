@@ -90,6 +90,83 @@ const MAX_LAG_S = 0.42;
 /** How far ahead (s) leaders run at Trail = 1. */
 const LEAD_S = 0.09;
 const CROSSFADE_S = 0.3;
+/**
+ * Swimming along (a host strolling the body across a surface): limbs take turns reaching ahead.
+ * Each limb is one leader dot that darts out in front, high or low, with a little school of dots
+ * streaming after it; then it grips, the body surges up to it, and the limb melts back in.
+ * World units (the ball is ~1); a stroke is one limb's reach and pull.
+ */
+/** Ways the swarm travels while it strolls; one per stroll, now and then switching on a long one. */
+export type GaitStyle = 'crawl' | 'roll' | 'hop' | 'eel' | 'inchworm';
+export const GAIT_STYLES: readonly GaitStyle[] = ['crawl', 'roll', 'hop', 'eel', 'inchworm'];
+
+/** The travelling styles besides crawling (tentacles). World units; the ball is ~1. */
+const STYLE = {
+  /** A long stroll changes style after this long (s, randomised between). */
+  switchAfter: [6, 11] as const,
+  /** Roll: tumbles as a whole ball of bees: radius for the turn rate (smaller turns faster), and how
+   * bright the two bands riding round it are (so the turn shows on a full ball). */
+  rollRadius: 0.75,
+  rollMark: 1.4,
+  /** Hop: one hop per this distance, this high, squashing on landing and stretching in the air. */
+  hopLength: 1.8,
+  hopHeight: 0.9,
+  hopSquash: 0.24,
+  /** Eel: stretched into a ribbon with a wave running down it, bigger at the tail. */
+  eelStretch: 2.1,
+  eelThin: 0.4,
+  eelWave: 0.38,
+  eelWaveSpeed: 8,
+  /** Inchworm: stretches forward then bunches up with a hump, once per this distance. */
+  inchLength: 1.5,
+  inchStretch: 0.35,
+  inchHump: 0.45,
+} as const;
+
+const STROKE = {
+  /** At most this many limbs out at once; each takes 12–24 dots besides its leader. */
+  maxLimbs: 4,
+  schoolMin: 12,
+  schoolMax: 24,
+  /** The base of the limb traces the leader's path this much later (s) than its tip. */
+  followLag: 0.42,
+  /** Half the limb's girth at the base and at the tip (it tapers like a tentacle). */
+  girthBase: 0.4,
+  girthTip: 0.05,
+  /** Tentacle curl: a bend away from the middle (high limbs curl up, low ones down), and a wave running down it. */
+  curl: 0.45,
+  wave: 0.28,
+  waveSpeed: 7,
+  waveLength: 1.3,
+  /** How far out the leader reaches (each limb 70–120% of it); vertical reach is flattened to fit the lane. */
+  reach: 2.6,
+  flatten: 0.6,
+  /** A limb's direction from straight ahead (radians, up to this either way); some reach down and back, like legs. */
+  spread: 1.2,
+  backChance: 0.2,
+  /** A typical stroke's length (s): slower at an amble, quicker when it hurries. Each limb varies it. */
+  periodSlow: 1.5,
+  periodFast: 0.7,
+  /** A new limb sets off every so often (a share of the stroke length, randomised). */
+  gapMin: 0.15,
+  gapMax: 0.55,
+  /** Part of a stroke spent reaching out; the rest is the pull. */
+  reachFrac: 0.42,
+  /** The pull's surge: a forward kick to the body (units/s), from limbs that reach forward. */
+  surge: 0.5,
+  /** Swims between these speeds (units/s); faster (a recall) it zips. */
+  minSpeed: 0.35,
+  maxSpeed: 7,
+  /** Limbs keep going this long after it stops (s), then settle in. */
+  linger: 0.9,
+  /** The body churns while it swims: a slow sway of the whole swarm (radians) and eddies running through it (units). */
+  sway: 0.45,
+  eddy: 0.22,
+  /** Stragglers: up to this many dots left behind at a time, lagging on the body's path, then hurrying to catch up. */
+  stragglers: 6,
+  straggleLag: [0.45, 1.1] as const,
+  straggleFor: [0.5, 1.3] as const,
+} as const;
 const SIGN_PITCH = 0.13;
 /** Searching itself: a wave of light runs out from the centre every WAVE_PERIOD seconds to WAVE_REACH. */
 const WAVE_PERIOD = 1.5;
@@ -290,6 +367,230 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.anchor.y = this.trailY[a]! + (this.trailY[b]! - this.trailY[a]!) * f;
   }
 
+  /** Swimming: fade it in while the body strolls and out after it stops; run each limb's stroke. */
+  private updateStrokes(dt: number, reduced: boolean): void {
+    const c = this.center;
+    // Pace from the resting spot (the host moves it once a frame, so smooth over a few frames).
+    const moved = this.restWas === null ? 0 : Math.abs(this.rest.x - this.restWas);
+    this.restWas = this.rest.x;
+    this.restSpeed += (moved / dt - this.restSpeed) * Math.min(1, dt * 6);
+    const speed = this.restSpeed;
+    const able = this.walkOn && !reduced && !this.travel && !this.flight && this.particles.length >= 40;
+    if (able && speed > STROKE.minSpeed && speed < STROKE.maxSpeed) this.lastStrideAt = this.time;
+    const want = able && speed < STROKE.maxSpeed && this.time - this.lastStrideAt < STROKE.linger ? 1 : 0;
+    if (want && this.walkAmt === 0) {
+      // A new stroll: a style for it (one it didn't just use, unless one is asked for).
+      this.walkCount++;
+      this.pickStyle();
+    }
+    this.walkAmt += (want - this.walkAmt) * Math.min(1, dt * (want > this.walkAmt ? 4 : 2.5));
+    if (this.walkAmt < 0.002 && !want) {
+      for (const k of GAIT_STYLES) this.styleAmt[k] = 0;
+      this.walkAmt = 0;
+      if (this.limbs.size) this.limbs.clear();
+      if (this.limbDots.size) this.limbDots.clear();
+      if (this.stragglers.size) this.stragglers.clear();
+      this.nextLimbAt = this.time;
+      return;
+    }
+    const dir = this.moveDir.x >= 0 ? 1 : -1;
+    const period = lerp(STROKE.periodSlow, STROKE.periodFast, clamp01(speed / 5));
+    if (this.gaitForced ? this.gaitForced !== this.gaitStyle : this.time >= this.styleUntil) this.pickStyle();
+    for (const k of GAIT_STYLES) {
+      const goal = k === this.gaitStyle ? 1 : 0;
+      this.styleAmt[k] += (goal - this.styleAmt[k]) * Math.min(1, dt * 3);
+    }
+    this.rollAngle += (dir * speed * dt) / STYLE.rollRadius;
+    this.hopPhase += (speed * dt) / STYLE.hopLength;
+    this.inchPhase += (speed * dt) / STYLE.inchLength;
+    // Crawling: now and then another group of dots sets off as a limb, in its own direction.
+    if (want && this.gaitStyle === 'crawl' && this.time - this.lastStrideAt < 0.2 && this.time >= this.nextLimbAt && this.limbs.size < STROKE.maxLimbs) {
+      const n = this.strokeCount;
+      const limb = this.newLimb(dir, period);
+      if (limb) this.limbs.set(n, limb);
+      this.nextLimbAt = this.time + period * lerp(STROKE.gapMin, STROKE.gapMax, hash01(n, this.seed ^ 0x6a9));
+    }
+    this.updateStragglers(want === 1);
+    const pathMax = Math.ceil(STROKE.followLag / FIXED_DT) + 2;
+    for (const [key, limb] of this.limbs) {
+      const u = limb.u + dt / limb.dur;
+      if (u >= 1) {
+        // A stroke ended: its dots go back to the body.
+        for (const id of [limb.leader, ...limb.followers]) this.limbDots.delete(id);
+        this.limbs.delete(key);
+        continue;
+      }
+      const wasReaching = limb.u < STROKE.reachFrac;
+      limb.u = u;
+      // Its direction, turned the way the body is going (flattened to fit the lane).
+      const ox = Math.cos(limb.angle) * dir;
+      const oy = Math.sin(limb.angle) * STROKE.flatten;
+      // The body's edge, where the limb leaves and returns.
+      const edge = { x: c.x + ox * 0.55, y: c.y + oy * 0.45 };
+      limb.edge = edge;
+      if (u < STROKE.reachFrac) {
+        // Reach: out with a cartoon overshoot.
+        const r = u / STROKE.reachFrac;
+        const out = easeOutBack(r);
+        const far = STROKE.reach * limb.scale;
+        limb.target = { x: lerp(edge.x, c.x + ox * far, out), y: lerp(edge.y, c.y + oy * far, out) };
+        limb.env = smooth(clamp01(r / 0.25));
+      } else {
+        // Grip, then pull: the leader holds its spot in the world while the body surges on; the
+        // limb is drawn back in and melts into the body.
+        if (wasReaching || !limb.grip) {
+          limb.grip = { ...limb.target };
+          if (!reduced && Math.cos(limb.angle) > 0.3) c.vx += dir * STROKE.surge * this.walkAmt;
+        }
+        const t = (u - STROKE.reachFrac) / (1 - STROKE.reachFrac);
+        const pull = smooth(clamp01((t - 0.25) / 0.75));
+        limb.target = { x: lerp(limb.grip.x, edge.x, pull), y: lerp(limb.grip.y, edge.y, pull) };
+        limb.env = 1 - smooth(clamp01((t - 0.55) / 0.45));
+      }
+      limb.path.push({ ...limb.target });
+      if (limb.path.length > pathMax) limb.path.splice(0, limb.path.length - pathMax);
+    }
+  }
+
+  /** This stroll's style: the one asked for, or a different one from the last, chosen by seed. */
+  private pickStyle(): void {
+    const was = this.gaitStyle;
+    if (this.gaitForced) this.gaitStyle = this.gaitForced;
+    else {
+      const n = this.walkCount * 13 + Math.floor(this.time);
+      const others = GAIT_STYLES.filter((k) => k !== was || this.walkAmt === 0);
+      this.gaitStyle = others[Math.floor(hash01(n, this.seed ^ 0x9a17) * others.length)]!;
+    }
+    const [a, b] = STYLE.switchAfter;
+    this.styleUntil = this.time + lerp(a, b, hash01(this.walkCount, this.seed ^ 0x51));
+  }
+
+  /** A dot's place in the body (local, before the lean) reshaped by the travelling styles, crossfaded. */
+  private styleShape(lx: number, ly: number): { x: number; y: number } {
+    const k = this.walkAmt;
+    const a = this.styleAmt;
+    const dir = this.moveDir.x >= 0 ? 1 : -1;
+    let x = lx;
+    let y = ly;
+    if (a.roll > 0.001) {
+      // Tumbling forward: the whole ball turns with the distance travelled (top over the front,
+      // down and round the back), full to the middle; bright bands riding round it show the turn.
+      const c = Math.cos(this.rollAngle);
+      const sn = Math.sin(this.rollAngle);
+      const w = a.roll * k;
+      x = lerp(x, lx * c - ly * sn, w);
+      y = lerp(y, lx * sn + ly * c, w);
+    }
+    if (a.hop > 0.001) {
+      const h = this.hopPhase % 1;
+      const sq = Math.cos(TAU * h); // 1 landed (squash) … −1 top of the hop (stretch)
+      const w = a.hop * k;
+      const hx = x * (1 + STYLE.hopSquash * sq);
+      const hy = y * (1 - STYLE.hopSquash * sq) - STYLE.hopHeight * 4 * h * (1 - h) + 0.12 * Math.max(0, sq); // sits down a touch on landing
+      x = lerp(x, hx, w);
+      y = lerp(y, hy, w);
+    }
+    if (a.eel > 0.001) {
+      const ex = x * STYLE.eelStretch;
+      const back = clamp01((1 - (ex * dir) / STYLE.eelStretch) / 2); // 0 head … 1 tail
+      const ey = y * STYLE.eelThin + STYLE.eelWave * (0.25 + back) * Math.sin(2.4 * ex * dir + this.time * STYLE.eelWaveSpeed);
+      const w = a.eel * k;
+      x = lerp(x, ex, w);
+      y = lerp(y, ey, w);
+    }
+    if (a.inchworm > 0.001) {
+      const st = Math.sin(TAU * this.inchPhase); // 1 stretched out … −1 bunched up
+      const ix = x * (1 + STYLE.inchStretch * st) + dir * 0.25 * st;
+      const iy = y * (1 - 0.2 * st) - STYLE.inchHump * Math.max(0, -st) * Math.max(0, 1 - x * x);
+      const w = a.inchworm * k;
+      x = lerp(x, ix, w);
+      y = lerp(y, iy, w);
+    }
+    return { x, y };
+  }
+
+  /** Now and then a dot from the back is left behind, then let go to catch up (rolled on a 0.25 s grid). */
+  private updateStragglers(swimming: boolean): void {
+    for (const [id, st] of this.stragglers) if (this.time >= st.until) this.stragglers.delete(id);
+    const tick = Math.floor(this.time * 4);
+    if (!swimming || tick === this.straggleTick) return;
+    this.straggleTick = tick;
+    if (this.stragglers.size >= STROKE.stragglers || hash01(tick, this.seed ^ 0x5717) > 0.45) return;
+    const c = this.center;
+    const dir = this.moveDir.x >= 0 ? 1 : -1;
+    const busy = new Set([...this.leaders, this.highlightId, this.ballId, ...this.limbDots.keys(), ...this.stragglers.keys()]);
+    // From the back half of the body, where it is now.
+    const back = this.particles.filter((p) => p.vis > 0.5 && !busy.has(p.id) && (p.x - c.x) * dir < -0.2);
+    if (!back.length) return;
+    const p = back[Math.floor(hash01(tick, this.seed ^ 0x2b) * back.length)]!;
+    const [l0, l1] = STROKE.straggleLag;
+    const [f0, f1] = STROKE.straggleFor;
+    this.stragglers.set(p.id, { until: this.time + lerp(f0, f1, hash01(tick, 41)), lag: lerp(l0, l1, hash01(tick, 43)) });
+  }
+
+  /**
+   * A new limb: a direction away from the limbs already out (mostly forward, now and then down
+   * and back like a leg), a leader from that side of the body, and the dots nearest it as its school.
+   */
+  private newLimb(dir: number, period: number): Limb | null {
+    const n = this.strokeCount++;
+    const h = (k: number) => hash01(n * 7 + k, this.seed ^ 0x51a7);
+    const size = Math.round(lerp(STROKE.schoolMin, STROKE.schoolMax, h(1)));
+    const busy = new Set([...this.leaders, this.highlightId, this.ballId, ...this.ambient.map((a) => a.id), ...this.limbDots.keys()]);
+    const free = this.particles.filter((p) => p.vis > 0.5 && !busy.has(p.id));
+    if (free.length < size + 1) return null;
+    // Three tries at a direction; keep the one farthest from the limbs already out.
+    const taken = [...this.limbs.values()].map((l) => l.angle);
+    let angle = 0;
+    let best = -1;
+    for (let k = 0; k < 3; k++) {
+      const back = h(10 + k) < STROKE.backChance;
+      const a = back ? (Math.PI / 2) * (1.25 + 0.4 * h(20 + k)) : (2 * h(30 + k) - 1) * STROKE.spread;
+      const gap = taken.length ? Math.min(...taken.map((t) => Math.abs(t - a))) : 1;
+      if (gap > best) {
+        best = gap;
+        angle = a;
+      }
+    }
+    const c = this.center;
+    const ox = Math.cos(angle) * dir;
+    const oy = Math.sin(angle);
+    // A leader from that side of the body where the dots are now (the ball turns); a different one each time.
+    const score = (p: Particle) => (p.x - c.x) * ox + (p.y - c.y) * oy;
+    const front = [...free].sort((a, b) => score(b) - score(a) || a.id - b.id).slice(0, 8);
+    const lead = front[Math.floor(h(2) * front.length)]!;
+    const school = free
+      .filter((p) => p.id !== lead.id)
+      .map((p) => ({ p, d: Math.hypot(p.x - lead.x, p.y - lead.y) + 0.15 * hash01(p.id + n * 977, this.seed) }))
+      .sort((a, b) => a.d - b.d || a.p.id - b.p.id)
+      .slice(0, size)
+      .map((e) => e.p.id);
+    this.limbDots.set(lead.id, [n, 0]);
+    school.forEach((id, k) => this.limbDots.set(id, [n, k + 1]));
+    // Places in the tentacle: the nearest dots near the tip, more of them towards the thick base,
+    // each somewhere across its girth.
+    const slots = school.map((_, k) => ({
+      f: Math.min(1, ((k + 1) / school.length) ** 0.75),
+      o: 2 * hash01(k * 31 + n, this.seed ^ 0x7e11) - 1,
+    }));
+    return {
+      u: 0,
+      dur: period * lerp(0.75, 1.3, h(3)),
+      angle,
+      scale: lerp(0.7, 1.2, h(4)),
+      side: oy > 0.05 ? 1 : oy < -0.05 ? -1 : h(5) < 0.5 ? -1 : 1,
+      phase: h(6) * TAU,
+      leader: lead.id,
+      followers: school,
+      slots,
+      grip: null,
+      env: 0,
+      target: { x: lead.x, y: lead.y },
+      edge: { x: lead.x, y: lead.y },
+      path: [{ x: lead.x, y: lead.y }],
+    };
+  }
+
   /** Update direction and leaders; returns 0..1 how strongly the body is travelling. */
   private updateChase(dt: number, reduced: boolean): number {
     const c = this.center;
@@ -308,7 +609,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     if (this.moving > 0.3 && this.leaders.length === 0 && this.particles.length > 4) {
       const d = this.moveDir;
       const front = [...this.particles]
-        .filter((p) => p.vis > 0.5)
+        .filter((p) => p.vis > 0.5 && !this.limbDots.has(p.id))
         .sort((a, b) => b.hx * d.x + b.hy * d.y - (a.hx * d.x + a.hy * d.y) || a.id - b.id)
         .slice(0, 8);
       // Nothing visible to lead (all hidden, e.g. held inside a hand): no leaders this time.
@@ -353,6 +654,31 @@ export class MoteBody implements Embodiment, AudioReactive {
   private flight: { until: number } | null = null;
   /** Where the body rests when nothing steers it: the view's centre unless a host moves it (wandering). World units. */
   private rest = { x: 0, y: 0 };
+  /** Swimming: on when the host strolls the body; how much (0..1); the stroke clock; the limbs. */
+  private walkOn = false;
+  private walkAmt = 0;
+  private lastStrideAt = -Infinity;
+  private nextLimbAt = 0;
+  /** How it travels this stroll, and how much of each style shows (crossfading on a switch). */
+  private gaitStyle: GaitStyle = 'crawl';
+  private gaitForced: GaitStyle | null = null;
+  private styleAmt: Record<GaitStyle, number> = { crawl: 0, roll: 0, hop: 0, eel: 0, inchworm: 0 };
+  private styleUntil = 0;
+  private walkCount = 0;
+  private rollAngle = 0;
+  private hopPhase = 0;
+  private inchPhase = 0;
+  /** Dots left behind while it swims: id → when they let go (sim s) and how far behind (s). */
+  private stragglers = new Map<number, { until: number; lag: number }>();
+  private straggleTick = -1;
+  /** How fast the resting spot is moving (units/s, smoothed): the stroll's pace, not the body's own surges. */
+  private restSpeed = 0;
+  private restWas: number | null = null;
+  private strokeCount = 0;
+  /** The limbs out now, by their number. */
+  private limbs = new Map<number, Limb>();
+  /** Limb dots: id → [limb number, place in the limb (0 the leader, 1.. its school)]. */
+  private limbDots = new Map<number, [number, number]>();
   /** The ball (one of Mote's own dots) for catch: a world point, or riding on top of the body. */
   private ball: { x: number; y: number } | 'carried' | null = null;
   private ballId = -1;
@@ -416,6 +742,36 @@ export class MoteBody implements Embodiment, AudioReactive {
    */
   setRest(p: SurfacePoint | null): void {
     this.rest = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? this.toWorld({ x: clamp01(p.x), y: clamp01(p.y) }) : { x: 0, y: 0 };
+  }
+
+  /**
+   * Swimming along a surface (the companion's strolls): while its resting spot moves at a walking
+   * pace, limbs take turns reaching ahead, each a leader dot with a school of dots streaming after
+   * it. Off by default, and never with reduced motion, held, thrown or hurrying.
+   */
+  setWalking(on: boolean): void {
+    this.walkOn = on;
+  }
+
+  /** Always travel in one style (for review in the Lab or companion), or null to vary it. */
+  setGaitStyle(style: GaitStyle | null): void {
+    this.gaitForced = style && GAIT_STYLES.includes(style) ? style : null;
+    // Takes effect at once (crossfading if it is on the move), not only at the next stroll.
+    if (this.gaitForced) this.gaitStyle = this.gaitForced;
+  }
+
+  /** How much it is swimming (0..1), and each limb's reach (0..1) and leader (surface units); for tests and the Lab. */
+  get gait(): { amount: number; style: GaitStyle; forced: boolean; limbs: Array<{ reach: number; leader: SurfacePoint; followers: SurfacePoint[] }> } {
+    const at = (id: number) => {
+      const p = this.particles[id]!;
+      return { x: p.x / this.view.w + 0.5, y: p.y / this.view.h + 0.5 };
+    };
+    return {
+      amount: this.walkAmt,
+      style: this.gaitStyle,
+      forced: this.gaitForced !== null,
+      limbs: [...this.limbs.values()].map((l) => ({ reach: l.env, leader: at(l.leader), followers: l.followers.map(at) })),
+    };
   }
 
   /**
@@ -1156,6 +1512,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       c.x += c.vx * dt;
       c.y += c.vy * dt;
     }
+    this.updateStrokes(dt, reduced);
     const travel = this.updateChase(dt, reduced);
     this.updateAmbientStrays(dt, pose, reduced);
     this.spinAngle += tune.spin * 0.9 * (reduced ? 0.25 : 1) * dt;
@@ -1317,6 +1674,27 @@ export class MoteBody implements Embodiment, AudioReactive {
         }
       }
 
+      // Swimming: the swarm sways and eddies churn through it, so the body never sets stiff
+      // around its limbs (limb dots leave this to their limb).
+      if (this.walkAmt > 0.001 && !this.limbDots.has(p.id)) {
+        const k = this.walkAmt;
+        const t = this.time;
+        const a = k * STROKE.sway * Math.sin(t * 1.7 + p.hy * 1.3) * (0.4 + 0.6 * Math.hypot(lx, ly));
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const rx2 = lx * ca - ly * sa;
+        const ry2 = lx * sa + ly * ca;
+        lx = rx2 + k * STROKE.eddy * Math.sin(ry2 * 2.3 + t * 2.9 + p.phase * 0.5);
+        ly = ry2 + k * STROKE.eddy * Math.cos(rx2 * 2.1 - t * 2.3 + p.phase * 0.5);
+      }
+
+      // Travelling styles besides crawling (after the churn, so the sway doesn't tip their shapes): the whole swarm rolls, hops, ribbons or inches along.
+      if (this.walkAmt > 0.001 && !this.limbDots.has(p.id)) {
+        const styled = this.styleShape(lx, ly);
+        lx = styled.x;
+        ly = styled.y;
+      }
+
       // A face: its feature dots gather and brighten; the other dots clear out of the face
       // towards a soft rim (a round head) and dim a little, so the features read against open space.
       let faceRole = 0;
@@ -1349,9 +1727,12 @@ export class MoteBody implements Embodiment, AudioReactive {
           const r = Math.hypot(p.hx, p.hy) || 1;
           const front = (p.hx * this.moveDir.x + p.hy * this.moveDir.y) / Math.max(r, 0.6);
           const back = Math.min(1, Math.max(0, (1 - front) / 2));
-          lagTarget = MAX_LAG_S * trail * (0.12 + 0.88 * back ** 1.3) * (0.85 + 0.3 * (p.phase / TAU)) * travel;
+          lagTarget = MAX_LAG_S * trail * (0.12 + 0.88 * back ** 1.3) * (0.85 + 0.3 * (p.phase / TAU)) * travel * (1 - 0.3 * this.walkAmt);
         }
       }
+      // A straggler hangs back on the body's path; let go, it hurries to catch up.
+      const straggler = this.walkAmt > 0.001 ? this.stragglers.get(p.id) : undefined;
+      if (straggler) lagTarget = Math.max(lagTarget, straggler.lag * this.walkAmt);
       const anchor = this.anchor;
       if (lagTarget === 0 && Math.abs(p.lag) < 1e-4) {
         p.lag = 0;
@@ -1378,6 +1759,46 @@ export class MoteBody implements Embodiment, AudioReactive {
         const amt = Math.min(1, travel * 1.4) * Math.min(1, trail * 1.5);
         tx2 = lerp(tx2, fx, amt);
         ty2 = lerp(ty2, fy, amt);
+      }
+      // A limb dot: the leader goes where the stroke sends it; the school fills a tapering,
+      // curling, undulating tentacle behind it, swimming the leader's path like a school of fish.
+      const limbDot = this.walkAmt > 0.001 ? this.limbDots.get(p.id) : undefined;
+      let limbK = 0;
+      if (limbDot) {
+        const limb = this.limbs.get(limbDot[0]);
+        if (limb) {
+          limbK = limb.env * this.walkAmt;
+          let gx = limb.target.x;
+          let gy = limb.target.y;
+          if (limbDot[1] > 0) {
+            const slot = limb.slots[limbDot[1] - 1]!;
+            const f = slot.f;
+            // Along the line from the tip back to the body…
+            const ax = limb.target.x;
+            const ay = limb.target.y;
+            const dx = limb.edge.x - ax;
+            const dy = limb.edge.y - ay;
+            const len = Math.hypot(dx, dy) || 1e-6;
+            const nx = -dy / len;
+            const ny = dx / len;
+            // …turned so "up" is the limb's own side, then curled and waved across it…
+            const sgn = ny * limb.side >= 0 ? 1 : -1;
+            const across =
+              sgn * (STROKE.curl * Math.sin(Math.PI * f) * Math.min(1, len / 1.5) +
+                STROKE.wave * Math.sin((f / STROKE.waveLength) * TAU - this.time * STROKE.waveSpeed + limb.phase) * f * (1 - f) * 4) +
+              slot.o * lerp(STROKE.girthTip, STROKE.girthBase, f);
+            const lx = ax + dx * f + nx * across;
+            const ly = ay + dy * f + ny * across;
+            // …and where the leader was a moment ago (the school swims its path), more while it reaches.
+            const back = Math.round((f * STROKE.followLag) / FIXED_DT);
+            const q = limb.path[Math.max(0, limb.path.length - 1 - back)]!;
+            const wPath = (limb.u < STROKE.reachFrac ? 0.5 : 0.15) * (1 - f);
+            gx = lerp(lx, q.x + nx * slot.o * lerp(STROKE.girthTip, STROKE.girthBase, f), wPath);
+            gy = lerp(ly, q.y + ny * slot.o * lerp(STROKE.girthTip, STROKE.girthBase, f), wPath);
+          }
+          tx2 = lerp(tx2, gx, limbK);
+          ty2 = lerp(ty2, gy, limbK);
+        }
       }
 
       let visTarget = 1;
@@ -1599,6 +2020,17 @@ export class MoteBody implements Embodiment, AudioReactive {
       if (filed) lumTarget = Math.max(lumTarget, 1 + 1.6 * filed.amount);
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
       if (leak) lumTarget *= 1 + 0.5 * enc;
+      // Rolling: two opposite bands of dots shine as they ride round the ball, so the turn shows.
+      const rollW = this.walkAmt > 0.001 ? this.styleAmt.roll * this.walkAmt : 0;
+      if (rollW > 0.001 && !limbDot) {
+        const mark = clamp01((Math.cos(2 * Math.atan2(p.hy, p.hx)) - 0.55) / 0.45);
+        lumTarget *= 1 + (STYLE.rollMark * mark - 0.3 * (1 - mark)) * rollW;
+      }
+      // Swimming: the limb leaders shine, their schools a little less towards the back.
+      if (limbDot && limbK > 0) {
+        const f = limbDot[1] === 0 ? 0 : (this.limbs.get(limbDot[0])?.slots[limbDot[1] - 1]?.f ?? 1);
+        lumTarget *= 1 + (limbDot[1] === 0 ? 1.6 : 0.8 * (1 - f)) * limbK;
+      }
       if (faceRole === 1) lumTarget *= 1 + 0.8 * smileAmt;
       else if (faceRole === -1) lumTarget *= 1 - 0.4 * smileAmt;
       if (roles) {
@@ -1725,7 +2157,9 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.lum += (2.6 - p.lum) * Math.min(1, dt * 8);
       }
       // Leaders are snappier, so they visibly go first and the rest chase.
-      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1) * (isBall ? 4 : 1);
+      // The limb's leader darts (snappy); its school follows on looser springs.
+      const limbStiff = limbDot ? 1 + limbK * (limbDot[1] === 0 ? 1.6 : 1.2) : 1;
+      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1) * (isBall ? 4 : 1) * limbStiff;
       p.vx += (w * w * (tx2 - p.x) - 2 * z0 * w * p.vx) * dt;
       p.vy += (w * w * (ty2 - p.y) - 2 * z0 * w * p.vy) * dt;
       if (jitter > 0) {
@@ -2223,4 +2657,33 @@ function hash(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
+}
+
+/** A limb of the swimming stroke: a leader and its school, out for one reach and pull. */
+interface Limb {
+  /** 0..1 through its stroke, and the stroke's length (s). */
+  u: number;
+  dur: number;
+  /** Direction from straight ahead (radians; + is down), how far it reaches (× STROKE.reach), and which way it curls. */
+  angle: number;
+  scale: number;
+  side: number;
+  /** Where its ripple starts. */
+  phase: number;
+  leader: number;
+  followers: number[];
+  /** Each school dot's place: along the limb (0 tip … 1 base) and across it (−1 … 1). */
+  slots: Array<{ f: number; o: number }>;
+  grip: { x: number; y: number } | null;
+  env: number;
+  target: { x: number; y: number };
+  edge: { x: number; y: number };
+  path: Array<{ x: number; y: number }>;
+}
+
+/** Ease out with a small overshoot: a cartoon reach that goes a touch too far and settles. */
+function easeOutBack(t: number): number {
+  const k = 1.4;
+  const x = clamp01(t) - 1;
+  return 1 + (k + 1) * x * x * x + k * x * x;
 }

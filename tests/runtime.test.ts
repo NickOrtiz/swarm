@@ -220,6 +220,20 @@ describe('idle presence without attention spam', () => {
     expect(habits.every((t) => t < sleepAt)).toBe(true);
     expect(transitions(trace).at(-1)).toBe('dormant');
   });
+
+  it('stays awake for a review session when asked, still sleeps on command, and naps again once the aid is off', () => {
+    const { runtime, trace } = makeRuntime(11);
+    runtime.setStayAwake(true);
+    run(runtime, 10 * 60_000, 50);
+    expect(trace.some((e) => e.type === 'transition' && e.to === 'dormant')).toBe(false);
+    expect(runtime.snapshot().state).not.toBe('dormant');
+    runtime.dispatch({ type: 'command.sleep' });
+    expect(runtime.snapshot().state).toBe('dormant');
+    runtime.dispatch({ type: 'command.wake' });
+    runtime.setStayAwake(false);
+    run(runtime, MOTE.timing.sleepAfterMs + 30_000, 50);
+    expect(runtime.snapshot().state).toBe('dormant');
+  });
 });
 
 describe('determinism and scenarios', () => {
