@@ -19,7 +19,7 @@ import { wikipedia } from '../hosts/browser/wikipedia';
 import { fetchReleases } from '../hosts/browser/github';
 
 /**
- * Companion view (COMPANIONSHIP.md, item 55 step 1): Mote alone in a corner,
+ * Companion view (COMPANIONSHIP.md, item 55 step 1): Mote alone, top right under the menu bar,
  * for the menu bar app to show over the desktop. Composition root, like the
  * Stage: its own World over the same storage as the Habitat.
  *
@@ -72,7 +72,7 @@ const tools = h(
   h('button', { type: 'button', title: 'Hide (H)', onclick: () => dismiss() }, 'Hide'),
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
-const dock = h('div', { class: 'dock' }, reply, ask, chips, canvas, tools);
+const dock = h('div', { class: 'dock' }, canvas, chips, reply, ask, tools);
 const summonPill = h('button', { class: 'summon solid', type: 'button', title: 'Summon (H)', onclick: () => summon() }, `${world.characterName} ●`);
 const stats = h('div', { class: 'stats solid', hidden: !params.has('stats') });
 const boundsBox = h('div', { class: 'bounds', hidden: true });

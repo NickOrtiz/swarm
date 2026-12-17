@@ -1540,7 +1540,7 @@ Headless Chrome: a dotted line from Mote to the panel's edge, toward the source 
 Step 1 of the revised order in `COMPANIONSHIP.md` (item 55): get the browser build ready so the desktop spike tests only the shell.
 
 **Built**
-- **Companion view** (`companion.html`, `src/companion/`): Mote alone in the bottom-right corner, its own World over the same storage as the Habitat, following the Stage's pattern. The Habitat is unchanged. `?transparent` makes the page see-through (for a desktop shell or OBS); otherwise a dark stand-in for the desktop. Shows the newest answer (or the caption of what the dots show) in a small readable panel, an Ask box (`/`), indicators for listening, microphone and privacy stop (click to stop), and Ask / Hide / Stop buttons.
+- **Companion view** (`companion.html`, `src/companion/`): Mote alone in the top-right corner, under where the menu bar icon will be (director request, 2026-12-17; first built bottom right), its own World over the same storage as the Habitat, following the Stage's pattern. The Habitat is unchanged. `?transparent` makes the page see-through (for a desktop shell or OBS); otherwise a dark stand-in for the desktop. Shows the newest answer (or the caption of what the dots show) in a small readable panel, an Ask box (`/`), indicators for listening, microphone and privacy stop (click to stop), and Ask / Hide / Stop buttons.
 - **Summon and dismiss.** H toggles. Dismiss puts Mote to sleep and stops drawing after it settles; sleep closes the microphone and stops listening, as everywhere. Esc is the privacy stop and here also tucks Mote away; summoning resumes. `?dismissed` starts tucked away behind a "Mote ●" pill that stands in for the menu bar icon.
 - **Is this point on Mote?** `hitPlan` / `planBounds` (`src/characters/mote/embodiment/hit.ts`) answer from the draw plan, so they match whatever shape is on screen; padding fills the gaps between dots; faint dots don't count. Presses off Mote go nowhere (`bindPointer`'s new `acceptPress`), as they'll pass through to the app below in the shell.
 - **Shell surface:** `window.swarmCompanion` = `summon`, `dismiss`, `privacyStop`, `hitTest(x, y)` (client coordinates; Mote's dots or any `.solid` control), `bounds()`, `isSummoned`.
@@ -1564,7 +1564,7 @@ Step 1 of the revised order in `COMPANIONSHIP.md` (item 55): get the browser bui
 - Dismissing ends a running focus session or catch game, because sleep does (existing rule). Whether focus should keep going in the menu bar icon is a decision for the app build.
 - No quiet mode exists in the runtime yet (item 36 lists it in the menu); the companion has no Quiet button for now.
 - Push-to-talk isn't wired in the companion; ears (by name) and typing are.
-- Mote is drawn about 100 px across in a 260 px corner; size and placement are the director's call.
+- Mote is drawn about 100 px across in a 260 px corner; the director approved the size for now (2026-12-17).
 - Pour-out and stream-back rituals are proposals, not built; summon and dismiss use the existing wake and sleep.
 
 **Next smallest step:** the desktop spike (item 55, step 2): a throwaway Electron and Tauri shell each loading `companion.html?transparent&dismissed`, toggling click-through with `swarmCompanion.hitTest`, a menu bar icon and global shortcut calling `summon` / `dismiss`, and checks of ears and the notes folder; pass/fail numbers agreed first.
