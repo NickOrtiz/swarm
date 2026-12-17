@@ -40,8 +40,8 @@ export function isFaceSymbol(id: string | undefined): id is FaceSymbol {
   return (FACE_SYMBOLS as readonly string[]).includes(id ?? '');
 }
 
-/** Short sign text: uppercase letters, spaces and ? ! . — at most 12 characters. */
-export const SIGN_TEXT = /^[A-Z?!. ]{1,12}$/;
+/** Short sign text: uppercase letters, digits, spaces and ? ! . : ° % - / — at most 12 characters. */
+export const SIGN_TEXT = /^[A-Z0-9?!.:°%/ -]{1,12}$/;
 
 export type ResultTone = 'answer' | 'greeting' | 'acknowledge' | 'uncertain' | 'error' | 'action';
 
@@ -92,6 +92,37 @@ export function verdictOf(question: string, answer: string, tone: ResultTone = '
   if (tone !== 'answer' && tone !== 'acknowledge') return undefined;
   if (YES.test(a)) return 'yes';
   if (NO.test(a)) return 'no';
+  return undefined;
+}
+
+/**
+ * A short fact from an answer, to show at a glance (readable across a room): a time ("3:42"), a
+ * temperature ("22°C"), a chance ("40%"), a count ("3"), or YES / NO for a plain yes or no. Only
+ * when the question asked for it and the answer states it; never made up. Sign text, so it
+ * passes SIGN_TEXT. Pure, deterministic.
+ */
+export function glanceOf(question: string, answer: string, verdict?: Verdict): string | undefined {
+  const q = question.toLowerCase();
+  const a = answer.slice(0, 300);
+  if (/\btime\b/.test(q) && !/\btimer\b/.test(q)) {
+    const m = /\b(\d{1,2}):(\d{2})\b/.exec(a);
+    if (m && Number(m[1]) <= 23 && Number(m[2]) <= 59) return `${Number(m[1])}:${m[2]}`;
+  }
+  if (/\b(temperature|temp|degrees|hot|cold|warm|chilly|outside)\b/.test(q)) {
+    const m = /(-?\d{1,3})\s*(?:°|º|degrees?\b)\s*([CF])?/i.exec(a);
+    if (m) return `${m[1]}°${m[2]?.toUpperCase() ?? ''}`;
+  }
+  if (/\b(chance|percent|likely|likelihood|probability|odds|battery|rain)\b/.test(q)) {
+    const m = /(\d{1,3})\s*%/.exec(a);
+    if (m && Number(m[1]) <= 100) return `${m[1]}%`;
+  }
+  if (/\bhow many\b/.test(q)) {
+    if (/^\W*(?:none|zero|no\b)/i.test(a)) return '0';
+    const m = /^\D{0,24}?\b(\d{1,4})\b/.exec(a);
+    if (m) return m[1];
+  }
+  if (verdict === 'yes') return 'YES';
+  if (verdict === 'no') return 'NO';
   return undefined;
 }
 

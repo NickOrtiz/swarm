@@ -1404,3 +1404,32 @@ Voice tests updated for "a word follows an assistant sound". Full suite 543 pass
 - whether the scripted and model replies start yes-or-no answers with a plain "Yes" or "No" often enough. A model responder could be asked to give `verdict` directly.
 
 **Bible:** approved by the director 2026-12-16 and added to `docs/characters/MOTE.md` (Character invariants): "As an assistant, Mote's sounds are consistent: each outcome (heard you, thinking, found, nothing, yes, no, saved) always sounds the same, so it can be understood without looking. Yes and no are hummed ('mm-hm', 'uh-uh') with a nod or a shake."
+
+## Speaking without a voice, part 2: short facts at a glance (2026-12-16)
+
+Idea 4 (show, don't tell), first step: a short fact in an answer is formed in big dots, readable across a room. The full sentence stays in the conversation as always.
+
+- **`glanceOf(question, answer, verdict)`** (core, pure) finds a fact only when the question asked for it and the answer states it:
+  - a time ("what time…" → `3:42`);
+  - a temperature ("how hot / cold / outside / temperature" → `31°C`);
+  - a chance ("chance / likely / rain / battery" → `40%`);
+  - a count ("how many" → `3`, or `0` for "none");
+  - otherwise `YES` / `NO` for a plain yes or no.
+
+  "Not sure" gets no sign (the tilt and warble say it). Never made up: no number in the answer, no glance.
+- **World** (`shaped`, used by both the built-in replies and note answers): sets the verdict and the glance. A fact outranks a decorative symbol (the time beats the hourglass); a responder's own sign is kept. Fixed in passing: verdicts from part 1 only reached note answers, and now built-in replies get them too.
+- **Font and sign text:** digits and `: ° % - /` added to the dot font; `SIGN_TEXT` allows them (still at most 12 characters).
+- **Mote** (`isGlance`): a present caption of at most 5 characters with a digit, or YES / NO with a verdict, is drawn at double size (the tuner's `big:` sign). Other signs keep their approved size. A fact too big for double size (more than 80% of the dots, e.g. `100%`) is drawn at normal size rather than thinned out.
+
+**Verified:** `tests/glance.test.ts` (15 tests):
+- facts from wording, including the cases that must get none;
+- every glance valid and drawable;
+- common facts fit at double size;
+- big only for glances;
+- in the World, "what time is it?" gives `3:42` in big dots and no hourglass, with the sentence in the text.
+
+Headless Chrome: "8:34" formed across the stage. Full suite 558 pass; smoke 122/122.
+
+**Not verified:** across a real room. The double-size digits are 2×2 clusters, like the tuner's note, and read as outlined strokes.
+
+**Next (idea 4, continued):** props from the 3D library (an umbrella for rain, a clock) and pointing at the source card for a found note.

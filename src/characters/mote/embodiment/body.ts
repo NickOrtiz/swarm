@@ -1891,6 +1891,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         ? textDots(key.slice(4)).flatMap((d) => [0, 1].flatMap((ix) => [0, 1].map((iy) => ({ x: d.x * 2 + ix - 0.5, y: d.y * 2 + iy - 0.5 }))))
         : textDots(key);
     const budget = Math.floor(this.particles.length * 0.8);
+    // Too many dots for double size (a long fact, a small swarm): normal size reads better than gaps.
+    if (big && !symbol && dots.length > budget) dots = textDots(key.slice(4));
     if (dots.length > budget) dots = dots.filter((_, i) => i % Math.ceil(dots.length / budget) === 0);
     // Sweep assignment: particles ordered left→right take dots ordered left→right,
     // so each travels a short, readable path.

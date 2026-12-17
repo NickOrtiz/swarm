@@ -68,7 +68,7 @@ import {
 import type { InboxStore } from './inbox';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
-import { MAX_RETRIEVED, parseRequestResult, verdictOf, type RequestResult } from '../core';
+import { glanceOf, MAX_RETRIEVED, parseRequestResult, verdictOf, type RequestResult } from '../core';
 
 /** A cited note, as shown in the conversation panel (plain text only). */
 export interface Citation {
@@ -1141,6 +1141,7 @@ export class World implements LabWorld {
       } catch {
         result = { tone: 'error' as const, caption: 'OOPS', message: 'I produced an invalid reply, so I discarded it.', source: 'scripted' as const };
       }
+      result = this.shaped(id, result);
       this.dispatch({ type: 'request.result', requestId: id, result });
       this.log({
         role: 'character',
@@ -1688,6 +1689,29 @@ export class World implements LabWorld {
   }
 
   /** Validate and present a knowledge result; log it with readable citations. */
+  /**
+   * What Mote can show of an answer without words: a yes, no or not sure to a yes-or-no question,
+   * and a short fact at a glance (a time, a temperature, a chance, a count, YES or NO), formed big.
+   * A fact outranks a decorative symbol (the time beats an hourglass); a responder's own sign stays.
+   */
+  private shaped(id: string, input: RequestResult): RequestResult {
+    let result = input;
+    const asked = this.asking?.id === id ? this.asking.text : null;
+    if (asked === null) return result;
+    if (!result.verdict) {
+      const verdict = verdictOf(asked, result.message, result.tone);
+      if (verdict) result = { ...result, verdict };
+    }
+    if (!result.caption && !result.flourish) {
+      const glance = glanceOf(asked, result.message, result.verdict);
+      if (glance && (!result.symbol || /\d/.test(glance))) {
+        const { symbol: _symbol, ...rest } = result;
+        result = { ...rest, caption: glance };
+      }
+    }
+    return result;
+  }
+
   private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal' | 'ideas' | 'topical'> = {}): void {
     let result: RequestResult;
     try {
@@ -1695,11 +1719,7 @@ export class World implements LabWorld {
     } catch {
       result = { tone: 'error', caption: 'OOPS', message: 'I produced an invalid reply, so I discarded it.', source: 'scripted' };
     }
-    // A plain yes or no (or not sure) to a yes-or-no question: Mote can show it without words.
-    if (!result.verdict && this.asking?.id === id) {
-      const verdict = verdictOf(this.asking.text, result.message, result.tone);
-      if (verdict) result = { ...result, verdict };
-    }
+    result = this.shaped(id, result);
     this.dispatch({ type: 'request.result', requestId: id, result });
     // Show only citations the runtime accepted (it drops ids that were not retrieved).
     const retrieved = new Set(this.runtime.snapshot().retrieval?.documentIds ?? []);
