@@ -231,7 +231,8 @@ export function onDeviceListener(lang = navigator.language || 'en-US'): OpenList
       const r = new C();
       r.lang = lang;
       r.continuous = true;
-      // Words in progress only matter for live captions; phrases are acted on when final.
+      // Words in progress let Mote turn to its name at once (and feed live captions); phrases
+      // are acted on only when final.
       r.interimResults = Boolean(feedback.interim);
       r.processLocally = true;
       if (r.processLocally !== true) {
@@ -258,7 +259,7 @@ export function onDeviceListener(lang = navigator.language || 'en-US'): OpenList
       };
       r.onend = () => {
         feedback.capturing?.(false);
-        if (!stopped) setTimeout(begin, 250);
+        if (!stopped) setTimeout(begin, 60); // back to listening almost at once: the gap is a deaf spot
       };
       rec = r;
       r.start();

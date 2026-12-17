@@ -275,6 +275,8 @@ const habitat = mountHabitat(habitatEl, {
   ears: {
     state: () => world.nameListening,
     setEnabled: (v) => world.setNameListening(v),
+    followUps: () => world.followUpsEnabled,
+    setFollowUps: (v) => world.setFollowUps(v),
   },
   captions: {
     get: () => world.liveCaption,

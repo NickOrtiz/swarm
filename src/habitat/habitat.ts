@@ -130,8 +130,11 @@ export interface HabitatBindings {
   };
   /** Answering to the name: continuous on-device listening, opt-in, always indicated. */
   ears: {
-    state(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null };
+    state(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null; followUp: boolean };
     setEnabled(v: boolean): void;
+    /** Follow-ups without the name, for a few seconds after a spoken answer (opt-in). */
+    followUps(): boolean;
+    setFollowUps(v: boolean): void;
   };
   /** Live captions (testing): can it hear me, and what is it hearing? Off by default; nothing kept. */
   captions: {
@@ -271,6 +274,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
   // turns it off with one click; Esc (privacy stop) stops it too.
   const earsBox = h('input', { type: 'checkbox', disabled: true });
   const earsLabel = h('label', { class: 'row speech' }, earsBox, ` Answer to “${b.characterName}, …” (listens while awake)`);
+  const followBox = h('input', { type: 'checkbox' });
+  const followLabel = h('label', { class: 'row speech', title: 'After it answers something you asked out loud, you can keep talking for 6 seconds without saying its name. Shown while open.' }, followBox, ' Follow-ups without the name');
+  followBox.addEventListener('change', () => b.ears.setFollowUps(followBox.checked));
   const captionsBox = h('input', { type: 'checkbox' });
   const captionsLabel = h('label', { class: 'row speech', title: 'Shows on screen whether the microphone can hear you, and the words it is recognizing. For testing; nothing is kept.' }, captionsBox, ' Live captions (testing)');
   captionsBox.addEventListener('change', () => b.captions.setEnabled(captionsBox.checked));
@@ -660,7 +666,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       weatherPanel,
       notesPanel,
       credits,
-      h('div', { class: 'controls' }, speechLabel, earsLabel, captionsLabel, speechInstall, speechNote),
+      h('div', { class: 'controls' }, speechLabel, earsLabel, followLabel, captionsLabel, speechInstall, speechNote),
     ),
   );
 
@@ -711,7 +717,9 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
     const ears = b.ears.state();
     earsBox.checked = ears.enabled;
     earsChip.hidden = !ears.active && !(ears.enabled && ears.error);
-    earsChip.textContent = ears.active ? (ears.heard ? `● Heard: “${ears.heard}”` : ears.heard === '' ? '● Listening… (say the rest)' : `● Listening for “${b.characterName}”`) : `○ Not listening: ${ears.error ?? ''}`;
+    followBox.checked = b.ears.followUps();
+    followBox.disabled = !ears.enabled;
+    earsChip.textContent = ears.active && ears.followUp ? '● Go ahead (follow-up, no name needed)' : ears.active ? (ears.heard ? `● Heard: “${ears.heard}”` : ears.heard === '' ? '● Listening… (say the rest)' : `● Listening for “${b.characterName}”`) : `○ Not listening: ${ears.error ?? ''}`;
     captionsBox.checked = b.captions.enabled();
     const cap = b.captions.get();
     liveCaption.hidden = !cap;

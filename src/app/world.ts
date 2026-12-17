@@ -33,7 +33,7 @@ import { MoodTracker } from '../perception/music-mood';
 import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
 import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
 import { answerIsAbout, brandIn, hexRgb, SCHEMES, type BrandScheme } from '../culture/brands';
-import { brainPoints, objectPoints } from '../characters/mote/embodiment/objects3d';
+import { brainPoints, objectOutline, objectPoints } from '../characters/mote/embodiment/objects3d';
 import { displayObject, displaySymbol, moteDisplays, type DisplayEntry } from '../characters/mote/displays';
 import { sampleMark, type BrandMark } from '../culture/brand-marks';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
@@ -68,7 +68,7 @@ import {
 import type { InboxStore } from './inbox';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
-import { MAX_RETRIEVED, parseRequestResult, type RequestResult } from '../core';
+import { MAX_RETRIEVED, parseRequestResult, verdictOf, type RequestResult } from '../core';
 
 /** A cited note, as shown in the conversation panel (plain text only). */
 export interface Citation {
@@ -141,6 +141,11 @@ const CAPTION_MS = 4000;
 const MARK_AFTER_S = 1.0;
 /** After just the name, how long Mote waits (attentive) for the rest of the request. */
 const NAME_WAIT_MS = 8000;
+/** Heard its name in words still in progress: turn to the owner, and wait this long for the rest. */
+const EARLY_NAME_MS = 5000;
+/** Follow-ups (owner opt-in): after answering a spoken question, listen this long without the name. */
+const FOLLOW_UP_MS = 6000;
+const FOLLOW_UP_KEY = 'swarm.listen.followup.v1';
 /** Unsolicited topical suggestions per local day (CULTURE.md starting cap). */
 export const SUGGESTION_CAP = 2;
 const SUGGEST_IDLE_MS = 60_000;
@@ -232,6 +237,15 @@ export class World implements LabWorld {
   private listenerCapturing = false;
   /** Live captions (owner opt-in, for testing): what is being heard, shown briefly, kept nowhere. */
   private captionsOn = false;
+  /** Follow-ups without the name (owner opt-in, off by default) and the open window, if any. */
+  private followUpOn = false;
+  private followUntil: number | null = null;
+  /** How the last request came in, so only spoken questions open a follow-up window. */
+  private lastVia: 'typed' | 'speech' | null = null;
+  /** The request being answered and its words (for a yes-or-no verdict). */
+  private asking: { id: string; text: string } | null = null;
+  /** Notes the body has shown filing away (each gets the "filed" sound). */
+  private filedSeen = 0;
   private hearing: { text: string; final: boolean; at: number } | null = null;
   /** The owner's setting: listen for the name whenever Mote is awake and not privacy-stopped. */
   private nameListenOn: boolean;
@@ -364,6 +378,7 @@ export class World implements LabWorld {
     this.brandMarks = options.brandMarks ?? new Map();
     this.nameListenOn = options.storage.getItem(NAME_LISTEN_KEY) === 'on';
     this.captionsOn = options.storage.getItem(CAPTIONS_KEY) === 'on';
+    this.followUpOn = options.storage.getItem(FOLLOW_UP_KEY) === 'on';
     this.responder = options.responder ?? new ScriptedResponder();
     const wall = options.wallClock ?? (() => Date.now());
     this.play = new Play({
@@ -529,6 +544,10 @@ export class World implements LabWorld {
           this.stopDisplayPreview();
           this.showObject(null);
         }
+        // Answered a spoken question: with follow-ups on, listen a few seconds without the name.
+        if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && e.to !== 'stopped' && e.to !== 'dormant') {
+          this.followUntil = this.followUpOn && this.lastVia === 'speech' && this.listener ? this.runtime.snapshot().now + FOLLOW_UP_MS : null;
+        }
         // Done presenting (or interrupted): the brand colours fade back to Mote's own.
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.brandShown) this.showBrand(null);
         // Awake again (woken, resumed from privacy stop): listen for the name again if the owner said so.
@@ -591,6 +610,10 @@ export class World implements LabWorld {
       this.syncContext();
     }
     this.body.step(dt);
+    if (this.body.filedCount !== this.filedSeen) {
+      this.filedSeen = this.body.filedCount;
+      this.voiceChannel.filed();
+    }
   }
 
   // ── rituals ─────────────────────────────────────────────────────────────
@@ -1012,6 +1035,8 @@ export class World implements LabWorld {
       return null;
     }
     const id = `req-${++this.requestCounter}`;
+    this.lastVia = via;
+    this.asking = { id, text };
     const brand = brandIn(text);
     this.brandAsk = brand ? { id, brand } : null;
     this.log({ role: 'owner', text, via });
@@ -1670,6 +1695,11 @@ export class World implements LabWorld {
     } catch {
       result = { tone: 'error', caption: 'OOPS', message: 'I produced an invalid reply, so I discarded it.', source: 'scripted' };
     }
+    // A plain yes or no (or not sure) to a yes-or-no question: Mote can show it without words.
+    if (!result.verdict && this.asking?.id === id) {
+      const verdict = verdictOf(this.asking.text, result.message, result.tone);
+      if (verdict) result = { ...result, verdict };
+    }
     this.dispatch({ type: 'request.result', requestId: id, result });
     // Show only citations the runtime accepted (it drops ids that were not retrieved).
     const retrieved = new Set(this.runtime.snapshot().retrieval?.documentIds ?? []);
@@ -1735,15 +1765,28 @@ export class World implements LabWorld {
   }
 
   /** For indicators: is listening offered, wanted, running, and why not. */
-  get nameListening(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null } {
+  get nameListening(): { available: boolean; enabled: boolean; active: boolean; error: string | null; heard: string | null; followUp: boolean } {
     const now = this.runtime.snapshot().now;
     return {
+      followUp: this.listener !== null && this.followUntil !== null && now <= this.followUntil,
       available: this.openListener !== null,
       enabled: this.nameListenOn,
       active: this.listener !== null,
       error: this.nameListenError,
       heard: this.lastHeard && now - this.lastHeard.at < 6000 ? this.lastHeard.text : this.nameWaitUntil !== null ? '' : null,
     };
+  }
+
+  /** Owner setting: follow-ups without the name, for a few seconds after a spoken answer. Off by default. */
+  setFollowUps(on: boolean): void {
+    this.followUpOn = on;
+    this.storage.setItem(FOLLOW_UP_KEY, on ? 'on' : 'off');
+    if (!on) this.followUntil = null;
+    this.changed();
+  }
+
+  get followUpsEnabled(): boolean {
+    return this.followUpOn;
   }
 
   /** Owner setting: answer to the name. Turning it off stops the recognizer at once. */
@@ -1774,8 +1817,8 @@ export class World implements LabWorld {
           this.listenerCapturing = on;
           this.changed();
         },
-        // Words in progress are only asked for while captions are on.
-        ...(this.captionsOn ? { interim: (text: string) => this.caption(text, false) } : {}),
+        // Words in progress: its name turns it to you at once; captions (if on) show them.
+        interim: (text: string) => this.hearInterim(text),
       },
     ).then(
       (l) => {
@@ -1800,6 +1843,7 @@ export class World implements LabWorld {
     this.listener = null;
     this.listenerCapturing = false;
     this.nameWaitUntil = null;
+    this.followUntil = null;
     this.hearing = null;
   }
 
@@ -1813,7 +1857,7 @@ export class World implements LabWorld {
     const points = id ? objectPoints(id, this.body.particles.length) : null; // every dot
     if (id && !points) return false;
     this.shownObject = id;
-    this.body.setObject3D(points);
+    this.body.setObject3D(points, id ? objectOutline(id) : []);
     this.changed();
     return true;
   }
@@ -1922,15 +1966,11 @@ export class World implements LabWorld {
 
   // ── live captions (testing): can it hear me, and what is it hearing? ──
 
-  /** Owner setting, off by default. Restarts the listener so it only asks for words in progress while on. */
+  /** Owner setting, off by default: show what is being heard, briefly. */
   setLiveCaptions(on: boolean): void {
     this.captionsOn = on;
     this.storage.setItem(CAPTIONS_KEY, on ? 'on' : 'off');
     this.hearing = null;
-    if (this.listener) {
-      this.stopListener();
-      this.ensureListener();
-    }
     this.changed();
   }
 
@@ -1967,12 +2007,31 @@ export class World implements LabWorld {
    * a few seconds for the rest. "Mote, tune my guitar": the tuner. "Mote, stop": stops the
    * tuner or music. Anything else is a request, exactly as if typed.
    */
+  /**
+   * Words still being recognized. Only one thing is done with them: if they start with the name,
+   * Mote turns to the owner right away instead of after the phrase ends. The words are dropped
+   * (captions, if on, show them briefly); what it acts on is the finished phrase.
+   */
+  hearInterim(raw: string): void {
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped' || state === 'dormant' || this.player || this.pttHeld) return;
+    this.caption(raw, false);
+    if (state === 'attentive' || this.nameWaitUntil !== null) return;
+    if (!parseWake(raw, this.answersTo)) return;
+    this.nameWaitUntil = this.runtime.snapshot().now + EARLY_NAME_MS;
+    this.followUntil = null;
+    this.dispatch({ type: 'attention.request' });
+  }
+
   hearPhrase(raw: string): void {
     const state = this.runtime.snapshot().state;
     if (state === 'stopped' || state === 'dormant' || this.player || this.pttHeld) return;
     this.caption(raw, true); // captions (if on) show every phrase, acted on or not
     const now = this.runtime.snapshot().now;
-    const waiting = this.nameWaitUntil !== null && now <= this.nameWaitUntil;
+    // A follow-up (owner opt-in): just after an answer to a spoken question, no name needed.
+    const following = this.followUntil !== null && now <= this.followUntil;
+    this.followUntil = null;
+    const waiting = (this.nameWaitUntil !== null && now <= this.nameWaitUntil) || following;
     const match = parseWake(raw, this.answersTo);
     const command = match ? match.command : waiting ? raw.replace(/\s+/g, ' ').trim() : null;
     if (command === null) return;

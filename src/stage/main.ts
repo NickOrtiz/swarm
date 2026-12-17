@@ -244,7 +244,7 @@ world.onChange(() => refreshUi()); // the listening indicator follows the World 
 function refreshUi(): void {
   const on = state.camera !== null;
   const ears = world.nameListening;
-  const earsText = ears.active ? ` · ● Listening for “${world.characterName}”${ears.heard ? `: “${ears.heard}”` : ''}` : ears.enabled && ears.error ? ` · ○ Not listening: ${ears.error}` : '';
+  const earsText = ears.active && ears.followUp ? ' · ● Go ahead (follow-up)' : ears.active ? ` · ● Listening for “${world.characterName}”${ears.heard ? `: “${ears.heard}”` : ''}` : ears.enabled && ears.error ? ` · ○ Not listening: ${ears.error}` : '';
   const micText = world.audioStatus.source === 'microphone' ? ' · ● Microphone (tuner/music)' : '';
   indicator.textContent = (on ? '● Camera on · local only' : state.starting ? '○ Starting camera…' : '○ Camera off') + earsText + micText + (lab.recording ? ' · ● recording hand points' : '');
   indicator.classList.toggle('on', on);

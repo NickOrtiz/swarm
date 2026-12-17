@@ -63,12 +63,14 @@ function setup(opts: { listen?: boolean; mic?: boolean } = {}) {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('live captions (testing: can it hear me?)', () => {
-  it('off by default: nothing shown, and the recognizer is not even asked for words in progress', async () => {
+  it('off by default: nothing shown (words in progress are used only to hear the name, then dropped)', async () => {
     const { w, ear } = setup();
     w.dispatch({ type: 'command.wake' });
     await flush();
     expect(w.liveCaption).toBeNull();
-    expect(ear.fb.interim).toBeUndefined();
+    ear.fb.interim!('nice weather today');
+    expect(w.liveCaption).toBeNull();
+    expect(w.conversation).toHaveLength(0);
   });
 
   it('on: shows whether it can hear, the words as they come, and every phrase — but acts on none and keeps none', async () => {
@@ -78,7 +80,7 @@ describe('live captions (testing: can it hear me?)', () => {
     w.setLiveCaptions(true);
     await flush();
     expect(storage.get('swarm.listen.captions.v1')).toBe('on');
-    expect(ear.opened).toBe(2); // restarted so it asks for words in progress
+    expect(ear.opened).toBe(1); // no restart needed
     expect(w.liveCaption).toMatchObject({ canHear: false, source: 'name' }); // not capturing yet
     ear.fb.capturing!(true);
     expect(w.liveCaption).toMatchObject({ canHear: true, text: '' });
@@ -106,16 +108,114 @@ describe('live captions (testing: can it hear me?)', () => {
     expect(w.liveCaption!.text).toBe('');
   });
 
-  it('off again: stops asking for words in progress', async () => {
+  it('off again: nothing shown', async () => {
     const { w, ear } = setup();
     w.dispatch({ type: 'command.wake' });
     await flush();
     w.setLiveCaptions(true);
-    await flush();
     w.setLiveCaptions(false);
-    await flush();
+    ear.fb.interim!('hello there');
     expect(w.liveCaption).toBeNull();
-    expect(ear.fb.interim).toBeUndefined();
+  });
+});
+
+describe('feeling natural: no waiting to be noticed, follow-ups', () => {
+  it('its name in words still in progress turns it to you at once; the finished phrase is what it acts on', async () => {
+    const { w, ear, tick } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    tick(3000);
+    ear.fb.interim!('Mote what');
+    expect(w.snapshot().state).toBe('attentive'); // before the phrase is even finished
+    expect(w.conversation).toHaveLength(0); // nothing acted on yet
+    ear.fb.interim!('Mote what time');
+    ear.say('Mote, what time is it?');
+    expect(w.conversation[0]).toMatchObject({ role: 'owner', text: 'what time is it?', via: 'speech' });
+  });
+
+  it('words in progress without the name do nothing, and a misheard start settles back on its own', async () => {
+    const { w, ear, tick } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    tick(3000);
+    ear.fb.interim!('remote control is lost');
+    expect(w.snapshot().state).not.toBe('attentive');
+    ear.fb.interim!('mote');
+    expect(w.snapshot().state).toBe('attentive');
+    ear.say('motels are cheap'); // the finished phrase wasn't to it after all
+    expect(w.conversation.at(-1)?.text).toBe('motels are cheap'); // the name was heard, so the rest is taken as asked
+    const { w: w2, ear: ear2, tick: tick2 } = setup();
+    w2.dispatch({ type: 'command.wake' });
+    await flush();
+    tick2(3000);
+    ear2.fb.interim!('mote');
+    tick2(5200); // nothing finished: it settles back
+    expect(w2.snapshot().state).not.toBe('attentive');
+    expect(w2.conversation).toHaveLength(0);
+  });
+
+  it('follow-ups are off by default: after an answer, speech without the name is ignored', async () => {
+    const { w, ear, tick } = setup();
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    tick(3000);
+    ear.say('Mote, hello');
+    await flush();
+    tick(6000);
+    expect(w.nameListening.followUp).toBe(false);
+    const n = w.conversation.length;
+    ear.say('what time is it');
+    expect(w.conversation).toHaveLength(n);
+  });
+
+  it('follow-ups on: for a few seconds after answering a spoken question, no name needed; then the name again', async () => {
+    const { w, ear, tick, storage } = setup();
+    w.setFollowUps(true);
+    expect(storage.get('swarm.listen.followup.v1')).toBe('on');
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    tick(3000);
+    ear.say('Mote, hello');
+    await flush();
+    let open = false;
+    for (let t = 0; t < 8000 && !open; t += 16) {
+      tick(16);
+      open = w.nameListening.followUp;
+    }
+    expect(open).toBe(true); // the answer finished: go ahead
+    const n = w.conversation.length;
+    ear.say('what time is it');
+    expect(w.conversation[n]).toMatchObject({ role: 'owner', text: 'what time is it', via: 'speech' });
+    expect(w.nameListening.followUp).toBe(false); // one follow-up per window
+    // The window closes on its own.
+    for (let t = 0; t < 8000 && !w.nameListening.followUp; t += 16) tick(16);
+    tick(6200);
+    expect(w.nameListening.followUp).toBe(false);
+    const m = w.conversation.length;
+    ear.say('and tomorrow');
+    expect(w.conversation).toHaveLength(m);
+  });
+
+  it('typed questions never open a follow-up window; privacy stop closes one', async () => {
+    const { w, ear, tick } = setup();
+    w.setFollowUps(true);
+    w.dispatch({ type: 'command.wake' });
+    await flush();
+    tick(3000);
+    w.submitPrompt('hello');
+    await flush();
+    let open = false;
+    for (let t = 0; t < 8000; t += 16) {
+      tick(16);
+      open ||= w.nameListening.followUp;
+    }
+    expect(open).toBe(false);
+    ear.say('Mote, hello');
+    await flush();
+    for (let t = 0; t < 8000 && !w.nameListening.followUp; t += 16) tick(16);
+    expect(w.nameListening.followUp).toBe(true);
+    w.dispatch({ type: 'privacy.stop' });
+    expect(w.nameListening.followUp).toBe(false);
   });
 });
 

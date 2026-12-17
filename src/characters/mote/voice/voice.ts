@@ -34,18 +34,24 @@ export const WORD_SOUNDS = ['wow', 'ooh', 'ahh', 'yum', 'huh', 'uh-oh', 'hmm'] a
  * approves each one (docs/IMPLEMENTATION.md, Voice part 5).
  */
 export const AUDITION_WORDS = ['boop', 'oops', 'okay', 'ta-da'] as const;
+/**
+ * Assistant sounds: a hummed "mm-hm" (yes) and "uh-uh" (no), understood without words, and the
+ * click of a note filed away. Always the same, so they're learned like a phone's sounds.
+ */
+export const ASSISTANT_SOUNDS = ['mm-hm', 'uh-uh', 'filed'] as const;
 /** Gross-out comedy. Gated by the humor setting; never in serious moments. */
 export const SILLY_SOUNDS = ['fart', 'burp'] as const;
 /** Affection: a purr and a little greeting trill. Warmth, not comedy (not humor-gated). */
 export const AFFECTION_SOUNDS = ['purr', 'mrrp'] as const;
 // Append new kinds at the end: each kind's random stream is forked by its index here.
-export const VOICE_KINDS = [...INTENT_SOUNDS, ...WORD_SOUNDS, ...AFFECTION_SOUNDS, ...SILLY_SOUNDS, ...AUDITION_WORDS] as const;
+export const VOICE_KINDS = [...INTENT_SOUNDS, ...WORD_SOUNDS, ...AFFECTION_SOUNDS, ...SILLY_SOUNDS, ...AUDITION_WORDS, ...ASSISTANT_SOUNDS] as const;
 export type VoiceKind = (typeof VOICE_KINDS)[number];
 export type WordKind = (typeof WORD_SOUNDS)[number];
 export const VOICE_GROUPS: ReadonlyArray<{ label: string; kinds: readonly VoiceKind[] }> = [
   { label: 'Intents', kinds: INTENT_SOUNDS },
   { label: 'Words (here and there)', kinds: WORD_SOUNDS },
   { label: 'Affection', kinds: AFFECTION_SOUNDS },
+  { label: 'Assistant (yes, no, saved)', kinds: ASSISTANT_SOUNDS },
   { label: 'Silly (humor setting)', kinds: SILLY_SOUNDS },
   { label: 'Consonant words (audition only)', kinds: AUDITION_WORDS },
 ];
@@ -182,6 +188,9 @@ export const INTENT_MOODS: Record<VoiceKind, VoiceMood> = {
   oops: { valence: -0.2, arousal: 0.55, intensity: 0.6, cohesion: 0.85 },
   okay: { valence: 0.4, arousal: 0.4, intensity: 0.55, cohesion: 0.9 },
   'ta-da': { valence: 0.9, arousal: 0.8, intensity: 0.8, cohesion: 0.85 },
+  'mm-hm': { valence: 0.5, arousal: 0.4, intensity: 0.55, cohesion: 0.9 },
+  'uh-uh': { valence: -0.15, arousal: 0.4, intensity: 0.55, cohesion: 0.9 },
+  filed: { valence: 0.4, arousal: 0.35, intensity: 0.5, cohesion: 0.95 },
 };
 
 /** What the sound is, as a verb phrase (the caption is "Mote <phrase> (<feeling>)."). */
@@ -212,6 +221,9 @@ const DESCRIPTIONS: Record<VoiceKind, string> = {
   oops: 'says “oops”',
   okay: 'says “okay”',
   'ta-da': 'says “ta-da!”',
+  'mm-hm': 'hums “mm-hm” (yes)',
+  'uh-uh': 'hums “uh-uh” (no)',
+  filed: 'makes a soft slide and click (filed away)',
 };
 
 // ── composition ────────────────────────────────────────────────────────────
@@ -525,6 +537,27 @@ const TEMPLATES: Record<VoiceKind, Template> = {
   },
   idle: (add) => {
     add('coo', 260, [[0, 0], [0.5, 1.5], [1, 0]], { gain: 0.4 });
+  },
+  // ── assistant sounds (always the same: fixed seed, see the voice channel) ──
+  'mm-hm': (add, gap) => {
+    // Lips closed, two hums: the second rises. "Yes" in almost any language.
+    add('vowel', 170, [[0, 0], [1, 0.5]], { center: WORD_CENTER, formants: [f(0, V.m), f(1, V.m)], amp: [[0, 0.4], [0.2, 0.9], [0.8, 0.9], [1, 0.3]] });
+    gap(70);
+    add('vowel', 280, [[0, -1], [0.6, 3], [1, 4]], { center: WORD_CENTER, formants: [f(0, V.m), f(1, V.m)], amp: [[0, 0.4], [0.2, 1], [0.8, 0.9], [1, 0.3]] });
+  },
+  'uh-uh': (add, gap) => {
+    // Two short, open hums with a catch between: the second drops. "No."
+    add('vowel', 190, [[0, 3], [1, 3.5]], { center: WORD_CENTER, formants: [f(0, V.uh), f(1, V.uh)], amp: [[0, 0.35], [0.15, 1], [0.85, 1], [1, 0.1]] });
+    gap(110);
+    add('vowel', 290, [[0, 0], [1, -4]], { center: WORD_CENTER, formants: [f(0, V.uh), f(1, V.m)], amp: [[0, 0.35], [0.15, 1], [0.8, 0.8], [1, 0.25]] });
+  },
+  filed: (add, gap, _r, m) => {
+    // A small slide down into place, then the click of it landing.
+    add('whistle', 170, [[0, m + 4], [1, 0]], { gain: 0.5 });
+    gap(25);
+    add('click', 20, [[0, 12], [1, 12]], { gain: 0.7 });
+    gap(60);
+    add('blip', 60, [[0, m], [1, m]], { gain: 0.35 });
   },
 };
 

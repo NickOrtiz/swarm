@@ -1,5 +1,5 @@
 import { createRng, type Embodiment, type ExpressionIntent, type FocusPoint, type Formation, type FormationSlot, type Rng } from '../../../core';
-import type { Point3 } from './objects3d';
+import type { OutlineEdge, Point3 } from './objects3d';
 import { blendPose, clamp01, hash01, NEUTRAL, performPose, smooth, type Pose } from '../expressions/performances';
 import type { AudioFeatures, AudioReactive } from '../../../perception/audio';
 import { DEFAULT_TUNING, type MoteTuning } from '../tuning';
@@ -597,6 +597,9 @@ export class MoteBody implements Embodiment, AudioReactive {
   private obj3d: readonly Point3[] | null = null;
   private obj3dRoles: Map<number, Point3> | null = null;
   private obj3dEdges: [number, number][] | null = null;
+  private obj3dOutline: readonly OutlineEdge[] = [];
+  /** The object's current turn (cos, sin), for the outline. */
+  private objRot = { cos: 1, sin: 0 };
   private obj3dWant = 0;
   private obj3dAmt = 0;
   private obj3dTurn = 0;
@@ -631,7 +634,13 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   // ── filing a saved note into the brain ──
   private fileQueue: { id: number; at: number }[] = [];
-  private filing: { id: number; start: number } | null = null;
+  private filing: { id: number; start: number; landed?: boolean } | null = null;
+  private filedN = 0;
+
+  /** How many saved notes have landed in place (or rippled, if no quiet moment came): for the "filed" sound. */
+  get filedCount(): number {
+    return this.filedN;
+  }
 
   /**
    * A note was saved: file its dot (the one that will light up when it's found again) into the
@@ -639,7 +648,10 @@ export class MoteBody implements Embodiment, AudioReactive {
    */
   fileAway(dotId: number): void {
     if (!this.particles[dotId]) return;
-    if (!this.searchForm) return this.ripple(dotId);
+    if (!this.searchForm) {
+      this.filedN++;
+      return this.ripple(dotId);
+    }
     this.fileQueue = [...this.fileQueue.filter((q) => q.id !== dotId), { id: dotId, at: this.time }].slice(-3);
   }
 
@@ -669,10 +681,19 @@ export class MoteBody implements Embodiment, AudioReactive {
   }
 
   private stepFiling(): void {
+    if (this.filing && !this.filing.landed && this.time - this.filing.start >= FILE_ARRIVE) {
+      this.filing.landed = true;
+      this.filedN++;
+    }
     if (this.filing && this.time - this.filing.start > FILE_RELEASE + 0.2) this.filing = null;
     if (this.filing || !this.fileQueue.length) return;
     // Never found a quiet moment (asleep, busy): the save still shows, as a ripple.
-    for (const q of this.fileQueue) if (this.time - q.at >= FILE_WAIT) this.ripple(q.id);
+    for (const q of this.fileQueue) {
+      if (this.time - q.at >= FILE_WAIT) {
+        this.ripple(q.id);
+        this.filedN++;
+      }
+    }
     this.fileQueue = this.fileQueue.filter((q) => this.time - q.at < FILE_WAIT);
     const lp = this.lastPose;
     const quiet = this.perf.intent.kind === 'idle' && this.markAmt < 0.05 && lp.sign < 0.05 && lp.finders < 0.05 && this.obj3dWant === 0;
@@ -686,9 +707,10 @@ export class MoteBody implements Embodiment, AudioReactive {
    * y up, z toward the viewer), or null to return to the body. Spare dots tuck in and fade.
    * Plain data in: the body doesn't know what the object is.
    */
-  setObject3D(points: readonly Point3[] | null): void {
+  setObject3D(points: readonly Point3[] | null, outline: readonly OutlineEdge[] = []): void {
     const list = (points ?? []).filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z)).slice(0, this.particles.length);
     if (list.length) {
+      this.obj3dOutline = outline;
       if (this.obj3dAmt < 0.01) this.obj3dTurn = OBJ3D_START; // forms showing its most telling side
       this.obj3d = list;
       this.obj3dRoles = null;
@@ -728,6 +750,38 @@ export class MoteBody implements Embodiment, AudioReactive {
     }
     this.obj3dEdges = edges;
     return edges;
+  }
+
+  /**
+   * The outline of the object's smooth sides as it is turned right now: the smooth edges with one
+   * face toward the viewer and the other away, projected like the dots (world units), with depth.
+   * Light only (the renderer draws it); no dots move for it.
+   */
+  object3DOutline(): { x1: number; y1: number; x2: number; y2: number; depth: number }[] {
+    if (!this.obj3d || this.obj3dAmt < 0.01 || !this.obj3dOutline.length || this.obj3d === this.searchForm) return [];
+    const { cos, sin } = this.objRot;
+    const c = this.center;
+    // Rotate about the vertical axis, tip toward the viewer: the same as the dots.
+    const turn = (x: number, y: number, z: number) => {
+      const x1 = x * cos + z * sin;
+      const z1 = -x * sin + z * cos;
+      return { x: x1, y: y * OBJ3D_TIP_COS - z1 * OBJ3D_TIP_SIN, z: y * OBJ3D_TIP_SIN + z1 * OBJ3D_TIP_COS };
+    };
+    const place = (x: number, y: number, z: number) => {
+      const t = turn(x, y, z);
+      const persp = 1 / (1 - 0.18 * t.z);
+      return { x: c.x + t.x * OBJ3D_SCALE * persp, y: c.y - t.y * OBJ3D_SCALE * persp, z: t.z };
+    };
+    const out: { x1: number; y1: number; x2: number; y2: number; depth: number }[] = [];
+    for (const e of this.obj3dOutline) {
+      const n1 = turn(e[6]!, e[7]!, e[8]!).z;
+      const n2 = turn(e[9]!, e[10]!, e[11]!).z;
+      if (n1 * n2 >= 0) continue; // both faces the same way: not on the outline
+      const a = place(e[0]!, e[1]!, e[2]!);
+      const b = place(e[3]!, e[4]!, e[5]!);
+      out.push({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, depth: Math.max(-1, Math.min(1, (a.z + b.z) / 2)) });
+    }
+    return out;
   }
 
   /** Each dot takes the object point nearest its own place in the resting ball, so the change reads as one body reshaping. */
@@ -1110,6 +1164,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       this.obj3dTurn += OBJ3D_TURN * (reduced ? 0.25 : 1) * dt;
       objCos = Math.cos(this.obj3dTurn);
       objSin = Math.sin(this.obj3dTurn);
+      this.objRot = { cos: objCos, sin: objSin };
     } else if (this.objPlace.size) this.objPlace.clear();
     // Heavy music: a ragged star whose spikes re-form (new angle, new lengths) on every beat.
     const spikes = clamp01(pose.spikes) * (reduced ? 0.3 : 1);

@@ -337,6 +337,14 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     for (let k = 0; k < LINK_BUCKETS; k++) {
       if (raw[k]!.length) buckets.push({ alpha: round3(((k + 0.5) / LINK_BUCKETS) * (body.object3DDetail ? 0.45 : 0.85) * b), segs: raw[k]! });
     }
+    // The outline of smooth sides (a mug's walls), as the object turns: steady lines as bright as
+    // the beaded edges (they carry no beads, so they aren't dimmed for them).
+    const outline = body.object3DOutline();
+    if (outline.length) {
+      const segs: number[] = [];
+      for (const o of outline) segs.push(sx(o.x1), sy(o.y1), sx(o.x2), sy(o.y2));
+      buckets.push({ alpha: round3(0.8 * objAmt * b), segs });
+    }
   }
 
   // Feelers reaching out stay tethered to the body by a faint line, so they read as Mote

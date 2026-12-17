@@ -752,11 +752,31 @@ function presentPose(ctx: PerformanceContext): Pose {
   );
   const fig = figureKey(ctx.intent);
   const sym = ctx.intent.symbol;
+  const said = verdictGesture({ ...pose }, ctx);
   if (isFaceSymbol(sym)) {
     const amt = envelope(p, 0.1, 0.2, 0.85, 0.97);
-    return facePosture({ ...pose, smile: amt, face: sym }, sym, ctx.elapsed, amt);
+    return facePosture({ ...said, smile: amt, face: sym }, sym, ctx.elapsed, amt);
   }
-  return { ...pose, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '' };
+  return { ...said, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '' };
+}
+
+/** When a yes, no or not sure is shown: the first second and a half of the answer. */
+export const VERDICT_GESTURE_S = { from: 0.15, to: 1.55 };
+
+/**
+ * Yes, no or not sure, readable from the silhouette (with the sound or without): two nods
+ * (dips), two shakes (side to side with a little lean), or a slow head tilt. Small, like a
+ * nod across a room, and over in a second and a half.
+ */
+export function verdictGesture(pose: Pose, ctx: PerformanceContext): Pose {
+  const v = ctx.intent.verdict;
+  if (!v) return pose;
+  const t = ctx.elapsed - VERDICT_GESTURE_S.from;
+  const k = seg(t, 0, 0.15) * (1 - seg(t, 1.2, 1.4));
+  if (k <= 0) return pose;
+  if (v === 'yes') return { ...pose, oy: pose.oy + 0.13 * k * (1 - Math.cos(t * TAU * 1.6)) * 0.5, sy: pose.sy - 0.04 * k * (1 - Math.cos(t * TAU * 1.6)) * 0.5 };
+  if (v === 'no') return { ...pose, ox: pose.ox + 0.13 * k * Math.sin(t * TAU * 1.8), tilt: pose.tilt + 0.05 * k * Math.sin(t * TAU * 1.8) };
+  return { ...pose, tilt: pose.tilt + 0.16 * k, ox: pose.ox + 0.03 * k };
 }
 
 /**
