@@ -39,12 +39,14 @@ export const AUDITION_WORDS = ['boop', 'oops', 'okay', 'ta-da'] as const;
  * click of a note filed away. Always the same, so they're learned like a phone's sounds.
  */
 export const ASSISTANT_SOUNDS = ['mm-hm', 'uh-uh', 'filed'] as const;
+/** The gist of an answer, babbled: its shape (beats, a list, a question back), never its words. */
+export const GIST_SOUNDS = ['gist'] as const;
 /** Gross-out comedy. Gated by the humor setting; never in serious moments. */
 export const SILLY_SOUNDS = ['fart', 'burp'] as const;
 /** Affection: a purr and a little greeting trill. Warmth, not comedy (not humor-gated). */
 export const AFFECTION_SOUNDS = ['purr', 'mrrp'] as const;
 // Append new kinds at the end: each kind's random stream is forked by its index here.
-export const VOICE_KINDS = [...INTENT_SOUNDS, ...WORD_SOUNDS, ...AFFECTION_SOUNDS, ...SILLY_SOUNDS, ...AUDITION_WORDS, ...ASSISTANT_SOUNDS] as const;
+export const VOICE_KINDS = [...INTENT_SOUNDS, ...WORD_SOUNDS, ...AFFECTION_SOUNDS, ...SILLY_SOUNDS, ...AUDITION_WORDS, ...ASSISTANT_SOUNDS, ...GIST_SOUNDS] as const;
 export type VoiceKind = (typeof VOICE_KINDS)[number];
 export type WordKind = (typeof WORD_SOUNDS)[number];
 export const VOICE_GROUPS: ReadonlyArray<{ label: string; kinds: readonly VoiceKind[] }> = [
@@ -52,6 +54,7 @@ export const VOICE_GROUPS: ReadonlyArray<{ label: string; kinds: readonly VoiceK
   { label: 'Words (here and there)', kinds: WORD_SOUNDS },
   { label: 'Affection', kinds: AFFECTION_SOUNDS },
   { label: 'Assistant (yes, no, saved)', kinds: ASSISTANT_SOUNDS },
+  { label: 'Gist of an answer', kinds: GIST_SOUNDS },
   { label: 'Silly (humor setting)', kinds: SILLY_SOUNDS },
   { label: 'Consonant words (audition only)', kinds: AUDITION_WORDS },
 ];
@@ -191,6 +194,7 @@ export const INTENT_MOODS: Record<VoiceKind, VoiceMood> = {
   'mm-hm': { valence: 0.5, arousal: 0.4, intensity: 0.55, cohesion: 0.9 },
   'uh-uh': { valence: -0.15, arousal: 0.4, intensity: 0.55, cohesion: 0.9 },
   filed: { valence: 0.4, arousal: 0.35, intensity: 0.5, cohesion: 0.95 },
+  gist: { valence: 0.35, arousal: 0.45, intensity: 0.45, cohesion: 0.85 },
 };
 
 /** What the sound is, as a verb phrase (the caption is "Mote <phrase> (<feeling>)."). */
@@ -224,6 +228,7 @@ const DESCRIPTIONS: Record<VoiceKind, string> = {
   'mm-hm': 'hums “mm-hm” (yes)',
   'uh-uh': 'hums “uh-uh” (no)',
   filed: 'makes a soft slide and click (filed away)',
+  gist: 'babbles the gist',
 };
 
 // ── composition ────────────────────────────────────────────────────────────
@@ -244,7 +249,37 @@ interface AddOpts {
 }
 type Add = (type: SyllableType, durMs: number, pitch: Array<[number, number]>, opts?: AddOpts) => void;
 /** A template may return a more specific description (e.g. which kind of fart). */
-type Template = (add: Add, gap: (ms: number) => void, r: Rng, m: number, st: (hz: number) => number) => string | void;
+type Template = (add: Add, gap: (ms: number) => void, r: Rng, m: number, st: (hz: number) => number, shape: AnswerShape) => string | void;
+
+/**
+ * The shape of an answer, for babbling its gist: how many beats (1–6), whether it is a list (one
+ * beat per item), whether it asks something back (the end rises), and which beat carries a number
+ * or a name (stressed). Never its words.
+ */
+export interface AnswerShape {
+  beats: number;
+  list: boolean;
+  asks: boolean;
+  stress?: number;
+}
+
+const NUMBER_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
+
+/** The shape of an answer's text. Pure, deterministic. */
+export function answerShape(text: string): AnswerShape {
+  const t = text.trim();
+  const items = t.split('\n').filter((l) => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(l)).length;
+  const semis = t.split(';').length;
+  const list = items >= 2 || semis >= 3;
+  const words = t.split(/\s+/).filter(Boolean).length;
+  const beats = Math.max(1, Math.min(6, list ? (items >= 2 ? items : semis) : Math.round(words / 7) + 1));
+  const asks = /\?\s*$/.test(t);
+  const num = /\d/.exec(t);
+  const stress = num && !list ? Math.min(beats - 1, Math.floor((num.index / Math.max(1, t.length)) * beats)) : undefined;
+  return { beats, list, asks, ...(stress !== undefined ? { stress } : {}) };
+}
+
+const PLAIN_SHAPE: AnswerShape = { beats: 3, list: false, asks: false };
 
 /** Words sit about an octave and a half below the chirps: a small robot's speaking voice. */
 const WORD_CENTER = -19;
@@ -551,6 +586,28 @@ const TEMPLATES: Record<VoiceKind, Template> = {
     gap(110);
     add('vowel', 290, [[0, 0], [1, -4]], { center: WORD_CENTER, formants: [f(0, V.uh), f(1, V.m)], amp: [[0, 0.35], [0.15, 1], [0.8, 0.8], [1, 0.25]] });
   },
+  gist: (add, gap, r, m, _st, shape) => {
+    // The answer's shape without its words: a list ticks one blip per item, stepping up; anything
+    // else is soft "coo" syllables that drift and fall at the end, or rise if it asks you something.
+    const n = Math.max(1, Math.min(6, Math.round(shape.beats)));
+    for (let i = 0; i < n; i++) {
+      const last = i === n - 1;
+      const stressed = shape.stress === i;
+      const lift = stressed ? 3 : 0;
+      if (shape.list) {
+        add('blip', 75, [[0, i * 1.2 + lift], [1, i * 1.2 + lift]], { gain: stressed ? 0.75 : 0.55 });
+        gap(110);
+      } else {
+        const base = r.range(-1, 1.5) + lift;
+        const end = last ? (shape.asks ? base + m : base - 4) : base + r.range(-1, 1);
+        add('coo', last ? 230 : r.range(110, 160), [[0, base], [1, end]], { gain: stressed ? 0.7 : 0.45 });
+        gap(r.range(35, 70));
+      }
+    }
+    const count = NUMBER_WORDS[n] ?? String(n);
+    if (shape.list) return `babbles ${count} quick beats, like a list of ${count}`;
+    return shape.asks ? `babbles ${count} soft syllables, rising like a question` : `babbles ${count} soft syllables, the gist of the answer`;
+  },
   filed: (add, gap, _r, m) => {
     // A small slide down into place, then the click of it landing.
     add('whistle', 170, [[0, m + 4], [1, 0]], { gain: 0.5 });
@@ -566,7 +623,7 @@ export function composeSyllables(kind: VoiceKind, moodIn: VoiceMood, sigIn: Voic
   return composePhrase(kind, moodIn, sigIn, seed).syllables;
 }
 
-function composePhrase(kind: VoiceKind, moodIn: VoiceMood, sigIn: VoiceSignature, seed: number): { syllables: Syllable[]; description?: string } {
+function composePhrase(kind: VoiceKind, moodIn: VoiceMood, sigIn: VoiceSignature, seed: number, shape: AnswerShape = PLAIN_SHAPE): { syllables: Syllable[]; description?: string } {
   const mood = sanitizeMood(moodIn);
   const sig = sanitizeSignature(sigIn);
   const r = createRng(seed).fork(VOICE_KINDS.indexOf(kind) + 1);
@@ -598,7 +655,7 @@ function composePhrase(kind: VoiceKind, moodIn: VoiceMood, sigIn: VoiceSignature
   };
   const gap = (ms: number) => (at += ms * tempo * r.range(0.85, 1.15));
   const st = (hz: number) => 12 * Math.log2(hz / sig.homeHz);
-  const description = TEMPLATES[kind](add, gap, r, sig.motif, st) ?? undefined;
+  const description = TEMPLATES[kind](add, gap, r, sig.motif, st, shape) ?? undefined;
   // Endings carry the feeling: unhappy phrases sag, happy ones lift. Warnings stay level.
   const last = out.at(-1);
   if (last && last.type !== 'click' && last.type !== 'flap' && last.type !== 'consonant' && kind !== 'warn' && !isSilly(kind)) {
@@ -787,8 +844,8 @@ function formantsAt(s: Syllable, u: number, tract: number) {
 }
 
 /** The whole utterance, bounded, with its readable caption. */
-export function composeVoice(kind: VoiceKind, mood: VoiceMood, sig: VoiceSignature, seed: number, name = 'Mote'): VoiceUtterance {
-  const { syllables, description } = composePhrase(kind, mood, sig, seed);
+export function composeVoice(kind: VoiceKind, mood: VoiceMood, sig: VoiceSignature, seed: number, name = 'Mote', shape?: AnswerShape): VoiceUtterance {
+  const { syllables, description } = composePhrase(kind, mood, sig, seed, shape);
   const grains = voiceGrains(syllables, mood, sig, seed);
   const end = Math.max(0, ...grains.map((g) => g.atMs + g.durMs), ...syllables.map((s) => s.startMs + s.durMs));
   const u = boundUtterance({ kind, grains, durationMs: end, caption: captionFor(kind, mood, name, description) });

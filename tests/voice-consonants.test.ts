@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExpressionIntent } from '../src/core';
 import { MoteVoiceChannel } from '../src/characters/mote/voice/channel';
-import { ASSISTANT_SOUNDS, AUDITION_WORDS, composeVoice, CONSONANTS, DEFAULT_SIGNATURE, INTENT_MOODS, VOICE_KINDS, type Syllable, type VoiceUtterance } from '../src/characters/mote/voice/voice';
+import { ASSISTANT_SOUNDS, AUDITION_WORDS, GIST_SOUNDS, composeVoice, CONSONANTS, DEFAULT_SIGNATURE, INTENT_MOODS, VOICE_KINDS, type Syllable, type VoiceUtterance } from '../src/characters/mote/voice/voice';
 
 const sig = DEFAULT_SIGNATURE;
 const voice = (k: (typeof AUDITION_WORDS)[number], seed = 1) => composeVoice(k, INTENT_MOODS[k], sig, seed);
@@ -79,7 +79,8 @@ describe('consonants (Voice part 5)', () => {
   });
 
   it('existing sounds are unchanged: new kinds come last, so earlier random streams stay put', () => {
-    expect(VOICE_KINDS.slice(-(AUDITION_WORDS.length + ASSISTANT_SOUNDS.length))).toEqual([...AUDITION_WORDS, ...ASSISTANT_SOUNDS]);
+    const later = [...AUDITION_WORDS, ...ASSISTANT_SOUNDS, ...GIST_SOUNDS];
+    expect(VOICE_KINDS.slice(-later.length)).toEqual(later);
   });
 
   it('audition only: Mote never says them on its own', () => {

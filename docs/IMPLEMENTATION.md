@@ -1478,3 +1478,24 @@ Full suite 575 pass; smoke 122/122.
 **Not verified:** with real on-device speech in a browser (headless Chrome has none).
 
 **Iris bible:** approved by the director 2026-12-16 and added to "When it appears" (with the default set to long answers): "**Interpreter (owner setting, off by default):** when Mote's answer needs sentences, Mote shows it first, then Iris reads it aloud, only with the voice on, never logging the words twice. Iris reads Mote's words as written; it does not add its own analysis."
+
+## Speaking without a voice, part 5: babbling the gist (2026-12-16)
+
+Idea 3: you hear the shape of an answer even without reading it. After "here it is", a plain answer (not a yes or no, which keeps its hum) gets a short **gist**:
+
+- **A list** (bullets, numbered lines, or three or more semicolon parts): one quick blip per item, stepping up. You hear "three things".
+- **A statement:** soft "coo" syllables, roughly one per seven words, falling at the end.
+- **A question back to you:** the last syllable rises by Mote's motif.
+- **A number in it:** the beat where it falls is stressed (higher, louder).
+
+It is capped at six beats and under two seconds. It carries no words, so it stays within the bible's "never sentences". The caption says it, e.g. "then babbles three quick beats, like a list of three". `answerShape(text)` and the `gist` kind are in `voice/voice.ts`, appended last so earlier sounds are unchanged; it can be auditioned in the Voice Lab under "Gist of an answer". Long answers may also be read by Iris (part 4), and the gist comes first.
+
+**Verified:** `tests/gist.test.ts` (6 tests):
+- shapes for lists, statements, questions and numbers;
+- blips stepping up for a list, a fall for a statement, a rise for a question;
+- at most six beats and under 2 s;
+- the channel chains it after "here it is", and not after a yes or no.
+
+Full suite 580 pass; smoke 122/122.
+
+**Not verified:** whether a listener actually hears "a list of three". Audition it.
