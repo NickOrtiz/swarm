@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Swarm \u2014 embodied intelligence platform. Mote is the first reference character.",
+  "description": "Swarm — embodied intelligence platform. Mote is the first reference character.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -14,9 +14,12 @@
     "check": "tsc --noEmit && vitest run",
     "smoke": "node scripts/browser-smoke.mjs",
     "vision:setup": "node scripts/vision-setup.mjs",
-    "measure": "node scripts/companion-measure.mjs"
+    "measure": "node scripts/companion-measure.mjs",
+    "desktop": "cd desktop && tauri dev",
+    "desktop:build": "cd desktop && tauri build"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.11",
     "typescript": "^5.9.3",
     "vite": "^6.4.6",

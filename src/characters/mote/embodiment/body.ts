@@ -654,6 +654,8 @@ export class MoteBody implements Embodiment, AudioReactive {
   private flight: { until: number } | null = null;
   /** Where the body rests when nothing steers it: the view's centre unless a host moves it (wandering). World units. */
   private rest = { x: 0, y: 0 };
+  /** Where words and symbols form (see setSignPlacement). */
+  private signPlacement: 'center' | 'rest-right' = 'center';
   /** Swimming: on when the host strolls the body; how much (0..1); the stroke clock; the limbs. */
   private walkOn = false;
   private walkAmt = 0;
@@ -742,6 +744,39 @@ export class MoteBody implements Embodiment, AudioReactive {
    */
   setRest(p: SurfacePoint | null): void {
     this.rest = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? this.toWorld({ x: clamp01(p.x), y: clamp01(p.y) }) : { x: 0, y: 0 };
+  }
+
+  /**
+   * Where words and symbols form: 'center' of the surface (the Habitat, the default), or 'rest-right':
+   * right-aligned to the resting spot's right edge (the companion, so text sits under Mote's home at
+   * the top right instead of the middle of the screen). Always kept inside the surface.
+   */
+  setSignPlacement(placement: 'center' | 'rest-right'): void {
+    this.signPlacement = placement === 'rest-right' ? 'rest-right' : 'center';
+  }
+
+  /**
+   * Put the body somewhere at once (a surface point; it may be just off the edge), shape and all, so
+   * it travels in from there to its resting spot: the companion's summon arrives from the top right.
+   */
+  placeAt(p: SurfacePoint): void {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+    const to = this.toWorld(p);
+    const dx = to.x - this.center.x;
+    const dy = to.y - this.center.y;
+    this.center.x = to.x;
+    this.center.y = to.y;
+    this.center.vx = 0;
+    this.center.vy = 0;
+    for (const q of this.particles) {
+      q.x += dx;
+      q.y += dy;
+      q.vx = 0;
+      q.vy = 0;
+      q.lag = 0;
+    }
+    this.flight = null;
+    this.trailHead = -1; // the path history starts again from here
   }
 
   /**
@@ -1556,6 +1591,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     const jitter = reduced ? 0 : pose.jitter * (0.5 + tune.energy);
     const swirl = pose.swirl * (reduced ? 0.2 : 1);
     const sign = pose.sign > 0 ? this.signAssignment(pose.signText) : null;
+    const signAt = sign ? this.signOrigin(sign) : { x: 0, y: 0 };
     const glassAmt = pose.hourglass > 0 ? smooth(pose.hourglass) : 0;
     this.formationAmt = this.formation ? smooth(pose.guest) : 0;
     const roles = this.formationAmt > 0 ? this.formationSlots() : null;
@@ -1812,8 +1848,8 @@ export class MoteBody implements Embodiment, AudioReactive {
           // Staggered cascade so the figure forms from left to right, not all at once.
           const stagger = clamp01((pose.sign - ((target.x * sign.pitch) / 6 + 0.5) * 0.25) / 0.75);
           const amount = smooth(stagger);
-          tx2 = lerp(tx2, target.x * sign.pitch, amount);
-          ty2 = lerp(ty2, SIGN_Y + target.y * sign.pitch, amount);
+          tx2 = lerp(tx2, signAt.x + target.x * sign.pitch, amount);
+          ty2 = lerp(ty2, signAt.y + SIGN_Y + target.y * sign.pitch, amount);
           // Dots the figure doesn't need tuck in behind a figure dot and fade out.
           if (tuck) visTarget = 1 - amount;
         }
@@ -2398,6 +2434,24 @@ export class MoteBody implements Embodiment, AudioReactive {
    * figure is unchanged. A figure key is sign text, or "#<symbol>".
    * Particles the figure doesn't need are mapped onto a nearby figure dot to hide.
    */
+  /** Where a sign's origin goes: the surface's middle, or right-aligned under the resting spot. */
+  private signOrigin(sign: { assign: Map<number, Point>; pitch: number }): { x: number; y: number } {
+    if (this.signPlacement === 'center') return { x: 0, y: 0 };
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of sign.assign.values()) {
+      lo = Math.min(lo, t.x);
+      hi = Math.max(hi, t.x);
+    }
+    if (!Number.isFinite(lo)) return { x: this.rest.x, y: this.rest.y };
+    const half = this.view.w / 2 - 0.4;
+    // Right edge level with the ball's right edge; then pulled back inside the surface if need be.
+    let x = this.rest.x + 0.9 - hi * sign.pitch;
+    x = Math.min(x, half - hi * sign.pitch);
+    x = Math.max(x, -half - lo * sign.pitch);
+    return { x, y: this.rest.y };
+  }
+
   private signAssignment(key: string): { assign: Map<number, Point>; hidden: Map<number, Point>; pitch: number } {
     if (this.signCache?.text === key) return this.signCache;
     const id = key.startsWith('#') ? key.slice(1) : null;

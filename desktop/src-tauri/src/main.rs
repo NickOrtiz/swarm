@@ -1,0 +1,327 @@
+// Swarm's menu bar app (M9.1, docs/DESKTOP.md): Mote lives behind its mark in the menu bar and, when
+// summoned, comes out onto a transparent layer over the screen.
+//
+// This is the desktop host adapter's native side. It owns the window, the menu bar item, the global
+// shortcuts and the cursor; the companion page (src/companion, with src/hosts/desktop/bridge.ts) owns
+// Mote. They exchange plain facts and commands only:
+//   shell → page   window.__swarmDesktop.cursor(x, y) and .command(name)
+//   page → shell   set_over_mote(over) and companion_status(status)
+//
+// Click-through: Tauri's is all or nothing, so while Mote is out the shell reports the cursor about
+// 30 times a second and the page says whether it is over Mote; the window takes clicks only then.
+// Dismissed or stopped, the window is hidden and nothing is reported.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+const MOTE: &str = "mote";
+const HABITAT: &str = "habitat";
+/// The page's dismiss settles in 600 ms; hide the window just after.
+const HIDE_AFTER: Duration = Duration::from_millis(650);
+
+/// What the menu shows, as the page reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Status {
+    summoned: bool,
+    stopped: bool,
+    wander: bool,
+    voice: bool,
+    captions: bool,
+}
+
+struct Shell {
+    status: Mutex<Status>,
+    toggle: MenuItem<Wry>,
+    wander: CheckMenuItem<Wry>,
+    voice: CheckMenuItem<Wry>,
+    captions: CheckMenuItem<Wry>,
+}
+
+/// Whether the overlay is showing (cursor reports run only then).
+static SHOWN: AtomicBool = AtomicBool::new(false);
+/// Whether the window currently takes clicks (the pointer is over Mote).
+static TAKING_CLICKS: AtomicBool = AtomicBool::new(false);
+
+/// The companion page, see-through, told it is in the desktop shell, starting tucked away.
+fn companion_url() -> WebviewUrl {
+    const QUERY: &str = "companion.html?transparent&desktop&dismissed";
+    if cfg!(debug_assertions) {
+        WebviewUrl::External(format!("http://127.0.0.1:5173/{QUERY}").parse().expect("dev URL"))
+    } else {
+        WebviewUrl::CustomProtocol(format!("tauri://localhost/{QUERY}").parse().expect("app URL"))
+    }
+}
+
+fn habitat_url() -> WebviewUrl {
+    if cfg!(debug_assertions) {
+        WebviewUrl::External("http://127.0.0.1:5173/".parse().expect("dev URL"))
+    } else {
+        WebviewUrl::App("index.html".into())
+    }
+}
+
+fn mote(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(MOTE)
+}
+
+/// Send the page a command (only names from a fixed list; never text from anywhere else).
+fn command(app: &AppHandle, name: &'static str) {
+    if let Some(w) = mote(app) {
+        let _ = w.eval(&format!("window.__swarmDesktop && window.__swarmDesktop.command('{name}')"));
+    }
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = mote(app) {
+        let _ = w.show();
+        SHOWN.store(true, Ordering::Relaxed);
+    }
+}
+
+fn hide(app: &AppHandle) {
+    SHOWN.store(false, Ordering::Relaxed);
+    if let Some(w) = mote(app) {
+        TAKING_CLICKS.store(false, Ordering::Relaxed);
+        let _ = w.set_ignore_cursor_events(true);
+        let _ = w.hide();
+    }
+}
+
+fn summon(app: &AppHandle) {
+    show(app);
+    command(app, "summon");
+}
+
+fn toggle(app: &AppHandle) {
+    let summoned = app.state::<Shell>().status.lock().map(|s| s.summoned).unwrap_or(false);
+    if summoned {
+        command(app, "dismiss");
+    } else {
+        summon(app);
+    }
+}
+
+/// Everything stops at once, and the overlay goes away without waiting for the page.
+fn privacy_stop(app: &AppHandle) {
+    command(app, "privacy-stop");
+    hide(app);
+}
+
+fn open_habitat(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(HABITAT) {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, HABITAT, habitat_url())
+        .title("Swarm — Habitat")
+        .inner_size(1280.0, 820.0)
+        .center()
+        .focused(true)
+        .build();
+}
+
+#[tauri::command]
+fn set_over_mote(window: WebviewWindow, over: bool) {
+    if window.label() != MOTE {
+        return;
+    }
+    let over = over && SHOWN.load(Ordering::Relaxed);
+    if TAKING_CLICKS.swap(over, Ordering::Relaxed) != over {
+        let _ = window.set_ignore_cursor_events(!over);
+    }
+}
+
+#[tauri::command]
+fn companion_status(app: AppHandle, status: Status) {
+    if std::env::var("MOTE_SELFTEST").is_ok() {
+        println!("STATUS {}", serde_json::to_string(&status).unwrap_or_default());
+    }
+    let shell = app.state::<Shell>();
+    if let Ok(mut s) = shell.status.lock() {
+        *s = status;
+    }
+    let _ = shell.toggle.set_text(match (status.summoned, status.stopped) {
+        (true, _) => "Dismiss Mote",
+        (false, true) => "Resume and summon Mote",
+        (false, false) => "Summon Mote",
+    });
+    let _ = shell.wander.set_checked(status.wander);
+    let _ = shell.voice.set_checked(status.voice);
+    let _ = shell.captions.set_checked(status.captions);
+    if status.summoned {
+        show(&app);
+    } else if status.stopped {
+        hide(&app);
+    } else {
+        // Dismissed from the page (its Hide button): let it settle, then hide if it is still away.
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(HIDE_AFTER);
+            let still_away = app.state::<Shell>().status.lock().map(|s| !s.summoned).unwrap_or(true);
+            if still_away {
+                hide(&app);
+            }
+        });
+    }
+}
+
+fn main() {
+    let toggle_key = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyM);
+    let stop_key = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT | Modifiers::ALT), Code::KeyM);
+
+    tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    if *shortcut == stop_key {
+                        privacy_stop(app);
+                    } else if *shortcut == toggle_key {
+                        toggle(app);
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![set_over_mote, companion_status])
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
+
+            // The overlay: the primary display's work area (below the menu bar), hidden until summoned.
+            let monitor = app.primary_monitor()?.expect("a display");
+            let scale = monitor.scale_factor();
+            let area = monitor.work_area();
+            let window = WebviewWindowBuilder::new(app, MOTE, companion_url())
+                .title("Mote")
+                .transparent(true)
+                .decorations(false)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .visible_on_all_workspaces(true)
+                .focused(false)
+                .visible(false)
+                .position(area.position.x as f64 / scale, area.position.y as f64 / scale)
+                .inner_size(area.size.width as f64 / scale, area.size.height as f64 / scale)
+                .build()?;
+            window.set_ignore_cursor_events(true)?;
+
+            // The menu.
+            let toggle_item = MenuItem::with_id(app, "toggle", "Summon Mote", true, Some("Cmd+Shift+M"))?;
+            let stop_item = MenuItem::with_id(app, "stop", "Privacy stop", true, Some("Alt+Cmd+Shift+M"))?;
+            let wander_item = CheckMenuItem::with_id(app, "wander", "Wander along the top", true, true, None::<&str>)?;
+            let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
+            let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
+            let ears_item = MenuItem::with_id(app, "ears", "Ears (needs native speech, coming)", false, None::<&str>)?;
+            let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &toggle_item,
+                    &stop_item,
+                    &PredefinedMenuItem::separator(app)?,
+                    &wander_item,
+                    &voice_item,
+                    &captions_item,
+                    &ears_item,
+                    &PredefinedMenuItem::separator(app)?,
+                    &habitat_item,
+                    &PredefinedMenuItem::separator(app)?,
+                    &quit_item,
+                ],
+            )?;
+            app.manage(Shell {
+                status: Mutex::new(Status { wander: true, voice: true, ..Status::default() }),
+                toggle: toggle_item,
+                wander: wander_item,
+                voice: voice_item,
+                captions: captions_item,
+            });
+            // Mote's mark (the ring and dot) as a template image: macOS tints it for light and dark menu bars.
+            TrayIconBuilder::with_id("mote")
+                .icon(tauri::include_image!("icons/tray.png"))
+                .icon_as_template(true)
+                .tooltip("Mote")
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(|app, event| {
+                    let state = |f: fn(&Status) -> bool| app.state::<Shell>().status.lock().map(|s| f(&s)).unwrap_or(false);
+                    match event.id().as_ref() {
+                        "toggle" => toggle(app),
+                        "stop" => privacy_stop(app),
+                        // Check items flip themselves when clicked; the page's status is the truth.
+                        "wander" => command(app, if state(|s| s.wander) { "wander-off" } else { "wander-on" }),
+                        "voice" => command(app, if state(|s| s.voice) { "voice-off" } else { "voice-on" }),
+                        "captions" => command(app, if state(|s| s.captions) { "captions-off" } else { "captions-on" }),
+                        "habitat" => open_habitat(app),
+                        "quit" => app.exit(0),
+                        _ => {}
+                    }
+                })
+                .build(app)?;
+
+            let shortcuts = app.global_shortcut();
+            shortcuts.register(toggle_key)?;
+            shortcuts.register(stop_key)?;
+
+            // MOTE_SELFTEST=1 runs summon → dismiss → summon → privacy stop → summon
+            // → quit by itself, printing the page's status and whether the overlay shows.
+            if std::env::var("MOTE_SELFTEST").is_ok() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let shown = |h: &AppHandle| mote(h).and_then(|w| w.is_visible().ok()).unwrap_or(false);
+                    let wait = |s| std::thread::sleep(Duration::from_secs(s));
+                    wait(6);
+                    println!("CHECK start shown={}", shown(&handle));
+                    // Can sound start without a click? (A fresh audio context reports "running" if so.)
+                    if let Some(w) = mote(&handle) {
+                        let _ = w.eval("window.__soundCheck = new AudioContext(); window.__soundCheck.resume()");
+                        wait(1);
+                        let _ = w.eval_with_callback("window.__soundCheck.state", |state| println!("CHECK sound without a click: {state}"));
+                        wait(1);
+                        let _ = w.eval("window.__soundCheck.close(); delete window.__soundCheck");
+                    }
+                    for (step, act) in [("summon", 0), ("dismiss", 1), ("summon again", 0), ("privacy stop", 2), ("summon after stop", 0)] {
+                        if act == 2 {
+                            privacy_stop(&handle);
+                        } else {
+                            toggle(&handle);
+                        }
+                        wait(3);
+                        println!("CHECK {step} shown={}", shown(&handle));
+                    }
+                    handle.exit(0);
+                });
+            }
+
+            // The click-through workaround: while Mote is out, tell the page where the cursor is.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(33));
+                if !SHOWN.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let (Some(w), Ok(cursor)) = (mote(&handle), handle.cursor_position()) else { continue };
+                let (Ok(pos), Ok(scale)) = (w.outer_position(), w.scale_factor()) else { continue };
+                let x = (cursor.x - pos.x as f64) / scale;
+                let y = (cursor.y - pos.y as f64) / scale;
+                let _ = w.eval(&format!("window.__swarmDesktop && window.__swarmDesktop.cursor({x:.1}, {y:.1})"));
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Mote's menu bar app");
+}
