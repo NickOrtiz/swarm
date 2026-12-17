@@ -488,6 +488,8 @@ export class World implements LabWorld {
     this.guest?.reset();
     this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID] });
     this.body = new MoteBody(seed, this.tuning);
+    // Searching its own notes, Mote becomes a turning brain and the finders hop through it.
+    this.body.setSearchForm(brainPoints(this.body.particles.length));
     this.brandShown = null;
     this.brandAsk = null;
     this.body.setViewport(this.viewport.w, this.viewport.h);
@@ -2003,6 +2005,7 @@ export class World implements LabWorld {
   setTuning(t: TuningValues): void {
     this.tuning = sanitizeTuning(t, this.tuning);
     this.body.setTuning(this.tuning);
+    this.body.setSearchForm(brainPoints(this.body.particles.length)); // density may have changed
     this.runtime.setTimeScale(this.tuning.timing);
     this.changed();
   }

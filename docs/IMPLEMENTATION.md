@@ -1251,3 +1251,31 @@ Director request: can Mote become a turning 3D brain, for use when retrieving fr
 **Verified:** `tests/brain.test.ts` (8, with the detail layer: light only, no particles added, beads smaller and fainter than dots, pulses in 20–80% of frames and exactly repeatable, the switch): deterministic with a symmetric fissure and proportions; the body forms it with spare dots tucked away, a near and a far side, turning, then everyone back on release; prompt triggers, no logging; question phrasings not caught; privacy stop and sleep. Full suite 494 pass, 2 skipped. Smoke 122/122. Looked at in headless Chrome, from five angles and in the app.
 
 **Not verified / open:** how it looks to the director at full size and on the Stage (WebGL); whether 255 dots show enough folds; colour (it uses Mote's own colours). **Next, pending approval:** wire it into retrieving (finders hop inside the turning brain) and saving (a dot files itself into a fold), then propose the bible wording.
+
+## The brain in retrieval: searching its own notes (2026-12-16)
+
+Director request: wire the brain into the retrieval animation.
+
+- **Search form** (`MoteBody.setSearchForm(points)`; the World passes `brainPoints`): while Mote searches **its own notes** (local search, with finders), it becomes the turning brain. It comes in quickly (about 0.5 s), so even a short search shows it. It lets go when the answer starts being drawn into the centre (`highlightPull` > 0.15), or after the finders give up when nothing is found. It then fades a little faster than the asked-for brain.
+- **Searching outside its notes** (research, feelers) keeps Mote as itself. **Asking for the brain** ("brain mode") wins: it stays the brain through a search and after.
+- **Finders hop through the brain:** while it is up, their spots are the brain dots' live, turning places (`objPlace`), and only the brain's own dots are candidates, not tucked spares. The finders and the answer's dot never tuck away, even if they are spare dots. Hops are stored as dot ids, so a hop follows the turn.
+- **The answer:** the dot that holds the note is unchanged (same note, same dot). The finders gather and circle it on the brain, then it's drawn into the centre as the brain dissolves back into Mote.
+- **Thoughts fire:** while finders search through it (`object3DBusy`), the detail layer runs up to 5 pulse lanes with none skipped. Otherwise it stays quiet (2 lanes, some skipped).
+- **Fix:** a fold line whose dot has been pulled off the brain (a hopping finder, the answer) stretched across it as a long chord. Lines longer than 0.6 units are no longer drawn, as lines, beads or pulse paths.
+
+**Verified:** `tests/brain.test.ts` (6 new):
+- forms within 0.9 s, the finders stay visible and hop between brain dots, and it spans the brain;
+- more pulses while busy than when quiet;
+- found: gathers within 0.7 s while still the brain, drawn to the centre by 2 s, then back to Mote with every dot visible and no zoom;
+- nothing found: lets go after the finders give up;
+- an outside search never forms it;
+- asked-for brain stays.
+
+The existing finder, discovery and steady-light tests pass unchanged (they use a body without a search form, and the World one). Full suite 500 pass, 2 skipped; smoke 122/122. Headless Chrome, real typed questions:
+- "How do I fix a blurry canvas" (found): brain at 0.5 s, finders through it to 1.9 s, gather 2.3–2.7 s, dissolving 3.1–3.6 s, presenting at 4 s.
+- "What does array_merge…" (not found): the same, without the gather.
+
+**Not verified:** feel over time at full size; reduced motion visually (covered by the slower turn only).
+
+**Bible (director approved 2026-12-16, applied to `MOTE.md`):** Discovery wording:
+> "**Discovery:** searching its own notes, Mote becomes a slowly turning brain made of its dots; finders, a few bright dots, hop through its folds checking what it holds, while small signals run along them. When one finds it, the others gather and circle the dot holding the answer; the brain dissolves back into Mote as that dot is drawn into its centre, joined to related matches by brighter links. Searching outside its notes, feelers reach out and sweep; one comes back carrying the source. No camera moves. Real retrievals use actual source-linked dots."

@@ -593,6 +593,25 @@ export class MoteBody implements Embodiment, AudioReactive {
   private obj3dTurn = 0;
   /** Detail layer on a 3D object: beads along its lines and the occasional pulse (renderer only). */
   object3DDetail = true;
+  /** The shape Mote takes while searching its own notes (the brain), or null to search as itself. */
+  private searchForm: readonly Point3[] | null = null;
+  /** The search form is showing because of a search (not because it was asked for). */
+  private formShowing = false;
+  /** Each dot's place on the 3D object this step, from the centre (finders hop between these). */
+  private objPlace = new Map<number, { x: number; y: number }>();
+
+  /**
+   * The shape to take while searching its own notes: finders hop through it, and it dissolves as
+   * the answer is drawn into Mote's centre. Plain data in, like setObject3D; null turns it off.
+   */
+  setSearchForm(points: readonly Point3[] | null): void {
+    this.searchForm = points && points.length ? points.slice(0, this.particles.length) : null;
+  }
+
+  /** How busy the 3D object is: 1 while finders search through it (the detail layer fires more). */
+  get object3DBusy(): number {
+    return this.formShowing ? clamp01(this.lastPose.finders) * (1 - clamp01(this.lastPose.gather)) : 0;
+  }
 
   /**
    * Become a slowly turning 3D object made of Mote's own dots (body units around the centre,
@@ -681,7 +700,7 @@ export class MoteBody implements Embodiment, AudioReactive {
   private findersStart = 0;
   private findersWas = 0;
   /** Each finder's current hop: where it left from, the dot it is heading to, and which hop it is. */
-  private finderHops: { fx: number; fy: number; toId: number; n: number }[] = [];
+  private finderHops: { fromId: number; toId: number; n: number }[] = [];
   /** Where the dot that found it was (from the centre) when it stopped, so it holds there. */
   private foundAt: { x: number; y: number } | null = null;
 
@@ -831,12 +850,26 @@ export class MoteBody implements Embodiment, AudioReactive {
     // A mark (a brand's logo in Mote's dots) takes the place of any sign while it shows.
     const markWant = this.markWant > 0 && this.time < this.markAt ? 0 : this.markWant;
     this.markAmt += (markWant - this.markAmt) * Math.min(1, dt * (markWant > this.markAmt ? 2.8 : 2.2));
-    this.obj3dAmt += (this.obj3dWant - this.obj3dAmt) * Math.min(1, dt * (this.obj3dWant > this.obj3dAmt ? 1.8 : 2.2));
-    if (this.obj3dWant === 0 && this.obj3dAmt < 0.002) {
+    // Searching its own notes: take the search form while the finders look, and let it go as
+    // the answer is drawn into the centre. Searching outside (feelers) keeps Mote as itself.
+    const lp = this.lastPose;
+    const formWant = this.searchForm !== null && this.obj3dWant === 0 && lp.finders > 0.05 && lp.highlightPull < 0.15 && this.perf.intent.kind !== 'idle';
+    if (formWant && !this.formShowing && (this.obj3d === null || this.obj3d === this.searchForm)) {
+      if (this.obj3dAmt < 0.01) this.obj3dTurn = OBJ3D_START;
+      this.obj3d = this.searchForm;
+      this.obj3dRoles = null;
+      this.obj3dEdges = null;
+      this.formShowing = true;
+    } else if (!formWant && this.formShowing && this.obj3dWant > 0) this.formShowing = false; // asked for outright: it stays
+    const objWant = Math.max(this.obj3dWant, formWant && this.formShowing ? 1 : 0);
+    // The search form comes in quickly, so even a short search shows it.
+    this.obj3dAmt += (objWant - this.obj3dAmt) * Math.min(1, dt * (objWant > this.obj3dAmt ? (this.formShowing ? 3.2 : 1.8) : this.formShowing ? 3 : 2.2));
+    if (objWant === 0 && this.obj3dAmt < 0.002) {
       this.obj3dAmt = 0;
       this.obj3d = null;
       this.obj3dRoles = null;
       this.obj3dEdges = null;
+      this.formShowing = false;
     }
     if (this.markWant === 0 && this.markAmt < 0.002) {
       this.markAmt = 0;
@@ -1004,7 +1037,7 @@ export class MoteBody implements Embodiment, AudioReactive {
       this.obj3dTurn += OBJ3D_TURN * (reduced ? 0.25 : 1) * dt;
       objCos = Math.cos(this.obj3dTurn);
       objSin = Math.sin(this.obj3dTurn);
-    }
+    } else if (this.objPlace.size) this.objPlace.clear();
     // Heavy music: a ragged star whose spikes re-form (new angle, new lengths) on every beat.
     const spikes = clamp01(pose.spikes) * (reduced ? 0.3 : 1);
     const spikeSeed = reduced ? this.seed : (this.seed ^ Math.imul(this.beats + 1, 0x9e3779b1)) >>> 0;
@@ -1191,11 +1224,13 @@ export class MoteBody implements Embodiment, AudioReactive {
           const y2 = q.y * OBJ3D_TIP_COS - z1 * OBJ3D_TIP_SIN;
           const z2 = q.y * OBJ3D_TIP_SIN + z1 * OBJ3D_TIP_COS;
           const persp = 1 / (1 - 0.18 * z2);
+          this.objPlace.set(p.id, { x: x1 * OBJ3D_SCALE * persp, y: -y2 * OBJ3D_SCALE * persp });
           tx2 = lerp(tx2, c.x + x1 * OBJ3D_SCALE * persp, objAmt);
           ty2 = lerp(ty2, c.y - y2 * OBJ3D_SCALE * persp, objAmt);
           p.depth = lerp(p.depth, Math.max(-1, Math.min(1, z2)), objAmt);
           visTarget = lerp(visTarget, 1, objAmt);
-        } else {
+        } else if (!(pose.finders > 0.001 && (this.finderIds.includes(p.id) || p.id === this.perf.highlightId))) {
+          // Spare dots tuck in and fade; finders and the answer's dot stay out and visible.
           tx2 = lerp(tx2, c.x + (tx2 - c.x) * 0.3, objAmt);
           ty2 = lerp(ty2, c.y + (ty2 - c.y) * 0.3, objAmt);
           visTarget = Math.min(visTarget, 1 - objAmt);
@@ -1838,21 +1873,25 @@ export class MoteBody implements Embodiment, AudioReactive {
    */
   private stepFinders(reduced: boolean): { x: number; y: number }[] {
     const n = this.particles.length;
+    // Where a dot is, from the centre: its home in the resting ball or, while Mote is a 3D
+    // object (the brain, searching its notes), its place on the turning object.
+    const objAmt = this.objPlace.size ? smooth(this.obj3dAmt) : 0;
     const spot = (id: number) => {
       const q = this.particles[id]!;
       const k = this.spreadFactor[id] ?? 1;
-      return { x: q.hx * k, y: q.hy * k };
+      const o = objAmt > 0 ? this.objPlace.get(id) : undefined;
+      return o ? { x: lerp(q.hx * k, o.x, objAmt), y: lerp(q.hy * k, o.y, objAmt) } : { x: q.hx * k, y: q.hy * k };
     };
+    // On the object, only its own dots are worth checking (spares are tucked away), and it is bigger.
+    const onObject = (id: number) => objAmt < 0.5 || this.objPlace.has(id);
+    const reachR = objAmt > 0.5 ? 2.2 : 1.05;
     const hopLen = FINDER_HOP_S * (reduced ? 1.8 : 1);
     return this.finderIds.map((id, k) => {
       const period = hopLen * (0.85 + 0.3 * hash01(k, this.seed ^ 0x51d));
       const tau = this.time - this.findersStart + (k / Math.max(1, this.finderIds.length)) * period;
       const hop = Math.floor(tau / period);
       let h = this.finderHops[k];
-      if (!h) {
-        const s = spot(id);
-        h = this.finderHops[k] = { fx: s.x, fy: s.y, toId: id, n: hop - 1 };
-      }
+      if (!h) h = this.finderHops[k] = { fromId: id, toId: id, n: hop - 1 };
       while (h.n < hop) {
         // Leave from where it was heading; pick the next spot: the candidate nearest a stride away.
         const from = spot(h.toId);
@@ -1862,19 +1901,19 @@ export class MoteBody implements Embodiment, AudioReactive {
           const cand = Math.floor(hash01(h.n * 6 + c + 1, (this.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0) * n) % n;
           const s = spot(cand);
           const err = Math.abs(Math.hypot(s.x - from.x, s.y - from.y) - (reduced ? 0.25 : 0.45));
-          if (err < bestErr && Math.hypot(s.x, s.y) < 1.05) {
+          if (err < bestErr && Math.hypot(s.x, s.y) < reachR && onObject(cand)) {
             bestErr = err;
             best = cand;
           }
         }
-        h.fx = from.x;
-        h.fy = from.y;
+        h.fromId = h.toId;
         h.toId = best;
         h.n++;
       }
       const u = smooth(Math.min(1, (tau / period - hop) / FINDER_TRAVEL));
+      const from = spot(h.fromId);
       const to = spot(h.toId);
-      return { x: lerp(h.fx, to.x, u), y: lerp(h.fy, to.y, u) };
+      return { x: lerp(from.x, to.x, u), y: lerp(from.y, to.y, u) };
     });
   }
 
