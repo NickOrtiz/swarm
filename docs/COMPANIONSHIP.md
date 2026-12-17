@@ -154,6 +154,34 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 51. **Device: no work now.** The cheap path later is a Raspberry Pi (or similar) running the static browser build in kiosk mode. No syncing between devices until there's a real need.
 52. Mote living in several places at once (M10.2) stays "later". It waits until desktop and familiarity have proved useful.
 
+### Continuity: desktop → camera → phone (M10.2 plan, director approved 2026-12-16)
+
+Mote isn't the window it's drawn in. It's state that one body at a time is lent: who it is, the current conversation, the running task, its mood, its favourites. Moving between places means passing that state over and playing an exit and an entrance.
+
+- **One home.** The menu bar app on the Mac holds the state, the notes and the conversation. Other places are bodies Mote visits, not copies.
+- **One body at a time.** Only one place shows Mote. A handoff passes the state and a baton. If a visiting body loses its connection, Mote comes home after a timeout. Never two Motes, never conflicting memories.
+- **Travel you can see.** Mote streams off one screen and streams in on the next, timed to feel like a trip (item 38's portal). It may carry something along: a running focus timer, the answer on show, the ball. The exits and entrances are new rituals: proposed, pending director review.
+- **What carries over:** the conversation, a running task, mood, favourites. **What never does:** camera frames, audio, or the notes themselves. A visiting body asks home and gets answers back. The camera rule holds: frames never leave the Mac.
+
+| Hop | Difficulty | How |
+|---|---|---|
+| Desktop → camera | Easy | Same Mac, same app. The Stage becomes a mode of the menu bar app rather than a separate page (today `stage.html` runs its own world). Mote leaves the overlay and enters the camera picture, which OBS already sends to calls |
+| Desktop → phone, at home | Medium | The Mac app serves a phone version over Wi-Fi; pair once with a QR code, and a token keeps others out. A home-screen web app: no app store, no hosted service |
+| Phone, away from home | Later | Needs a private route back to the Mac. Tailscale (already in ROADMAP's deferred list) would be the observed need that justifies it. No Swarm cloud service |
+
+**Expected limits (unverified):**
+- The phone shows Mote only while it's open; phones suspend web apps in the background.
+- Phone ears depend on that phone's on-device speech support; typing always works.
+- Phone camera AR is a separate later decision.
+- Which phone it is (iPhone or Android) still needs confirming.
+
+**Steps, each useful by itself:**
+1. Menu bar app (item 55).
+2. The Stage inside the app, with desktop ↔ camera hops. This proves the one-body rule and the travel animation on one machine, with no network.
+3. Saving Mote's state: M9.5 familiarity plus the conversation and running task.
+4. A phone version over Wi-Fi, with pairing and handoff.
+5. Away from home, only if it's actually wanted.
+
 ## K. Performance
 
 53. **Rendering:** the frame rate drops when idle (target 15–30 fps) and rendering pauses when hidden. CPU and memory are measured on the director's laptop (the 2020 Intel MacBook in `SPATIAL.md`) during the desktop spike. The proposal's numbers (under 2% idle CPU, for example) are targets, not promises. Ordinary autonomous behaviour makes no external requests.
