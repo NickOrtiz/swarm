@@ -106,6 +106,10 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 
 ## F. Desktop (C, M9.1)
 
+**Summoned mode (director decision, 2026-12-16).** The desktop app sits in the menu bar. Mote isn't on screen and doesn't render until you summon it (click the icon or press a global shortcut). It comes out onto a transparent layer over your screen and works with you there: questions, focus, tuner, notes, Iris. Dismiss sends it back into the icon. The menu offers summon/dismiss, quiet, ears, privacy stop, open the Habitat, Laboratory, quit. Pouring out of the icon and streaming back would be new rituals: proposed, pending director review. Always-on presence and window perching come later and depend on the 7-day test.
+
+**Shell risks:** ears use Chrome's on-device speech recognition (`processLocally`, `src/hosts/browser/speech.ts`) and the notes folder uses `showDirectoryPicker`. A Safari-engine shell (Tauri on macOS) almost certainly lacks both; Electron likely has the folder picker but probably not on-device speech. The likely fix is native adapters (Apple's on-device recognition; the shell's own file access). Unverified until the spike.
+
 31. **First, a throwaway spike on macOS** (the director's machine). No commitment to a shell. Cross-platform parity waits.
 32. **The spike answers:**
     - Can clicks pass through empty space while Mote itself stays clickable?
@@ -157,18 +161,17 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 
 ## L. Order and process
 
-55. **Order:**
-    1. M9.3 in the browser
-    2. 7-day companionship test
-    3. Desktop spike (M9.1)
-    4. Desktop build plus environment types (M9.1/M9.2)
-    5. Objects (M9.4)
-    6. Familiarity (M9.5)
-    7. Context events (M10.1; test events may start earlier)
-    8. Several places at once (M10.2)
+55. **Order (revised 2026-12-16, director decision: summoned menu bar app first):**
+    1. Browser prep for desktop: a companion view (Mote only, transparent background), "is this point on Mote?", keyboard controls for summon, dismiss, quiet and stop, a lower frame rate when idle, a baseline CPU and memory measurement
+    2. Desktop spike (M9.1), about a day, pass/fail numbers set in advance: a menu bar app (Tauri vs Electron) that summons and dismisses the companion view, lets clicks through around Mote, and checks whether ears (on-device speech) and the notes folder work in the shell
+    3. Menu bar app build (M9.1), plus native ears and notes adapters if the spike shows they're needed
+    4. M9.3 artificial life (may run alongside 1–3), then the 7-day test (it now judges staying out, not the summoned helper)
+    5. Environment types (M9.2), objects (M9.4), familiarity (M9.5)
+    6. Context events (M10.1; test events may start earlier)
+    7. Several places at once (M10.2)
 56. This document records the approved direction. Later decisions are added here with dates.
 57. The proposal's "read these docs first" instructions aren't repeated here; `AGENTS.md` covers them.
-58. **Smallest first step:** items 5–7, 13 and 14. A scored habit selector with three drives, novelty memory, Laboratory display, and the 8-hour simulated test, all inside the existing runtime.
+58. **Smallest first step (revised 2026-12-16):** the browser prep in item 55, step 1. M9.3 (items 5–7, 13, 14) may run alongside.
 
 ## Milestones
 
