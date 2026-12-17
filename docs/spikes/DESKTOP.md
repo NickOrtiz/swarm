@@ -63,12 +63,21 @@ CPU is % of one core; this Mac has 4.
 - **Electron is simpler where Tauri needs work:** real click-through with forwarded mouse moves, and a folder picker. Tauri needs the cursor workaround (built and costed here), a native folder adapter, and the private-API flag for transparency.
 - **Both need a native ears adapter.**
 
-**Recommendation, pending the hands-on checks:** Tauri, for the memory, if its cursor workaround feels right in use. If click-through feels laggy or unreliable in Tauri, choose Electron and accept about 400 MB.
+**First look (director, 2026-12-17):** the Tauri shell shows Mote and the ◍ menu bar item, and the motion looks smooth.
+
+**Decision (director, 2026-12-17): Tauri.** Chosen for its memory: about a third of Electron's.
+
+What the choice brings with it:
+- **Native code:** an ears adapter (Apple's on-device recognition) and a notes-folder adapter.
+- **Click-through:** the cursor workaround.
+- **Transparency:** the macOS private-API flag (no Mac App Store).
+
+Still to check by hand, in the real menu bar app: click-through feel, transparency, the shortcuts, fullscreen detection and permission prompts. If click-through turns out laggy or unreliable, Electron (about 400 MB) is the fallback.
 
 ## Trying the Tauri shell
 
 1. In the repo root: `pnpm dev`.
-2. In `spikes/desktop-tauri/src-tauri/`: `cargo run` (a few minutes the first time). `SWARM_WINDOW=strip cargo run` tries the smaller window.
+2. In `spikes/desktop-tauri/src-tauri/`: `cargo run` (a few minutes the first time). Use a terminal opened after Rust was installed (or run `source ~/.cargo/env` first); an older one says `command not found: cargo`. `SWARM_WINDOW=strip cargo run` tries the smaller window.
 3. Do the same checks as for Electron below, except the fullscreen menu item, which only the Electron shell has. Quit from the ◍ menu.
 
 ## Trying the Electron shell

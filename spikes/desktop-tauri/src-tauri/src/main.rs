@@ -46,6 +46,10 @@ const INSTALL: &str = r#"
       getUserMedia: Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
       reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
       companion: Boolean(window.swarmCompanion),
+      state: window.swarm ? window.swarm.snapshot().state : null,
+      summoned: window.swarmCompanion ? window.swarmCompanion.isSummoned() : null,
+      drawnBounds: window.swarmCompanion ? window.swarmCompanion.bounds() : null,
+      viewport: [innerWidth, innerHeight, devicePixelRatio],
       userAgent: navigator.userAgent,
     };
     window.__TAURI_INTERNALS__.invoke('probe_result', { json: JSON.stringify(report) });
