@@ -190,7 +190,7 @@ Mote isn't the window it's drawn in. It's state that one body at a time is lent:
 ## L. Order and process
 
 55. **Order (revised 2026-12-16, director decision: summoned menu bar app first):**
-    1. Browser prep for desktop: a companion view (Mote only, transparent background), "is this point on Mote?", keyboard controls for summon, dismiss, quiet and stop, a lower frame rate when idle, a baseline CPU and memory measurement
+    1. Browser prep for desktop (**built 2026-12-16**, see `IMPLEMENTATION.md`, Companion view): a companion view (Mote only, transparent background), "is this point on Mote?", keyboard controls for summon, dismiss, quiet and stop, a lower frame rate when idle, a baseline CPU and memory measurement
     2. Desktop spike (M9.1), about a day, pass/fail numbers set in advance: a menu bar app (Tauri vs Electron) that summons and dismisses the companion view, lets clicks through around Mote, and checks whether ears (on-device speech) and the notes folder work in the shell
     3. Menu bar app build (M9.1), plus native ears and notes adapters if the spike shows they're needed
     4. M9.3 artificial life (may run alongside 1–3), then the 7-day test (it now judges staying out, not the summoned helper)

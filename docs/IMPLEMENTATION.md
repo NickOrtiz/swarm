@@ -1534,3 +1534,37 @@ Idea 4, last piece: when an answer comes from a found note, Mote points at its s
 Headless Chrome: a dotted line from Mote to the panel's edge, toward the source card. Full suite 586 pass; smoke 122/122.
 
 **Not verified:** how readable it is at a distance. It's subtle by design (9 dots).
+
+## Companion view: browser prep for the menu bar app (2026-12-16, branch `companion-view`)
+
+Step 1 of the revised order in `COMPANIONSHIP.md` (item 55): get the browser build ready so the desktop spike tests only the shell.
+
+**Built**
+- **Companion view** (`companion.html`, `src/companion/`): Mote alone in the bottom-right corner, its own World over the same storage as the Habitat, following the Stage's pattern. The Habitat is unchanged. `?transparent` makes the page see-through (for a desktop shell or OBS); otherwise a dark stand-in for the desktop. Shows the newest answer (or the caption of what the dots show) in a small readable panel, an Ask box (`/`), indicators for listening, microphone and privacy stop (click to stop), and Ask / Hide / Stop buttons.
+- **Summon and dismiss.** H toggles. Dismiss puts Mote to sleep and stops drawing after it settles; sleep closes the microphone and stops listening, as everywhere. Esc is the privacy stop and here also tucks Mote away; summoning resumes. `?dismissed` starts tucked away behind a "Mote ●" pill that stands in for the menu bar icon.
+- **Is this point on Mote?** `hitPlan` / `planBounds` (`src/characters/mote/embodiment/hit.ts`) answer from the draw plan, so they match whatever shape is on screen; padding fills the gaps between dots; faint dots don't count. Presses off Mote go nowhere (`bindPointer`'s new `acceptPress`), as they'll pass through to the app below in the shell.
+- **Shell surface:** `window.swarmCompanion` = `summon`, `dismiss`, `privacyStop`, `hitTest(x, y)` (client coordinates; Mote's dots or any `.solid` control), `bounds()`, `isSummoned`.
+- **Lower frame rate when quiet** (`src/app/frame-rate.ts`, `startLoop`'s new `targetFps`): 60 fps when anything's happening and for 2.5 s after any input or state change; 30 fps while idle, in focus or tuning; 15 fps asleep, privacy-stopped, or quiet with reduced motion. Skipped time goes to the next tick, so the simulation never slows. Companion view only; the Habitat's loop is unchanged.
+- **Measurement:** `pnpm measure` (with `pnpm dev` running) compares the Habitat and the companion view in headless Chrome and checks the shell surface. `I` shows a live readout; `B` outlines Mote's hit area.
+
+**Baseline (headless Chrome on the director's Mac, 20 s after settling into idle; relative only, not Activity Monitor CPU)**
+
+| Page | Drawn fps | Main thread busy | Of which script | JS heap |
+|---|---:|---:|---:|---:|
+| Habitat | 60 | 22.6 % | 12.7 % | 4.8 MB |
+| Companion, summoned | 32 | 16.6 % | 11.8 % | 8.9 MB |
+| Companion, dismissed | 0 | 0.5 % | 0.0 % | 4.6 MB |
+
+**Finding:** halving the drawn frames cut main-thread time by about a quarter, but script time hardly moved. Most of the idle cost is the simulation, which steps on a fixed 1/120 s timestep however often frames are drawn. Bringing idle cost down further means simulating less while quiet (a coarser step or fewer moving dots when idle), which could change how breathing looks, so it's a director decision. Dismissed costs almost nothing, which is what summoned mode relies on.
+
+**Verified:** `pnpm check` (typecheck, 596 tests passing, including 10 new in `tests/companion.test.ts` for the hit test and frame-rate policy); `pnpm measure`: hit test takes Mote's middle and lets empty screen through; dismiss sleeps and stops drawing; summon wakes; privacy stop stops and tucks away at once; summon after it resumes. Screenshots checked by eye (idle, answering, dismissed).
+
+**Not verified / limitations**
+- No desktop shell yet: real click-through, a global shortcut and the menu bar icon are the spike's job. Headless numbers aren't real CPU.
+- Dismissing ends a running focus session or catch game, because sleep does (existing rule). Whether focus should keep going in the menu bar icon is a decision for the app build.
+- No quiet mode exists in the runtime yet (item 36 lists it in the menu); the companion has no Quiet button for now.
+- Push-to-talk isn't wired in the companion; ears (by name) and typing are.
+- Mote is drawn about 100 px across in a 260 px corner; size and placement are the director's call.
+- Pour-out and stream-back rituals are proposals, not built; summon and dismiss use the existing wake and sleep.
+
+**Next smallest step:** the desktop spike (item 55, step 2): a throwaway Electron and Tauri shell each loading `companion.html?transparent&dismissed`, toggling click-through with `swarmCompanion.hitTest`, a menu bar icon and global shortcut calling `summon` / `dismiss`, and checks of ears and the notes folder; pass/fail numbers agreed first.

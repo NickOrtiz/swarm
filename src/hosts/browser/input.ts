@@ -7,6 +7,8 @@
 export function bindPointer(
   el: HTMLElement,
   emit: (p: { kind: 'move' | 'down' | 'up' | 'leave'; t: number; x: number; y: number }) => void,
+  /** Optional: refuse a press (it then goes nowhere), e.g. a click that should pass through to the app below. */
+  acceptPress?: (clientX: number, clientY: number) => boolean,
 ): () => void {
   const norm = (ev: PointerEvent) => {
     const r = el.getBoundingClientRect();
@@ -17,6 +19,7 @@ export function bindPointer(
   const move = (ev: PointerEvent) => emit({ kind: 'move', t: ev.timeStamp, ...norm(ev) });
   const press = (ev: PointerEvent) => {
     if (ev.button !== 0) return;
+    if (acceptPress && !acceptPress(ev.clientX, ev.clientY)) return;
     down = true;
     try {
       el.setPointerCapture(ev.pointerId);

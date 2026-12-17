@@ -1,0 +1,336 @@
+import '@fontsource/space-grotesk/400.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import './companion.css';
+import { World } from '../app/world';
+import { pickFrameRate } from '../app/frame-rate';
+import { DEFAULT_PALETTE, DEFAULT_TUNING, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type MotePlan } from '../characters/mote';
+import { CanvasSurface } from '../hosts/browser/canvas';
+import { h } from '../hosts/browser/dom';
+import { bindPointer, bindShortcuts } from '../hosts/browser/input';
+import { startLoop } from '../hosts/browser/loop';
+import { SoundPlayer } from '../hosts/browser/sound-player';
+import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
+import { MicrophoneSource } from '../hosts/browser/microphone';
+import { onDeviceListener } from '../hosts/browser/speech';
+import { loadFixtureVault } from '../app/fixture-vault';
+import { LocalInbox } from '../app/inbox';
+import { localMarks } from '../culture/brand-marks';
+import { wikipedia } from '../hosts/browser/wikipedia';
+import { fetchReleases } from '../hosts/browser/github';
+
+/**
+ * Companion view (COMPANIONSHIP.md, item 55 step 1): Mote alone in a corner,
+ * for the menu bar app to show over the desktop. Composition root, like the
+ * Stage: its own World over the same storage as the Habitat.
+ *
+ * - `?transparent`: see-through page (what a desktop shell or OBS loads).
+ * - `?dismissed`: start tucked away, as if in the menu bar; H or the pill summons.
+ * - `?stats`: frame rate and memory readout (also I).
+ *
+ * Summon wakes Mote and starts drawing. Dismiss (H) puts it to sleep and stops
+ * drawing; sleep also closes the microphone and stops listening, as it does
+ * everywhere. Esc is the privacy stop, and here it also dismisses.
+ *
+ * `window.swarmCompanion` is the surface a desktop shell talks to: summon,
+ * dismiss, and `hitTest(x, y)` so clicks off Mote can pass through.
+ */
+const storage = safeStorage();
+const params = new URLSearchParams(location.search);
+const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const saved = sanitizeTuning(parseJson(storage.getItem('swarm.mote.tuning.current.v2')), DEFAULT_TUNING);
+const voicePlayer = new SoundPlayer();
+const world = new World({
+  seed: Number(params.get('seed') ?? 1) >>> 0,
+  tuning: prefersReduced ? { ...saved, reducedMotion: true } : { ...saved },
+  storage,
+  voiceOutput: voicePlayer,
+  speechOutput: new BrowserSpeech(),
+  openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
+  openListener: onDeviceListener(),
+  brandMarks: localMarks(),
+  knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
+});
+
+if (params.has('transparent')) document.documentElement.classList.add('transparent');
+
+// ── layout ──────────────────────────────────────────────────────────────────
+const root = document.getElementById('companion')!;
+const canvas = h('canvas', { id: 'mote', role: 'img', 'aria-label': `${world.characterName}, your companion` });
+const who = h('span', { class: 'who' });
+const replyText = h('span');
+const reply = h('div', { class: 'reply solid', role: 'status', 'aria-live': 'polite', hidden: true }, who, replyText);
+const input = h('input', { type: 'text', 'aria-label': `Ask ${world.characterName}`, placeholder: `Ask ${world.characterName}…`, autocomplete: 'off' });
+const ask = h('form', { class: 'ask solid', hidden: true }, input);
+const chipListening = h('button', { class: 'chip solid listening', type: 'button', title: 'Listening for its name. Click to stop.', hidden: true }, 'listening');
+const chipMic = h('button', { class: 'chip solid mic', type: 'button', title: 'Microphone on. Click to stop.', hidden: true }, 'mic on');
+const chipStopped = h('span', { class: 'chip solid stopped', hidden: true }, 'privacy stop (P resumes)');
+const chips = h('div', { class: 'chips' }, chipListening, chipMic, chipStopped);
+const tools = h(
+  'div',
+  { class: 'tools solid', role: 'toolbar', 'aria-label': 'Companion controls' },
+  h('button', { type: 'button', title: 'Ask (/)', onclick: () => openAsk() }, 'Ask'),
+  h('button', { type: 'button', title: 'Hide (H)', onclick: () => dismiss() }, 'Hide'),
+  h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
+);
+const dock = h('div', { class: 'dock' }, reply, ask, chips, canvas, tools);
+const summonPill = h('button', { class: 'summon solid', type: 'button', title: 'Summon (H)', onclick: () => summon() }, `${world.characterName} ●`);
+const stats = h('div', { class: 'stats solid', hidden: !params.has('stats') });
+const boundsBox = h('div', { class: 'bounds', hidden: true });
+root.append(dock, summonPill, stats, boundsBox);
+
+// ── drawing ─────────────────────────────────────────────────────────────────
+// Resizing a canvas clears it: draw again at once (once the surface exists), so no frame is ever empty.
+let ready = false;
+const surface = new CanvasSurface(canvas, (w, hgt) => {
+  world.setViewport(w, hgt);
+  if (ready) draw();
+});
+ready = true;
+let lastPlan: MotePlan | null = null;
+let drawMs = 0;
+function draw(): void {
+  const t0 = performance.now();
+  const plan = planMote(world.body, surface.width, surface.height, DEFAULT_PALETTE, { shadow: false });
+  surface.ctx.clearRect(0, 0, surface.width, surface.height);
+  drawPlan(surface.ctx, plan);
+  lastPlan = plan;
+  drawMs += (performance.now() - t0 - drawMs) * 0.1;
+}
+
+// ── is this point on Mote? ──────────────────────────────────────────────────
+const hitPad = () => Math.max(10, unitPx(surface.width, surface.height) * 0.3);
+/** Client coordinates. True over Mote's dots or any solid control; false means "let it through". */
+function hitTest(x: number, y: number): boolean {
+  if (summoned === false) return document.elementFromPoint(x, y)?.closest('.summon') != null;
+  if (document.elementFromPoint(x, y)?.closest('.solid')) return true;
+  if (!lastPlan) return false;
+  const r = canvas.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+  return hitPlan(lastPlan, x - r.left, y - r.top, hitPad());
+}
+/** Mote's padded bounds in client coordinates, or null when nothing shows. */
+function bounds(): { x: number; y: number; w: number; h: number } | null {
+  if (!lastPlan || !summoned) return null;
+  const b = planBounds(lastPlan, hitPad());
+  if (!b) return null;
+  const r = canvas.getBoundingClientRect();
+  return { x: b.x + r.left, y: b.y + r.top, w: b.w, h: b.h };
+}
+
+// ── input ───────────────────────────────────────────────────────────────────
+let lastInputAt = performance.now();
+const touched = () => (lastInputAt = performance.now());
+let overMote = false;
+window.addEventListener('pointermove', (ev) => {
+  touched();
+  overMote = hitTest(ev.clientX, ev.clientY);
+  canvas.classList.toggle('over', overMote && !(ev.target as Element).closest?.('.solid'));
+});
+window.addEventListener('keydown', touched);
+// Presses off Mote go nowhere: in the desktop shell they reach the app underneath instead.
+bindPointer(canvas, (p) => world.pointer(p), (x, y) => hitTest(x, y));
+
+function openAsk(): void {
+  if (!summoned) summon();
+  ask.hidden = false;
+  input.focus();
+}
+function closeAsk(): void {
+  input.value = '';
+  ask.hidden = true;
+  input.blur();
+}
+ask.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const text = input.value.trim();
+  if (!text) return closeAsk();
+  const err = world.submitPrompt(text, 'typed');
+  if (err) showReply(world.characterName, err);
+  closeAsk();
+});
+input.addEventListener('blur', () => {
+  if (!input.value.trim()) ask.hidden = true;
+});
+
+chipListening.addEventListener('click', () => world.setNameListening(false));
+chipMic.addEventListener('click', () => world.stopAudio());
+
+bindShortcuts({
+  '/': { label: 'ask', down: () => openAsk() },
+  h: { label: 'hide / summon', down: () => (summoned ? dismiss() : summon()) },
+  Escape: { label: 'privacy stop (and hide)', down: () => privacyStop() },
+  p: { label: 'resume', down: () => world.dispatch({ type: 'privacy.resume' }) },
+  '.': { label: 'pause', down: () => world.setPaused(!world.paused) },
+  v: { label: 'voice', down: () => void setVoice(!world.voiceEnabled) },
+  f: { label: 'focus 25 min (again: stop)', down: () => (world.play.timer.current?.kind === 'focus' ? world.play.stopTimer() : world.play.startTimer('focus', 25 * 60_000)) },
+  m: { label: 'reduced motion', down: () => world.setTuning({ ...world.getTuning(), reducedMotion: !world.getTuning().reducedMotion }) },
+  i: { label: 'stats', down: () => (stats.hidden = !stats.hidden) },
+  b: { label: 'hit bounds', down: () => (boundsBox.hidden = !boundsBox.hidden) },
+});
+
+async function setVoice(on: boolean): Promise<void> {
+  if (on) await voicePlayer.enable();
+  else await voicePlayer.disable();
+  world.setVoiceEnabled(on);
+}
+
+// ── readable text: the newest answer, or the caption of what the dots show ──
+let replyTimer = 0;
+function showReply(speaker: string, text: string): void {
+  who.textContent = speaker;
+  replyText.textContent = text;
+  reply.hidden = false;
+  clearTimeout(replyTimer);
+  replyTimer = window.setTimeout(() => (reply.hidden = true), 30_000);
+}
+let shownEntry = -1;
+world.onConversation(() => {
+  const last = [...world.conversation].reverse().find((e) => e.role === 'character');
+  if (last && last.id !== shownEntry) {
+    shownEntry = last.id;
+    showReply(last.speaker ?? world.characterName, last.text);
+  }
+});
+world.onText((text, kind) => {
+  if (kind === 'cancel' || !text) return;
+  // Particle messages (signs, symbols) always get a readable line.
+  if (reply.hidden) showReply(world.characterName, text);
+});
+
+// ── indicators ──────────────────────────────────────────────────────────────
+function refresh(): void {
+  const s = world.snapshot();
+  chipListening.hidden = !world.nameListening.active;
+  const src = world.audioStatus.source;
+  chipMic.hidden = !src || src === 'synthetic';
+  chipStopped.hidden = s.state !== 'stopped';
+  chips.hidden = chipListening.hidden && chipMic.hidden && chipStopped.hidden;
+  document.documentElement.classList.toggle('reduced', Boolean(world.getTuning().reducedMotion));
+}
+world.onChange(refresh);
+setInterval(refresh, 500);
+
+// ── summon and dismiss ──────────────────────────────────────────────────────
+let summoned = !params.has('dismissed');
+let stopLoop: (() => void) | null = null;
+let hideTimer = 0;
+let frames = 0;
+let fpsShown = 0;
+let fpsSince = performance.now();
+let target = 60;
+
+function run(): void {
+  if (stopLoop) return;
+  stopLoop = startLoop(
+    (dt) => {
+      world.tick(dt);
+      draw();
+      frames++;
+    },
+    100,
+    {
+      targetFps: () => {
+        const s = world.snapshot();
+        target = pickFrameRate({
+          state: s.state,
+          sinceInputMs: performance.now() - lastInputAt,
+          sinceStateMs: s.now - s.stateSince,
+          reducedMotion: Boolean(world.getTuning().reducedMotion),
+        });
+        return target;
+      },
+    },
+  );
+}
+function halt(): void {
+  stopLoop?.();
+  stopLoop = null;
+}
+
+function summon(): void {
+  clearTimeout(hideTimer);
+  if (world.snapshot().state === 'stopped') world.dispatch({ type: 'privacy.resume' });
+  summoned = true;
+  document.body.classList.remove('dismissed');
+  run();
+  touched();
+  world.dispatch({ type: 'command.wake' });
+}
+/** Sleep, then stop drawing once it has settled. Sleep closes the mic and stops listening. */
+function dismiss(): void {
+  if (!summoned) return;
+  summoned = false;
+  closeAsk();
+  reply.hidden = true;
+  world.dispatch({ type: 'command.sleep' });
+  document.body.classList.add('dismissed');
+  hideTimer = window.setTimeout(halt, 600);
+}
+/** Privacy stop: everything stops at once, and Mote tucks away. Summoning resumes. */
+function privacyStop(): void {
+  world.dispatch({ type: 'privacy.stop' });
+  summoned = false;
+  closeAsk();
+  reply.hidden = true;
+  document.body.classList.add('dismissed');
+  clearTimeout(hideTimer);
+  halt();
+}
+
+// ── stats readout ───────────────────────────────────────────────────────────
+setInterval(() => {
+  const now = performance.now();
+  fpsShown = (frames * 1000) / (now - fpsSince);
+  frames = 0;
+  fpsSince = now;
+  boundsBox.hidden = boundsBox.hidden || !summoned;
+  const b = bounds();
+  if (b && !boundsBox.hidden) Object.assign(boundsBox.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+  if (stats.hidden) return;
+  const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+  stats.textContent = [
+    `state   ${world.snapshot().state}${summoned ? '' : ' (dismissed)'}`,
+    `fps     ${fpsShown.toFixed(0)} (target ${stopLoop ? target : 0})`,
+    `draw    ${drawMs.toFixed(2)} ms`,
+    `heap    ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : 'n/a'}`,
+    `on mote ${overMote ? 'yes' : 'no'}`,
+  ].join('\n');
+}, 500);
+
+// Timers keep wall-clock time, also while dismissed.
+world.play.restore();
+setInterval(() => world.play.pollTimer(), 1000);
+
+// The surface a desktop shell talks to (a preload bridge, later).
+const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned };
+Object.assign(window, { swarmCompanion: api });
+if (import.meta.env.DEV) Object.assign(window, { swarm: world });
+
+if (summoned) {
+  run();
+  setTimeout(() => world.dispatch({ type: 'command.wake' }), 500);
+} else {
+  document.body.classList.add('dismissed');
+  draw();
+}
+refresh();
+
+function parseJson(s: string | null): unknown {
+  try {
+    return s ? JSON.parse(s) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeStorage() {
+  try {
+    const k = '__swarm_probe__';
+    localStorage.setItem(k, '1');
+    localStorage.removeItem(k);
+    return localStorage;
+  } catch {
+    const mem = new Map<string, string>();
+    return { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  }
+}
