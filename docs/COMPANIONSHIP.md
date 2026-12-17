@@ -118,7 +118,12 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
     - What does checking window positions repeatedly cost? (macOS has no window-move events.)
     - Can fullscreen and presentations be detected? (Probably only by guessing from the window list.)
     - What are idle CPU and memory with Mote running?
-33. **Tauri or Electron is chosen from the spike results.** Expectation, unverified: selective click-through favours Electron (it can let clicks through while still tracking the mouse). Tauri's click-through is all or nothing, and its transparent windows on macOS need a private-API flag.
+33. **Tauri or Electron is chosen from the spike results.** **Decision (director, 2026-12-17): Tauri.** The spike (PR #14, `docs/spikes/DESKTOP.md`, on that branch) found:
+    - **Memory:** Tauri uses about a third of Electron's (about 115 MB against 400 MB summoned).
+    - **CPU:** about half a core while summoned in either shell. That cost is Mote's page, not the shell, so it has to come down in the page.
+    - **What Tauri needs:** a cursor workaround for click-through (built and measured), a private-API flag for transparency, and native adapters for ears and the notes folder.
+
+    Electron remains the fallback if click-through feels wrong in use.
 34. **No special macOS permissions.** Window *positions* only, never titles, so no Screen Recording prompt. No Input Monitoring.
 35. **A desktop host adapter owns all native code.** It gives the runtime plain rectangles and events. Mote never knows a surface is a window. Native handles stay inside the adapter.
 36. **First desktop demo:**
