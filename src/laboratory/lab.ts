@@ -325,6 +325,52 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     ),
     kLast,
   );
+  // ── display library (gallery): preview each display; approval is recorded in code ──
+  const kinds = ['all', ...new Set(world.displays.map((d) => d.kind))];
+  const kindSel = h('select', { 'aria-label': 'Show displays of kind' }, ...kinds.map((k) => h('option', { value: k }, k)));
+  const galleryList = h('div', { class: 'gallery' });
+  const galleryInfo = h('p', { class: 'sub mono', role: 'status' });
+  const stopGallery = h('button', { type: 'button', onclick: () => world.stopDisplayPreview() }, '■ Stop preview');
+  const renderGallery = () => {
+    const pick = kindSel.value;
+    galleryList.replaceChildren(
+      ...world.displays
+        .filter((d) => pick === 'all' || d.kind === pick)
+        .map((d) =>
+          h(
+            'div',
+            { class: `gallery-item${world.displayPreviewing === d.id ? ' on' : ''}` },
+            h(
+              'button',
+              {
+                type: 'button',
+                title: `${d.text}\nProvenance: ${d.provenance}\nReduced motion: ${d.reducedMotion}\nTags: ${d.tags.join(', ')}`,
+                onclick: () => (galleryInfo.textContent = world.previewDisplay(d.id) ?? `${d.label}: ${d.text}`),
+              },
+              d.label,
+            ),
+            h('span', { class: `badge status-${d.status}` }, d.status === 'approved' && d.decided ? `approved ${d.decided}` : d.status),
+            h('span', { class: 'sub' }, d.kind),
+          ),
+        ),
+    );
+    stopGallery.disabled = world.displayPreviewing === null;
+  };
+  kindSel.addEventListener('change', renderGallery);
+  const gallery = section(
+    'Display library',
+    h('p', { class: 'sub' }, 'Everything the dots can become. Click to preview (mock: nothing is searched or saved). Hover for the readable text, provenance and reduced-motion behaviour. Approval is a dated change in the library, made by the director.'),
+    h('div', { class: 'row' }, kindSel, stopGallery),
+    galleryList,
+    galleryInfo,
+  );
+  let galleryShown: string | null | undefined;
+  const refreshGallery = () => {
+    if (world.displayPreviewing === galleryShown) return;
+    galleryShown = world.displayPreviewing;
+    renderGallery();
+  };
+
   // ── Iris (guest character) ───────────────────────────────────────────────
   const irisSel = h('select', { 'aria-label': 'When Iris speaks up' }, h('option', { value: 'gaps' }, 'when notes come up short'), h('option', { value: 'all' }, 'after every search'), h('option', { value: 'off' }, 'only when asked'));
   irisSel.value = world.irisMode;
@@ -525,6 +571,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     voidSection,
     seasons,
     proposals,
+    gallery,
     audio,
     voiceLab?.el ?? '',
     presets,
@@ -534,6 +581,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
 
   const refresh = () => {
     refreshKnowledge();
+    refreshGallery();
     const s = world.snapshot();
     stState.value = s.state;
     stIntent.value = s.current ? `${s.current.kind}${s.current.variant ? ` · ${s.current.variant}` : ''}` : '—';

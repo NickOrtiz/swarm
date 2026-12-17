@@ -1279,3 +1279,48 @@ The existing finder, discovery and steady-light tests pass unchanged (they use a
 
 **Bible (director approved 2026-12-16, applied to `MOTE.md`):** Discovery wording:
 > "**Discovery:** searching its own notes, Mote becomes a slowly turning brain made of its dots; finders, a few bright dots, hop through its folds checking what it holds, while small signals run along them. When one finds it, the others gather and circle the dot holding the answer; the brain dissolves back into Mote as that dot is drawn into its centre, joined to related matches by brighter links. Searching outside its notes, feelers reach out and sweep; one comes back carrying the source. No camera moves. Real retrievals use actual source-linked dots."
+
+## Saving: the note is filed into the brain (2026-12-16, approved)
+
+Director request: try out the save animation. It replaces the plain ripple when a note is saved (`saveProposal` → `body.fileAway(knowledgeDot(noteId))`).
+
+- **Waits for a quiet moment:** awake, idle, no sign or logo showing, not searching, no asked-for brain. It never interrupts an answer being presented. If no quiet moment comes within 20 s (asleep, busy), the save still shows, as the old ripple. With no search form, it is the ripple, as before.
+- **Timeline (about 2.6 s):**
+  - **0–0.45 s:** the brain forms and the note's dot comes in at the front, centre, glowing in the accent colour and nearest the viewer.
+  - **0.45–1.35 s:** it arcs over the folds to its own place on the brain. A spare dot (one that isn't a brain dot) settles beside the brain dot nearest its home.
+  - **About 1.5 s:** it settles. A ripple runs out from it and signals burst along the folds (`object3DBusy`).
+  - **1.75–2.6 s:** the brain lets go.
+- **Same dot, same note:** it is the dot that will light up when the note is found again, so saving and finding are visibly the same place.
+
+**Verified:** `tests/brain.test.ts` (4 new):
+- the dot comes in at the front, nearest the viewer, settles among the brain's dots, the ripple and signals run, and everything is back after;
+- waits through a presented answer, then files;
+- asleep, it waits and then falls back to a ripple;
+- no search form gives a ripple.
+
+`tests/learning.test.ts`: saving files the note's own dot. Full suite 504 pass, 2 skipped. Headless Chrome frames: brain at 0.4 s, dot travelling 0.4–1.4 s, signals at 1.65 s, back to Mote by 2.6 s.
+
+**Not verified:** the feel at full size; whether the dot should be bigger while it travels.
+
+**Bible (director approved 2026-12-16, added to `MOTE.md` signature rituals):**
+> "**Filing away:** when a note is saved, Mote waits for a quiet moment, becomes the brain, and the note's dot travels in from the front and settles into its place in a fold; a ripple and small signals run out from it, and the brain dissolves back into Mote. It is the same dot that lights up when the note is found again."
+
+## Display library, gallery and model converter (2026-12-16)
+
+Director: "move forward" with tooling for more advanced shapes. Slice 2 of `docs/DISPLAYS.md`, plus a converter for 3D objects.
+
+- **Registry** (`src/characters/mote/displays.ts`): 6 faces (approved 2026-12-10), 17 signs (approved, in use before the library), 3D objects (brain and mug approved 2026-12-16), 2 rituals (discovery and filing approved 2026-12-16). The World adds local logos (status `local`). Status is code: approval is a dated, reviewed change.
+- **Gallery** (Laboratory → Display library): previews through the existing mock-preview path. Signs and faces are a preview step, objects use `showObject` for 10 s, logos `showBrand` for 7 s, discovery is `previewRetrieval`, filing is `fileAway` (awake and idle only). It ends on its own, with **Stop**, or with privacy stop. Nothing is logged. The Laboratory stays character-independent (`LabWorld.displays`, `previewDisplay`, `stopDisplayPreview`, `displayPreviewing`).
+- **3D objects generalised:** `World.showObject(id | null)` (the brain is one object). `objectPoints(id, budget)` serves the code-built brain or converted files (`embodiment/objects/*.json`, loaded with `import.meta.glob`, validated: finite, within ±1.5, at least 12 points).
+- **Converter** (`scripts/obj-to-points.mjs`): Wavefront `.obj` to points. Feature edges (dihedral angle over 40°, plus open borders) become evenly spaced line dots, grouped per connected wireframe so the body joins them as lines. About 20% area-weighted surface dots (seeded) hold the outline. Centred and scaled so the largest half-extent is 1. Deterministic.
+- **First object:** an original low-poly coffee mug (`models/mug.obj`): rims, base and a square-section handle become lines.
+
+**Verified:** `tests/displays.test.ts` (9):
+- registry: unique ids, every symbol covered, statuses, text, provenance and reduced motion on every entry;
+- objects load and fit the dots;
+- converter: a cube gives 12 edges as one wireframe on ±1; a fine cylinder keeps only its two rims; non-models are rejected; the committed mug JSON matches a fresh conversion;
+- World: a sign preview ends by itself with nothing logged; the object preview's 10 s and Stop; filing only when awake; unknown ids; privacy stop.
+
+Headless Chrome: the gallery lists 54 entries, and clicking Coffee mug turns Mote into a recognisable turning mug, with no errors.
+
+**Not verified / limits:** smooth sides carry no lines (no view-dependent silhouette yet). The gallery has no keyboard filter beyond the select. Logos only show in the gallery where the local mark files exist.

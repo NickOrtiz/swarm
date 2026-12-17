@@ -48,6 +48,19 @@ export interface LabStageTuning {
   reset(id: string): void;
 }
 
+/** One entry in the display gallery. Status is recorded in code by the director, never set here. */
+export interface LabDisplay {
+  id: string;
+  kind: string;
+  label: string;
+  text: string;
+  status: string;
+  decided?: string;
+  provenance: string;
+  reducedMotion: string;
+  tags: readonly string[];
+}
+
 export interface LabWorld {
   readonly characterName: string;
   readonly seed: number;
@@ -92,6 +105,11 @@ export interface LabWorld {
   startSyntheticTuner(): void;
   readonly moodStatus: { mood: string | null; beatsPerSecond: number; tiltDb: number };
   previewRetrieval(found: boolean, opts?: { searchMs?: number; readMs?: number; results?: number }): void;
+  /** The display library (docs/DISPLAYS.md): everything the character's body can become. */
+  readonly displays: ReadonlyArray<LabDisplay>;
+  readonly displayPreviewing: string | null;
+  previewDisplay(id: string): string | null;
+  stopDisplayPreview(): void;
   previewNextResult(): boolean;
   setMockWeather(condition: string | null): void;
   /** Iris, the swarm's status voice: when it speaks up, and asking it for a report. */

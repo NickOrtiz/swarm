@@ -22,6 +22,15 @@ const OBJ3D_TIP_COS = Math.cos(0.32);
 const OBJ3D_TIP_SIN = Math.sin(0.32);
 const OBJ3D_SCALE = 1.85;
 const OBJ3D_START = 1.2;
+/**
+ * Filing a saved note into the brain (seconds from the start): the brain forms, the note's dot
+ * comes in from the front, travels to its fold and settles (a ripple and signals run out), then
+ * the brain lets go. A save waits for a quiet moment, at most FILE_WAIT, so it never interrupts.
+ */
+const FILE_ARRIVE = 0.45;
+const FILE_SETTLE = 1.5;
+const FILE_RELEASE = 2.6;
+const FILE_WAIT = 20;
 /** Longest line between two object points (body units, before scaling): folds, not chords. */
 const OBJ3D_EDGE_MAX = 0.2;
 /** Gravity for a thrown body (body units/s²) and where its centre lands. */
@@ -610,7 +619,66 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   /** How busy the 3D object is: 1 while finders search through it (the detail layer fires more). */
   get object3DBusy(): number {
-    return this.formShowing ? clamp01(this.lastPose.finders) * (1 - clamp01(this.lastPose.gather)) : 0;
+    if (!this.formShowing) return 0;
+    const f = this.filing;
+    if (f) {
+      // Filing: signals burst out along the folds as the note settles in.
+      const t = this.time - f.start;
+      return t < FILE_SETTLE ? 0.25 : clamp01(1 - (t - FILE_SETTLE) / (FILE_RELEASE - FILE_SETTLE));
+    }
+    return clamp01(this.lastPose.finders) * (1 - clamp01(this.lastPose.gather));
+  }
+
+  // ── filing a saved note into the brain ──
+  private fileQueue: { id: number; at: number }[] = [];
+  private filing: { id: number; start: number } | null = null;
+
+  /**
+   * A note was saved: file its dot (the one that will light up when it's found again) into the
+   * search form, then let go. Waits for a quiet moment; without a search form it is a ripple.
+   */
+  fileAway(dotId: number): void {
+    if (!this.particles[dotId]) return;
+    if (!this.searchForm) return this.ripple(dotId);
+    this.fileQueue = [...this.fileQueue.filter((q) => q.id !== dotId), { id: dotId, at: this.time }].slice(-3);
+  }
+
+  /** The dot being filed into the brain right now, and how far (0..1, glowing while it travels), or null. */
+  get filingDot(): { id: number; amount: number } | null {
+    const f = this.filing;
+    if (!f) return null;
+    const t = this.time - f.start;
+    const amount = clamp01(t / FILE_ARRIVE) * (1 - clamp01((t - FILE_SETTLE) / (FILE_RELEASE - FILE_SETTLE)));
+    return amount > 0.01 ? { id: f.id, amount } : null;
+  }
+
+  /** For a dot that isn't on the brain (a spare): the brain dot nearest its home, to settle beside. */
+  private fileHome(id: number): number {
+    const p = this.particles[id]!;
+    let best = id;
+    let bestD = Infinity;
+    for (const [j] of this.objPlace) {
+      const q = this.particles[j]!;
+      const d = (q.hx - p.hx) ** 2 + (q.hy - p.hy) ** 2 + (q.hz - p.hz) ** 2;
+      if (j !== id && d < bestD) {
+        bestD = d;
+        best = j;
+      }
+    }
+    return best;
+  }
+
+  private stepFiling(): void {
+    if (this.filing && this.time - this.filing.start > FILE_RELEASE + 0.2) this.filing = null;
+    if (this.filing || !this.fileQueue.length) return;
+    // Never found a quiet moment (asleep, busy): the save still shows, as a ripple.
+    for (const q of this.fileQueue) if (this.time - q.at >= FILE_WAIT) this.ripple(q.id);
+    this.fileQueue = this.fileQueue.filter((q) => this.time - q.at < FILE_WAIT);
+    const lp = this.lastPose;
+    const quiet = this.perf.intent.kind === 'idle' && this.markAmt < 0.05 && lp.sign < 0.05 && lp.finders < 0.05 && this.obj3dWant === 0;
+    if (!quiet || !this.fileQueue.length) return;
+    const next = this.fileQueue.shift()!;
+    this.filing = { id: next.id, start: this.time };
   }
 
   /**
@@ -853,7 +921,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     // Searching its own notes: take the search form while the finders look, and let it go as
     // the answer is drawn into the centre. Searching outside (feelers) keeps Mote as itself.
     const lp = this.lastPose;
-    const formWant = this.searchForm !== null && this.obj3dWant === 0 && lp.finders > 0.05 && lp.highlightPull < 0.15 && this.perf.intent.kind !== 'idle';
+    this.stepFiling();
+    const filingWant = this.filing !== null && this.time - this.filing.start < FILE_SETTLE + 0.25;
+    if (this.filing && this.time - this.filing.start > FILE_SETTLE - 0.05 && this.time - this.filing.start < FILE_SETTLE) {
+      if (!this.ripples.some((r) => r.id === this.filing!.id && this.time - r.start < RIPPLE_LIFE)) this.ripple(this.filing.id);
+    }
+    const formWant = this.searchForm !== null && this.obj3dWant === 0 && ((lp.finders > 0.05 && lp.highlightPull < 0.15 && this.perf.intent.kind !== 'idle') || filingWant);
     if (formWant && !this.formShowing && (this.obj3d === null || this.obj3d === this.searchForm)) {
       if (this.obj3dAmt < 0.01) this.obj3dTurn = OBJ3D_START;
       this.obj3d = this.searchForm;
@@ -1229,7 +1302,7 @@ export class MoteBody implements Embodiment, AudioReactive {
           ty2 = lerp(ty2, c.y - y2 * OBJ3D_SCALE * persp, objAmt);
           p.depth = lerp(p.depth, Math.max(-1, Math.min(1, z2)), objAmt);
           visTarget = lerp(visTarget, 1, objAmt);
-        } else if (!(pose.finders > 0.001 && (this.finderIds.includes(p.id) || p.id === this.perf.highlightId))) {
+        } else if (!(pose.finders > 0.001 && (this.finderIds.includes(p.id) || p.id === this.perf.highlightId)) && p.id !== this.filing?.id) {
           // Spare dots tuck in and fade; finders and the answer's dot stay out and visible.
           tx2 = lerp(tx2, c.x + (tx2 - c.x) * 0.3, objAmt);
           ty2 = lerp(ty2, c.y + (ty2 - c.y) * 0.3, objAmt);
@@ -1340,6 +1413,22 @@ export class MoteBody implements Embodiment, AudioReactive {
           lumTarget *= 1 + 0.6 * pose.reach;
         }
       }
+      // Filing a saved note: its dot comes in at the front, glowing, arcs to its place on a fold
+      // and settles there (a ripple and signals run out from it).
+      if (this.filing && p.id === this.filing.id && obj) {
+        const t = this.time - this.filing.start;
+        const dest = this.objPlace.get(p.id) ?? this.objPlace.get(this.fileHome(p.id)) ?? { x: 0, y: 0 };
+        const front = { x: 0, y: -0.15 };
+        const travel = smooth(clamp01((t - FILE_ARRIVE) / (FILE_SETTLE - 0.15 - FILE_ARRIVE)));
+        const lift = 0.35 * Math.sin(Math.PI * travel); // a little arc over the folds
+        const x = lerp(front.x, dest.x, travel);
+        const y = lerp(front.y, dest.y, travel) - lift;
+        const k = smooth(clamp01(t / FILE_ARRIVE)) * (1 - smooth(clamp01((t - FILE_SETTLE) / 0.3)));
+        tx2 = lerp(tx2, c.x + x, k);
+        ty2 = lerp(ty2, c.y + y, k);
+        p.depth = lerp(p.depth, 1, k * (1 - travel)); // in front while it travels
+        visTarget = 1;
+      }
       // Finders hop from spot to spot through the body; the one that found it stops where it was.
       const fk = finderAt ? this.finderIds.indexOf(p.id) : -1;
       if (fk >= 0) {
@@ -1372,6 +1461,8 @@ export class MoteBody implements Embodiment, AudioReactive {
       if (gathered > 0) lumTarget = Math.max(lumTarget, 1 + 0.7 * gathered);
       // Finders stay bright while the rest of the body dims around them.
       if (fk >= 0) lumTarget = Math.max(lumTarget, 1 + 1.4 * pose.finders);
+      const filed = this.filing?.id === p.id ? this.filingDot : null;
+      if (filed) lumTarget = Math.max(lumTarget, 1 + 1.6 * filed.amount);
       if (vf.level > 0) lumTarget *= 1 + 0.35 * vf.level;
       if (leak) lumTarget *= 1 + 0.5 * enc;
       if (faceRole === 1) lumTarget *= 1 + 0.8 * smileAmt;

@@ -118,8 +118,12 @@ describe('world: learning loop (M6 gate)', () => {
     expect(reply.links![0]!.href).toBe(THEREMIN.url);
     expect(reply.proposal).toMatchObject({ noteId: 'inbox-theremin', status: 'proposed' });
     expect(w.vault!.index.notes.has('inbox-theremin')).toBe(false); // nothing written yet
+    const filed: number[] = [];
+    const fileAway = w.body.fileAway.bind(w.body);
+    w.body.fileAway = (id: number) => (filed.push(id), fileAway(id));
     expect(await w.saveProposal('inbox-theremin')).toBe('saved');
     expect(w.conversation.at(-1)!.text).toMatch(/Saved “Theremin” to Inbox\/inbox-theremin\.md/);
+    expect(filed).toEqual([w.body.knowledgeDot('inbox-theremin')]); // filed into the brain at the next quiet moment
 
     // New session, same storage: the note is retrieved locally; no research.
     const r2 = api(async () => THEREMIN);

@@ -77,6 +77,7 @@ Mote may briefly form a face and dissolve back. The faces are smile, sad, angry 
 - **Curious tilt:** body leans toward an input, then a few particles cautiously approach.
 - **Stray particle:** occasionally one dot wanders; Mote notices and gently retrieves it. Rare, never during important work.
 - **Discovery:** searching its own notes, Mote becomes a slowly turning brain made of its dots; finders, a few bright dots, hop through its folds checking what it holds, while small signals run along them. When one finds it, the others gather and circle the dot holding the answer; the brain dissolves back into Mote as that dot is drawn into its centre, joined to related matches by brighter links. Searching outside its notes, feelers reach out and sweep; one comes back carrying the source. No camera moves. Real retrievals use actual source-linked dots. (Director approved, 2026-12-16; the brain added to the 2026-12-12 wording.)
+- **Filing away:** when a note is saved, Mote waits for a quiet moment, becomes the brain, and the note's dot travels in from the front and settles into its place in a fold; a ripple and small signals run out from it, and the brain dissolves back into Mote. It is the same dot that lights up when the note is found again. (Director approved, 2026-12-16.)
 - **Musical awakening:** initial subtle pulse, then gradual dancing once music persists.
 - **Oops:** momentary collapse and regroup, followed by an honest error sign.
 - **Sleep:** gradually compact into a nearly motionless resting cluster.

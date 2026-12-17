@@ -392,6 +392,9 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   // Finders: in the accent colour and a little larger, so you can follow them as they search.
   const findAmt = Math.round(body.findersAmount * 10) / 10;
   const finding = findAmt > 0 ? new Set(body.finding) : null;
+  // A saved note being filed into the brain: its dot glows in the accent colour as it travels.
+  const filed = body.filingDot;
+  const fileAmt = filed ? Math.round(filed.amount * 10) / 10 : 0;
   for (const p of parts) {
     if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
     let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
@@ -408,13 +411,14 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), tk) : tones[ti]!;
     const finder = finding?.has(p.id) ?? false;
     const base_ = isNeedle ? needleRgb : guestRgb ? mix(own, guestRgb, Math.round(fAmt * 10) / 10) : own;
-    const rgb = finder ? mix(base_, palette.accent, findAmt) : base_;
+    const filing = fileAmt > 0 && p.id === filed!.id;
+    const rgb = finder ? mix(base_, palette.accent, findAmt) : filing ? mix(base_, palette.accent, fileAmt) : base_;
     // The needle glows in its own colour, like the neon dots.
     const neon = ti >= COOL_STEPS || isNeedle;
     // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
     const near = Math.max(-1, Math.min(1, p.depth));
     // The catch ball is one of Mote's own dots, drawn bigger so it reads as a ball.
-    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1) * (finder ? 1 + 1.1 * findAmt : 1);
+    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1) * (finder ? 1 + 1.1 * findAmt : 1) * (filing ? 1 + 1.6 * fileAmt : 1);
     alpha *= 0.72 + (0.28 * (near + 1)) / 2;
     const glowOn = look.glow > 0.01;
     dots.push({
