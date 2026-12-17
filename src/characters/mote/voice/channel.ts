@@ -1,5 +1,5 @@
 import type { ExpressionIntent, FocusPoint, HumorFrequency, IntentSink } from '../../../core';
-import { chainVoices, composeVoice, INTENT_MOODS, type VoiceKind, type VoiceMood, type VoiceSignature, type VoiceUtterance, type WordKind } from './voice';
+import { answerShape, chainVoices, composeVoice, INTENT_MOODS, type VoiceKind, type VoiceMood, type VoiceSignature, type VoiceUtterance, type WordKind } from './voice';
 
 /**
  * Mote's voice as a communication channel: it receives the same intents as the
@@ -263,6 +263,11 @@ export class MoteVoiceChannel implements IntentSink {
     if (choice.earcon) {
       // Always the same sound for the same outcome; now and then a little word after it.
       const sound = composeVoice(choice.kind, choice.mood, sig, earconSeed(`${choice.kind}:${choice.key}`), name);
+      // An answer: "here it is", then its gist babbled (its shape, never its words).
+      if (intent.kind === 'present' && intent.variant === 'answer' && !intent.verdict && intent.message) {
+        const gist = composeVoice('gist', INTENT_MOODS.gist, sig, seed, name, answerShape(intent.message));
+        return chainVoices(sound, gist, 140, `${sound.caption.replace(/\.$/, '')}, then ${gist.caption.slice(name.length + 1)}`);
+      }
       const w = wordFor(intent, roll(2));
       if (w && roll(3) < w.chance && now - this.lastWord >= WORD_COOLDOWN_MS) {
         this.lastWord = now;
