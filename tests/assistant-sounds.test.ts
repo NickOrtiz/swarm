@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { parseRequestResult, verdictOf, type ExpressionIntent } from '../src/core';
 import type { Utterance } from '../src/communication/sound';
 import { EARCONS, MoteVoiceChannel } from '../src/characters/mote/voice/channel';
-import { DEFAULT_SIGNATURE } from '../src/characters/mote/voice/voice';
+import { composeSyllables, DEFAULT_SIGNATURE, INTENT_MOODS } from '../src/characters/mote/voice/voice';
 import { performPose, verdictGesture, type PerformanceContext } from '../src/characters/mote/expressions/performances';
 import { MoteBody } from '../src/characters/mote';
 import { brainPoints } from '../src/characters/mote/embodiment/objects3d';
 import { makeRuntime } from './helpers';
 
+let ids = 0;
 const intent = (kind: ExpressionIntent['kind'], extra: Partial<ExpressionIntent> = {}): ExpressionIntent => ({
-  requestId: `r-${Math.random().toString(36).slice(2)}`,
+  requestId: `r-${++ids}`,
   kind,
   intensity: 0.6,
   ...extra,
@@ -101,10 +102,13 @@ describe('assistant sounds: the same sound for the same outcome, every time', ()
       return c.out[0]!.u;
     });
     expect(kinds.map((u) => u.kind)).toEqual(['mm-hm', 'uh-uh', 'uncertain']);
-    const last = (u: Utterance) => u.grains.filter((g) => g.wave !== 'noise').at(-1)!.hz;
-    const first = (u: Utterance) => u.grains.filter((g) => g.wave !== 'noise')[0]!.hz;
-    expect(last(kinds[0]!)).toBeGreaterThan(first(kinds[0]!)); // mm-HM rises
-    expect(last(kinds[1]!)).toBeLessThan(first(kinds[1]!)); // UH-uh falls
+    // The hum's own contour (a little word may follow it): the second syllable ends above or below the first.
+    const contour = (k: 'mm-hm' | 'uh-uh') => {
+      const [a, b] = composeSyllables(k, INTENT_MOODS[k], DEFAULT_SIGNATURE, 1);
+      return { start: a!.pitch[0]![1], end: b!.pitch.at(-1)![1] };
+    };
+    expect(contour('mm-hm').end).toBeGreaterThan(contour('mm-hm').start + 2); // mm-HM rises
+    expect(contour('uh-uh').end).toBeLessThan(contour('uh-uh').start - 2); // UH-uh falls
   });
 
   it('one right after another is not held back (thinking, then found it, a moment later)', () => {

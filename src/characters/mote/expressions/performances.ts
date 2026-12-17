@@ -728,9 +728,18 @@ function discoverPose(ctx: PerformanceContext): Pose {
 
 /** The figure to form for an intent: its sign text, else "#<symbol>" (smile is handled as a body formation). */
 function figureKey(intent: ExpressionIntent): string | null {
-  if (intent.caption) return intent.caption;
+  if (intent.caption) return isGlance(intent) ? `big:${intent.caption}` : intent.caption;
   if (intent.symbol && !isFaceSymbol(intent.symbol)) return `#${intent.symbol}`;
   return null;
+}
+
+/**
+ * A short fact at a glance ("3:42", "22°C", "40%", or YES / NO for a yes-or-no question): drawn
+ * at double size, so it reads from across a room. Other signs keep their approved size.
+ */
+export function isGlance(intent: ExpressionIntent): boolean {
+  const c = intent.caption ?? '';
+  return intent.kind === 'present' && c.length <= 5 && (/\d/.test(c) || (!!intent.verdict && (c === 'YES' || c === 'NO')));
 }
 
 /** Show a short response: little anticipation, pop the sign/symbol, hold with a happy bob, dissolve. */
