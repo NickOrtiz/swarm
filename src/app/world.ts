@@ -252,6 +252,9 @@ export class World implements LabWorld {
   /** A prop to show once the answer is done (an umbrella when rain is coming), and until when one is up. */
   private propNext: { id: string; object: string } | null = null;
   private propUp: { object: string; until: number } | null = null;
+  /** Where the newest source card is on the surface (the host measures it), and whether Mote points at it. */
+  private sourceAnchor: { x: number; y: number } | null = null;
+  private pointingSource = false;
   /** Notes the body has shown filing away (each gets the "filed" sound). */
   private filedSeen = 0;
   private hearing: { text: string; final: boolean; at: number } | null = null;
@@ -579,6 +582,11 @@ export class World implements LabWorld {
         // Answered a spoken question: with follow-ups on, listen a few seconds without the name.
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && e.to !== 'stopped' && e.to !== 'dormant') {
           this.followUntil = this.followUpOn && this.lastVia === 'speech' && this.listener ? this.runtime.snapshot().now + FOLLOW_UP_MS : null;
+        }
+        // Done presenting (or interrupted): stop pointing at the source card.
+        if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.pointingSource) {
+          this.pointingSource = false;
+          this.body.pointAt(null);
         }
         // Done presenting: show the answer's prop for a moment (not when stopped, asleep or replaced).
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting') {
@@ -1787,6 +1795,25 @@ export class World implements LabWorld {
       ...(more > 0 ? { more } : {}),
       ...extras,
     });
+    // A found note: while the answer shows, Mote points at its source card.
+    if (citations.length && result.tone === 'answer') {
+      this.pointingSource = true;
+      this.body.pointAt(this.sourceAnchor);
+    }
+  }
+
+  /**
+   * Where the newest source card is, normalized to the surface (0..1, y down), or null when there is
+   * none or the panel is hidden. The host measures it (the world knows no layout).
+   */
+  setSourceAnchor(at: { x: number; y: number } | null): void {
+    this.sourceAnchor = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null;
+    if (this.pointingSource) this.body.pointAt(this.sourceAnchor);
+  }
+
+  /** Mote is pointing at a source card right now (for the host and tests). */
+  get pointingAtSource(): boolean {
+    return this.pointingSource && this.sourceAnchor !== null;
   }
 
   knowledgeStatus(): LabKnowledgeStatus | null {

@@ -1499,3 +1499,38 @@ It is capped at six beats and under two seconds. It carries no words, so it stay
 Full suite 580 pass; smoke 122/122.
 
 **Not verified:** whether a listener actually hears "a list of three". Audition it.
+
+## Speaking without a voice, part 6: a few real words (2026-12-16)
+
+Idea 6, the Wall-E move: a handful of real words, rare so they land. The director approved three of the four consonant words from Voice part 5 (bible, Character invariants). **boop** stays audition only.
+
+- **oops:** when something goes wrong (an error), half the time a word follows the "oops" warble: about two in three of those are "oops", the rest "uh-oh".
+- **okay:** "got it, doing that" (an acknowledgement or an action), about one in three. It stands in for the usual two-note "yes?".
+- **ta-da:** when a timer or focus session finishes ("DONE!", "TIME!"), after "here it is".
+
+The same restraint as every word: at most one word every 25 s (`WORD_COOLDOWN_MS`), off unless voicing is on, never in quiet moments. The Voice Lab group is renamed to show which consonant words are approved.
+
+**Verified:** `tests/voice-consonants.test.ts`: over 600 mixed moments, boop never comes up, while oops, okay and ta-da each do. Voice tests 71 pass.
+
+## Speaking without a voice, part 7: pointing at the source (2026-12-16)
+
+Idea 4, last piece: when an answer comes from a found note, Mote points at its source card while the answer shows. "It's from here."
+
+- **Body** (`MoteBody.pointAt(spot | null)`): a dotted line of 9 dots stretches from the body's edge toward the spot (about 60% of the way, at most 2 units), with a pulse running out along it, and the body leans a little that way.
+  - **Its dots** come from those the current sign tucks away, so a sign or glance stays whole. The ball, the found dot and a filing dot are never used.
+  - **Not** while it is asked to be a 3D object (a prop or a preview), a guest's figure, or the hourglass. The search brain fading out doesn't stop it.
+  - **Reduced motion:** a shorter line and a steady glow.
+- **World:** points while presenting an answer that cites notes, and stops when presenting ends (or on interruption). `setSourceAnchor(spot)` takes the card's place from the host; with no card on screen (panel hidden) there's no pointing.
+- **Habitat:** measures the newest answer's first source card relative to the stage every 100 ms and reports changes (`sourceAt` binding). The Stage has no conversation panel, so it never points.
+
+**Verified:** `tests/pointing.test.ts` (6 tests):
+- a line in order from the edge outward, outside the body but short of the spot, visible, with a lean;
+- the dots come home when let go, and there's nothing to point at on top of Mote;
+- the pointer takes no dots from a YES sign;
+- none while it is a mug;
+- in the World with the fixture vault, it points while the found note's answer shows and stops after;
+- none without a card.
+
+Headless Chrome: a dotted line from Mote to the panel's edge, toward the source card. Full suite 586 pass; smoke 122/122.
+
+**Not verified:** how readable it is at a distance. It's subtle by design (9 dots).

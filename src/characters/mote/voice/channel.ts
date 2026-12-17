@@ -1,5 +1,5 @@
 import type { ExpressionIntent, FocusPoint, HumorFrequency, IntentSink } from '../../../core';
-import { answerShape, chainVoices, composeVoice, INTENT_MOODS, type VoiceKind, type VoiceMood, type VoiceSignature, type VoiceUtterance, type WordKind } from './voice';
+import { answerShape, chainVoices, composeVoice, INTENT_MOODS, type VoiceKind, type VoiceMood, type VoiceSignature, type SpokenConsonantWord, type VoiceUtterance, type WordKind } from './voice';
 
 /**
  * Mote's voice as a communication channel: it receives the same intents as the
@@ -122,7 +122,7 @@ export function voiceFor(intent: ExpressionIntent): VoiceChoice | null {
  * A little word that may stand in for the usual sound, here and there.
  * `roll` (0..1, deterministic per request) picks among options.
  */
-export function wordFor(intent: ExpressionIntent, roll: number): { word: WordKind; chance: number } | null {
+export function wordFor(intent: ExpressionIntent, roll: number): { word: WordKind | SpokenConsonantWord; chance: number } | null {
   const v = intent.variant;
   switch (intent.kind) {
     case 'discover':
@@ -133,9 +133,14 @@ export function wordFor(intent: ExpressionIntent, roll: number): { word: WordKin
     case 'touch':
       return v === 'flung' ? { word: 'wow', chance: 0.35 } : null;
     case 'uncertain':
-      return v === 'error' ? { word: 'uh-oh', chance: 0.5 } : { word: 'huh', chance: 0.3 };
+      // Something went wrong: usually "oops", sometimes "uh-oh".
+      if (v === 'error') return { word: roll < 0.65 ? 'oops' : 'uh-oh', chance: 0.5 };
+      return { word: 'huh', chance: 0.3 };
     case 'present':
-      return v === 'answer' ? { word: 'ahh', chance: 0.25 } : null;
+      if (v === 'answer') return { word: 'ahh', chance: 0.25 };
+      // Got it, doing that.
+      if (v === 'acknowledge' || v === 'action') return { word: 'okay', chance: 0.35 };
+      return null;
     case 'notice':
       return { word: 'ooh', chance: 0.15 };
     case 'think':
@@ -263,6 +268,12 @@ export class MoteVoiceChannel implements IntentSink {
     if (choice.earcon) {
       // Always the same sound for the same outcome; now and then a little word after it.
       const sound = composeVoice(choice.kind, choice.mood, sig, earconSeed(`${choice.kind}:${choice.key}`), name);
+      // Done: a timer or focus session finished ("DONE!", "TIME!"): "here it is", then "ta-da".
+      if (intent.kind === 'present' && (intent.caption === 'DONE!' || intent.caption === 'TIME!') && now - this.lastWord >= WORD_COOLDOWN_MS) {
+        this.lastWord = now;
+        const tada = composeVoice('ta-da', INTENT_MOODS['ta-da'], sig, seed, name);
+        return chainVoices(sound, tada, 120, `${sound.caption.replace(/\.$/, '')}, then ${tada.caption.slice(name.length + 1)}`);
+      }
       // An answer: "here it is", then its gist babbled (its shape, never its words).
       if (intent.kind === 'present' && intent.variant === 'answer' && !intent.verdict && intent.message) {
         const gist = composeVoice('gist', INTENT_MOODS.gist, sig, seed, name, answerShape(intent.message));

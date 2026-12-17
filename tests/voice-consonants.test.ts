@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExpressionIntent } from '../src/core';
 import { MoteVoiceChannel } from '../src/characters/mote/voice/channel';
-import { ASSISTANT_SOUNDS, AUDITION_WORDS, GIST_SOUNDS, composeVoice, CONSONANTS, DEFAULT_SIGNATURE, INTENT_MOODS, VOICE_KINDS, type Syllable, type VoiceUtterance } from '../src/characters/mote/voice/voice';
+import { ASSISTANT_SOUNDS, AUDITION_WORDS, GIST_SOUNDS, SPOKEN_CONSONANT_WORDS, composeVoice, CONSONANTS, DEFAULT_SIGNATURE, INTENT_MOODS, VOICE_KINDS, type Syllable, type VoiceUtterance } from '../src/characters/mote/voice/voice';
 
 const sig = DEFAULT_SIGNATURE;
 const voice = (k: (typeof AUDITION_WORDS)[number], seed = 1) => composeVoice(k, INTENT_MOODS[k], sig, seed);
@@ -83,22 +83,28 @@ describe('consonants (Voice part 5)', () => {
     expect(VOICE_KINDS.slice(-later.length)).toEqual(later);
   });
 
-  it('audition only: Mote never says them on its own', () => {
+  it('boop stays audition only; oops, okay and ta-da come up in their moments', () => {
     let now = 0;
     const kinds = new Set<string>();
+    const captions: string[] = [];
     const ch = new MoteVoiceChannel({
       seed: 11, name: 'Mote', now: () => now, signature: () => sig, quiet: () => null, enabled: () => true,
-      emit: (u) => kinds.add(u.kind), silence: () => undefined, humor: () => 'normal', perMinute: 1000,
+      emit: (u) => {
+        kinds.add(u.kind);
+        captions.push(u.caption);
+      },
+      silence: () => undefined, humor: () => 'normal', perMinute: 1000,
     });
     const intents: Array<Partial<ExpressionIntent>> = [
       { kind: 'discover', referenceId: 'n' }, { kind: 'celebrate', reason: 'poked' }, { kind: 'uncertain' }, { kind: 'warn' },
-      { kind: 'present' }, { kind: 'touch', variant: 'stroke' }, { kind: 'wake' }, { kind: 'notice' }, { kind: 'think' }, { kind: 'play', variant: 'zoomies' }, { kind: 'rest', variant: 'sleep' },
+      { kind: 'present' }, { kind: 'uncertain', variant: 'error' }, { kind: 'present', variant: 'acknowledge' }, { kind: 'present', variant: 'answer', caption: 'DONE!', message: 'Focus session done.' }, { kind: 'touch', variant: 'stroke' }, { kind: 'wake' }, { kind: 'notice' }, { kind: 'think' }, { kind: 'play', variant: 'zoomies' }, { kind: 'rest', variant: 'sleep' },
     ];
     for (let i = 0; i < 600; i++) {
       ch.perform({ requestId: `c-${i}`, intensity: 0.7, ...intents[i % intents.length] } as ExpressionIntent);
       now += 30_000;
     }
     expect(kinds.size).toBeGreaterThan(3);
-    for (const w of AUDITION_WORDS) expect(kinds.has(w), w).toBe(false);
+    expect(kinds.has('boop')).toBe(false);
+    for (const w of SPOKEN_CONSONANT_WORDS) expect(captions.some((c) => c.includes(`“${w === 'ta-da' ? 'ta-da!' : w}”`)), w).toBe(true);
   });
 });
