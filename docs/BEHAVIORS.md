@@ -23,7 +23,7 @@ Use a deterministic state machine or equivalent explicit controller, with a sepa
 
 ## Arbitration
 
-Priority: privacy stop/sleep > intentional interaction (and approved critical alerts) > active task > proactive relevant suggestion (including topical discoveries) > music > ambient activity. Do not allow ordinary sounds to trigger AI requests. Use hysteresis, minimum state durations and cooldowns; avoid flickering between music and speech. Restore music after a conversation if it is still active. Stop microphone capture immediately when disabled; no hidden capture on sleep.
+Priority: privacy stop/sleep > intentional interaction (and approved critical alerts) > active task > proactive relevant suggestion (including topical discoveries) > music > autonomous play (drive-scored habits and objects, `COMPANIONSHIP.md`, approved 2026-12-16) > ambient activity. Do not allow ordinary sounds to trigger AI requests. Use hysteresis, minimum state durations and cooldowns; avoid flickering between music and speech. Restore music after a conversation if it is still active. Stop microphone capture immediately when disabled; no hidden capture on sleep.
 
 ## Expression vocabulary
 
@@ -57,6 +57,8 @@ Initial regression scenarios: topical fixture never overrides listening, stale i
 
 ## Topical references as behavior
 
+Every gag and habit follows **setup → anticipation → action → reaction → settle**; timing and restraint matter more than the number of gags (director approval, 2026-12-16).
+
 Treat humor and media as optional short performances layered on the current task, not as a replacement for the state machine. Examples: `reference.recognized`, `discovery.available`, `gag.eligible`, `media.present.requested`. Actual source and media availability come from the relevant adapters; mock events are explicitly labeled. A short gag can play then resume the previous expression. Suppress during listening, important results, urgent alerts, focus/sleep and privacy stop. The user can dismiss, mute topical suggestions, disable external media and opt out of proactive discoveries independently. See CULTURE.md.
 
 ## Proposed (2026-12-10, pending director review)
@@ -72,3 +74,14 @@ New states and expressions built for the owner's play and utility requests. Beha
 | Guest | Another character fronts the swarm: Iris (a red eye) or Void (a black hole). Mote is silent; the guest speaks (text always, voice opt-in) | A status report or search report (Iris), or the owner asking for a guest by name; ends when it finishes speaking, on a new request, sleep or privacy stop (90 s safety timeout). Never during warnings, focus, games, listening or privacy stop |
 
 Arbitration: touch is accepted from resting states only (idle, curious, celebrating, playing, music, focus). It is never accepted during tasks, listening, warnings or privacy stop. A running game or focus session is the resting state that interruptions return to. Gags and habits stay suppressed in both.
+
+### Proposed gags (2026-12-16, `COMPANIONSHIP.md` item 17; not built)
+
+Approved to build as proposed habits; feel and timing still need director review once built.
+
+| Gag | Description |
+|---|---|
+| Failed jump | Tries to reach a ledge, misses, regroups |
+| Hide and peek | Slips out of view, then peeks back |
+| Daydreaming | While resting, dots drift into a recognizable shape and dissolve |
+| Shadow boxing | Splits into two small opponents, then rejoins |

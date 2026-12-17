@@ -1,0 +1,194 @@
+# Companionship — Mote as a living desktop creature (approved 2026-12-16)
+
+**Status: director-approved direction (2026-12-16).** Nothing new here is built yet. It comes from the owner's proposal "Swarm — Artificial Life & Desktop Companionship" (2026-12-16), checked against the repository and narrowed. The director approved all 58 suggestions below. Item numbers are kept so decisions can be traced. This document fills in the M9 (Desktop presence) and M10 (Expanded presence) rows of `ROADMAP.md`. It does not replace them or the Spatial track.
+
+Mote should be able to live in four places: **A** the browser Habitat, **B** the webcam Stage, **C** the desktop, and later **D** a small physical device. Most of the value is in the shared parts (autonomy, familiarity, objects, events), which work in all four. Desktop is the riskiest piece and serves only one.
+
+> **Guiding principle:** Mote should be entertaining when it knows nothing, useful when it knows something, and recognizable regardless of what it knows. *(Added to the bible, item 3.)*
+
+## What already exists (item 2)
+
+Big parts of the proposal are already built. Extend them rather than rebuilding them.
+
+| Proposal | Already in the repo |
+|---|---|
+| Behaviour selector, cooldowns, seeded randomness | `CharacterRuntime.maybeAmbientHabit()` (`src/core/runtime.ts`): a seeded, weighted roll among eligible habits; per-gag and global humour cooldowns; a penalty for dismissed gags; a virtual clock; arbitration |
+| Spontaneous comedy | Habits in `src/characters/mote/definition.ts`: `stray-particle`, `zoomies`, `escape`, `juggle`, `doze`, `sneeze`, `hiccups`, `constellation`, plus about 20 seasonal and weather habits gated by `HabitWhen` |
+| Ball, hourglass | Catch game and focus timer (`src/play/`); the focus hourglass is made from Mote's own dots |
+| Objects made of dots | Display library, gallery and props (`DISPLAYS.md`) |
+| Ambient signals | Daypart, holidays and weather already feed habit eligibility (`src/perception/calendar.ts`, `weather.ts`) |
+| Camera environment | Stage anchors, companion controller, occupancy (`src/spatial/`, `src/stage/`) |
+| Laboratory | Triggers any habit; seeded scenarios; replay; presets |
+| Persistence | Versioned, sanitised presets and tuning in localStorage (`src/characters/mote/presets.ts`, `tuning.ts`) |
+| Repository events | `src/hosts/browser/github.ts` |
+
+## A. Framing and scope
+
+1. Use the proposal as direction, not a spec. It becomes sub-milestones of M9 and M10, and the existing gates stay.
+2. The "already exists" map above is part of this document.
+3. The guiding principle goes in the bible (`characters/MOTE.md`).
+4. The historical companions (eSheep, Neko, Creatures, Dogz, Shimeji, Desktop Goose, Tamagotchi, Cozmo and others) are lessons only: adopt the quality, not the design. No named recreations. Their main lesson: they felt alive through timing, physicality and habits, not intelligence.
+
+## B. Artificial life (M9.3)
+
+5. **Extend `maybeAmbientHabit`; don't build a new selector.** Replace the flat chance roll with a score: context fit + drive influence + novelty − interruption cost. This puts the 2026-12-11 variety rule ("as long as it's not doing the same things over and over again it will feel more alive") into code.
+6. **Drives are moods, not traits.** They nudge the bible's fixed traits up or down for a while. They never change the traits. They are simulated behaviour variables, not claims of feeling. *(Bible.)*
+7. **Three drives to start:**
+   - **Energy:** time of day, recent activity, rest. Sets how big and how frequent movement is.
+   - **Boredom:** how often habits have repeated recently. Pushes toward variety.
+   - **Social:** time since the owner last interacted. Pushes toward drifting nearer.
+8. **Not drives:** familiarity is memory (section E), and mischief is already a trait plus the humour setting.
+9. **Social is capped.** Autonomy never lets Mote seek attention beyond attention-seeking 20. Social affects whether Mote drifts toward you or keeps to itself, never whether it calls for you. *(Bible.)*
+10. **Arbitration stays as `BEHAVIORS.md` defines it, with one new layer.** Autonomous play goes between music and ambient activity: privacy stop/sleep > intentional interaction > active task > proactive suggestion > music > **autonomous play** > ambient. The proposal's order (touch above active tasks, no music layer) is rejected.
+11. **Habit fields grow only as needed.** First: drive weights, novelty decay, interruptible yes/no. Add more fields only when a behaviour needs them.
+12. **Habits can be short stories.** Example: the cursor story, which runs notice → approach → it moves away → follow → lose interest → return. This uses the existing timed steps, not a sequencing engine.
+13. **Laboratory:**
+    - Live drive meters.
+    - Eligible habits with their scores.
+    - A plain "why this habit" line.
+    - Active cooldowns.
+    - A fast-forward clock.
+    - Sliders for drive weights, saved like presets.
+14. **Tests:**
+    - The same seed gives the same choices.
+    - A simulated 8-hour run has no repeat loops: no back-to-back repeats, and a cap on each habit per hour.
+    - Quiet mode, focus mode and privacy stop always win.
+    - Explicit interaction always interrupts.
+    - Works offline with no model.
+15. **7-day companionship test after M9.3.** The owner keeps a short daily log:
+    - What got repetitive?
+    - What was distracting?
+    - Did I interact without meaning to?
+    - Was quiet mode enough?
+    - Would I miss it?
+
+    The log decides whether desktop is worth building and which habits to refine.
+
+## C. Comedy and rituals
+
+16. §10 of the proposal is a menu. Each item picked becomes a proposed habit with a description, listed under BEHAVIORS → Proposed until the director reviews how it feels.
+17. **Proposed first:**
+    - **Failed jump:** tries to reach a ledge, misses, regroups.
+    - **Hide and peek:** slips out of view, then peeks back.
+    - **Daydreaming:** while resting, dots drift into a recognizable shape and dissolve.
+    - **Shadow boxing:** splits into two small opponents, then rejoins.
+18. **Later:**
+    - **Gift giving:** needs familiarity.
+    - **Mimicry:** needs a drawing input.
+    - **Photobombing:** Stage only; public footage needs care.
+    - **Fishing:** needs window edges.
+19. **Every gag follows setup → anticipation → action → reaction → settle.** This is a rule in `BEHAVIORS.md`. Timing and restraint matter more than the number of gags.
+20. **Mischief stays inside Mote's own body.** Mote never:
+    - moves real windows,
+    - touches files without an authorized request,
+    - shows fake errors or system dialogs,
+    - interferes with typing or steals focus,
+    - blocks controls,
+    - makes sound without permission.
+
+    It is suppressed in quiet, focus and presentation modes.
+
+## D. Objects and habitat
+
+21. Ball and hourglass already exist as performances. The new part is **objects that stay in the world**. Example: a ball lying in the Habitat that Mote sometimes plays with by itself, and that you can click to start catch.
+22. **Nest:** the first truly new object. A resting spot Mote goes back to for sleep and quiet mode.
+23. **A tiny object registry:** id, purpose, which existing action it triggers (catch, focus, sleep), and which places support it. Objects call existing actions and never get their own logic.
+24. Every object has a plain button or keyboard alternative.
+25. The larger list (notebook, radio, telescope, lightbulb, calendar, treasure chest) waits until ball, hourglass and nest prove they help.
+
+## E. Familiarity and persistence
+
+26. **A small versioned store,** separate from presets and from the knowledge vault. It holds a favourite toy, the nest location, rough interaction counts, last-seen date and how recently each habit ran. Everyday events never become notes.
+27. **Never stored:** audio, video, frames, screenshots, keystrokes, app names, window titles, or anything about the owner beyond counts and dates.
+28. **Visible and erasable:** a panel shows everything stored, with one reset. Invalid or corrupted data falls back to defaults safely. Migrations are tested.
+29. **Preferences form slowly and stay inside limits.** A favourite is earned over days. Familiarity never changes bible traits or identity. *(Bible.)*
+30. **Coming back after an absence gets a small greeting.** Absence is never punished: no sadness, no guilt, no decay, no chores. *(Bible.)*
+
+## F. Desktop (C, M9.1)
+
+31. **First, a throwaway spike on macOS** (the director's machine). No commitment to a shell. Cross-platform parity waits.
+32. **The spike answers:**
+    - Can clicks pass through empty space while Mote itself stays clickable?
+    - Does transparency work?
+    - Can window positions be read without permission prompts?
+    - What does checking window positions repeatedly cost? (macOS has no window-move events.)
+    - Can fullscreen and presentations be detected? (Probably only by guessing from the window list.)
+    - What are idle CPU and memory with Mote running?
+33. **Tauri or Electron is chosen from the spike results.** Expectation, unverified: selective click-through favours Electron (it can let clicks through while still tracking the mouse). Tauri's click-through is all or nothing, and its transparent windows on macOS need a private-API flag.
+34. **No special macOS permissions.** Window *positions* only, never titles, so no Screen Recording prompt. No Input Monitoring.
+35. **A desktop host adapter owns all native code.** It gives the runtime plain rectangles and events. Mote never knows a surface is a window. Native handles stay inside the adapter.
+36. **First desktop demo:**
+    - Mote floats and is clickable; clicks pass through everywhere else.
+    - A global shortcut and menu-bar controls pause or dismiss it at once.
+    - It perches on one window edge, if the spike shows that's cheap.
+37. **The browser Habitat stays the main build.** Desktop wraps it and doesn't fork it.
+
+## G. Environment and physics
+
+38. **Four environment types to start:** surface, boundary, occluder, anchor. Portal and the rest come only when needed.
+39. **Simple rectangles and hand-made test layouts, no physics engine.** Landing, perching, riding a moving support, falling when support disappears, and a safe fallback spot. Every case can be replayed from a numeric test layout.
+40. **The Stage is not reworked in advance.** Its anchors get mapped onto these types only when desktop actually needs the same thing.
+
+## H. Context events (M10.1)
+
+41. **A typed event contract:** source, type, summary, priority, timestamp, expiry, an id for removing duplicates, and the permission it needs. Five types to start: started, completed, failed, attention, approval needed. Validated at the boundary like other external input.
+42. **First integration: a Claude Code hook** that sends "task done" to a local listener protected by a token. Local only, nothing hosted. It needs the desktop shell or a tiny local process to receive it. Unknown sources are rejected.
+43. **Events never authorize actions.** Mote shows a sign; the owner acts in the real app.
+44. **Simultaneous events merge into one** (for example "3 done"). Quiet and focus modes hold them until later.
+45. **This starts early, with test events in the Laboratory,** before any real integration.
+
+## I. Ambient signals
+
+46. Keep the signals already built (daypart, weather, holidays). Add **"you're back after a while"** based on idle time.
+47. **No typing reactions.** On macOS, even counting keystrokes needs Input Monitoring, a keylogger-class permission. Revisit only if "time since last input" proves readable without that permission.
+48. Battery and charging come later, desktop only. Low value, and browser support is patchy.
+49. **Meetings and presentations:** Mote retreats or goes quiet. On desktop this is detected by a best guess; a manual toggle exists everywhere.
+
+## J. Webcam (B) and device (D)
+
+50. The webcam keeps its own `SPATIAL.md` track and gates, unchanged. M9.3 autonomy lives in the shared runtime, so it should work on the Stage without extra work.
+51. **Device: no work now.** The cheap path later is a Raspberry Pi (or similar) running the static browser build in kiosk mode. No syncing between devices until there's a real need.
+52. Mote living in several places at once (M10.2) stays "later". It waits until desktop and familiarity have proved useful.
+
+## K. Performance
+
+53. **Rendering:** the frame rate drops when idle (target 15–30 fps) and rendering pauses when hidden. CPU and memory are measured on the director's laptop (the 2020 Intel MacBook in `SPATIAL.md`) during the desktop spike. The proposal's numbers (under 2% idle CPU, for example) are targets, not promises. Ordinary autonomous behaviour makes no external requests.
+54. **Stability:** desktop gets an 8-hour check (no growing memory) before M9.1 counts as done.
+
+## L. Order and process
+
+55. **Order:**
+    1. M9.3 in the browser
+    2. 7-day companionship test
+    3. Desktop spike (M9.1)
+    4. Desktop build plus environment types (M9.1/M9.2)
+    5. Objects (M9.4)
+    6. Familiarity (M9.5)
+    7. Context events (M10.1; test events may start earlier)
+    8. Several places at once (M10.2)
+56. This document records the approved direction. Later decisions are added here with dates.
+57. The proposal's "read these docs first" instructions aren't repeated here; `AGENTS.md` covers them.
+58. **Smallest first step:** items 5–7, 13 and 14. A scored habit selector with three drives, novelty memory, Laboratory display, and the 8-hour simulated test, all inside the existing runtime.
+
+## Milestones
+
+| Milestone | Delivers | Gate |
+|---|---|---|
+| M9.3 — Artificial life | Scored habit selection, three drives, novelty memory, Laboratory display and tuning, first proposed gags (item 17) | Seeded replay is identical; 8-hour simulation has no repeat loops; quiet, focus and privacy always win; works offline; 7-day log reviewed |
+| M9.1 — Desktop presence | Spike report, then a floating overlay that lets clicks through, menu-bar controls, global shortcut | Clicks pass through empty space; pause or dismiss at once; no special permissions; CPU and memory measured; 8-hour stability; browser build unchanged |
+| M9.2 — Environment | Surface, boundary, occluder and anchor; perching, riding, falling, fallback | Perches on a window edge, follows it, recovers when it closes; reproducible from test layouts |
+| M9.4 — Objects | Registry, ball lying out, hourglass, nest; plain alternatives | Objects trigger existing actions only; Mote uses them by itself and on request |
+| M9.5 — Familiarity | Versioned store, slow preferences, return greeting, inspect and reset | Preferences survive restart; corruption recovers; nothing beyond counts and dates stored; identity unchanged |
+| M10.1 — Context events | Event contract, local listener with a token, Claude Code hook, merging duplicates | An authorized task-done event shows as a sign; unknown sources rejected; duplicates merged; quiet and focus respected; events never act |
+| M10.2 — Several places | Shared identity and familiarity between places | Each new place solves a real need; no hosted service |
+
+## Bible and behaviour changes approved with this document (2026-12-16)
+
+- `characters/MOTE.md`: the guiding principle (item 3); drives are moods under fixed traits, with social capped (items 6, 9); familiarity limits and no guilt for absence (items 29, 30).
+- `BEHAVIORS.md`: the autonomous-play layer in arbitration (item 10); the gag structure rule (item 19); four proposed gags (item 17), pending review of how they feel once built.
+
+## Known limitations and open questions
+
+- The desktop facts in items 32–34 and 47 are expectations, not tested. The spike settles them.
+- Drive weights and novelty decay are guesses until the Laboratory sliders and the 7-day log tune them.
+- Charm and timing are the director's call; automated tests only cover determinism, arbitration and loops.
