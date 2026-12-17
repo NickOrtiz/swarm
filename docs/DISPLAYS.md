@@ -120,3 +120,20 @@ surprised/shocked (O-mouth), sleepy, love-eyes (heart eyes), wink, skeptical (on
 4. Smooth curved sides have no sharp edges, so the converter keeps them as **outline edges**: as the object turns, the ones on its silhouette are drawn as lines (a mug's walls). For a line that should always show, model a deliberate crease.
 
 First converted object: **coffee mug** (`models/mug.obj`, original; director approved 2026-12-16).
+
+## Props: show what the answer says (2026-12-16)
+
+After an answer, Mote may briefly become an object that shows what it said: an umbrella when rain is coming, a mug for a coffee break. Sign first ("70%"), then the prop turns for 3.5 s (`PROP_MS`), then Mote is itself again. Rules live in `src/characters/mote/props.ts` (`PROP_RULES`):
+
+- **Only approved objects.** A proposed one is never used, whatever the answer says. The gallery still previews it for the director.
+- **Only when the answer supports it:**
+  - an umbrella needs rain in the answer, and no "no", "not", "dry", "unlikely", chance under 50%, or pretend Lab weather;
+  - no prop for a "no" or "not sure".
+- **Put away** at once by a new question, privacy stop or sleep. It never replaces an object you asked for (the brain) or a gallery preview.
+
+| Object | Status | Shown when |
+|---|---|---|
+| Mug | approved (2026-12-16) | coffee, espresso, latte, a coffee or tea break, asked about or answered |
+| Umbrella | approved (2026-12-16) | rain, showers, drizzle or storms are coming |
+
+The umbrella is an original low-poly model (`models/umbrella.obj`): an eight-panel canopy with a scalloped rim, a thin shaft and a J handle. The converter only reads surfaces, so the shaft is a thin three-sided tube and draws as a dense zigzag.

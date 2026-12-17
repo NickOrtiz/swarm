@@ -77,6 +77,16 @@ const OBJECT_INFO: Record<string, Omit<DisplayEntry, 'id' | 'kind'>> = {
     tags: ['coffee', 'break', 'morning'],
     humor: 'none',
   },
+  umbrella: {
+    label: 'Umbrella',
+    text: 'Mote becomes a slowly turning umbrella: rain is coming.',
+    status: 'approved',
+    decided: '2026-12-16',
+    provenance: 'original low-poly model (models/umbrella.obj, 2026-12-16), converted with scripts/obj-to-points.mjs',
+    reducedMotion: 'turns at a quarter of the speed',
+    tags: ['rain', 'weather', 'prop'],
+    humor: 'none',
+  },
 };
 
 const RITUALS: DisplayEntry[] = [

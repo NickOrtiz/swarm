@@ -34,6 +34,7 @@ import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '..
 import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
 import { answerIsAbout, brandIn, hexRgb, SCHEMES, type BrandScheme } from '../culture/brands';
 import { brainPoints, objectOutline, objectPoints } from '../characters/mote/embodiment/objects3d';
+import { PROP_MS, propFor } from '../characters/mote/props';
 import { displayObject, displaySymbol, moteDisplays, type DisplayEntry } from '../characters/mote/displays';
 import { sampleMark, type BrandMark } from '../culture/brand-marks';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
@@ -244,6 +245,9 @@ export class World implements LabWorld {
   private lastVia: 'typed' | 'speech' | null = null;
   /** The request being answered and its words (for a yes-or-no verdict). */
   private asking: { id: string; text: string } | null = null;
+  /** A prop to show once the answer is done (an umbrella when rain is coming), and until when one is up. */
+  private propNext: { id: string; object: string } | null = null;
+  private propUp: { object: string; until: number } | null = null;
   /** Notes the body has shown filing away (each gets the "filed" sound). */
   private filedSeen = 0;
   private hearing: { text: string; final: boolean; at: number } | null = null;
@@ -543,10 +547,20 @@ export class World implements LabWorld {
           this.guest?.reset();
           this.stopDisplayPreview();
           this.showObject(null);
+          this.propNext = null;
+          this.propUp = null;
         }
         // Answered a spoken question: with follow-ups on, listen a few seconds without the name.
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && e.to !== 'stopped' && e.to !== 'dormant') {
           this.followUntil = this.followUpOn && this.lastVia === 'speech' && this.listener ? this.runtime.snapshot().now + FOLLOW_UP_MS : null;
+        }
+        // Done presenting: show the answer's prop for a moment (not when stopped, asleep or replaced).
+        if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting') {
+          const prop = this.propNext;
+          this.propNext = null;
+          if (prop && e.to !== 'stopped' && e.to !== 'dormant' && e.to !== 'thinking' && !this.shownObject && !this.displayPreviewing && this.showObject(prop.object)) {
+            this.propUp = { object: prop.object, until: this.runtime.snapshot().now + PROP_MS };
+          }
         }
         // Done presenting (or interrupted): the brand colours fade back to Mote's own.
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.brandShown) this.showBrand(null);
@@ -608,6 +622,11 @@ export class World implements LabWorld {
     if (this.contextCheckInMs <= 0) {
       this.contextCheckInMs = 5000;
       this.syncContext();
+    }
+    // The prop goes after a moment, or as soon as a new question comes (unless something else took its place).
+    if (this.propUp && (this.runtime.snapshot().now >= this.propUp.until || this.runtime.snapshot().state === 'thinking')) {
+      if (this.shownObject === this.propUp.object) this.showObject(null);
+      this.propUp = null;
     }
     this.body.step(dt);
     if (this.body.filedCount !== this.filedSeen) {
@@ -1709,6 +1728,8 @@ export class World implements LabWorld {
         result = { ...rest, caption: glance };
       }
     }
+    const prop = result.tone === 'answer' ? propFor(asked, result.message, result.verdict) : null;
+    this.propNext = prop ? { id, object: prop } : null;
     return result;
   }
 

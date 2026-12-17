@@ -1433,3 +1433,24 @@ Headless Chrome: "8:34" formed across the stage. Full suite 558 pass; smoke 122/
 **Not verified:** across a real room. The double-size digits are 2×2 clusters, like the tuner's note, and read as outlined strokes.
 
 **Next (idea 4, continued):** props from the 3D library (an umbrella for rain, a clock) and pointing at the source card for a found note.
+
+## Speaking without a voice, part 3: props (2026-12-16)
+
+Idea 4 continued: after an answer, an approved object from the display library can show what it said. See "Props" in `docs/DISPLAYS.md`.
+
+- `propFor(question, answer, verdict, approved)` (`characters/mote/props.ts`, pure) picks the prop. World `shaped` sets it for answers.
+- Shown when presenting ends, unless stopped, asleep, a new question came, another object is up, or a gallery preview is on. Put away after `PROP_MS`, on a new question, or on privacy stop or sleep. Only the prop itself is put away, never an object the owner asked for.
+- New original model: the umbrella, approved by the director 2026-12-16.
+
+**Verified:** `tests/props.test.ts` (10 tests):
+- props from wording, including every case that must get none (no rain, low chance, pretend weather, no, not sure);
+- only approved objects;
+- each prop exists and has an original provenance;
+- in the World with a fake responder: answer first, then the mug for 3.5 s, then itself;
+- a new question or privacy stop puts the mug away;
+- a requested brain is left alone;
+- no prop for a plain answer.
+
+Full suite 568 pass; smoke 122/122.
+
+**Not built yet:** pointing at the source card for a found note. It needs the host to tell the world where the conversation panel is.
