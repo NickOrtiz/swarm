@@ -375,11 +375,15 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
   const irisSel = h('select', { 'aria-label': 'When Iris speaks up' }, h('option', { value: 'gaps' }, 'when notes come up short'), h('option', { value: 'all' }, 'after every search'), h('option', { value: 'off' }, 'only when asked'));
   irisSel.value = world.irisMode;
   irisSel.addEventListener('change', () => world.setIrisMode(irisSel.value as 'off' | 'gaps' | 'all'));
+  const readSel = h('select', { 'aria-label': 'When Iris reads Mote’s answers aloud' }, h('option', { value: 'off' }, 'never'), h('option', { value: 'long' }, 'long answers'), h('option', { value: 'all' }, 'every answer'));
+  readSel.value = world.readAloud;
+  readSel.addEventListener('change', () => world.setReadAloud(readSel.value as 'off' | 'long' | 'all'));
   const irisInfo = h('p', { class: 'sub mono' });
   const iris = section(
     'Iris (guest)',
     h('p', { class: 'sub' }, 'The swarm’s verbal status voice: the dots circle up into a red eye and it reports. Speaks aloud only with Voice on, using an on-device voice; the text is always in the conversation.'),
     h('label', { class: 'row' }, 'Speaks up ', irisSel),
+    h('label', { class: 'row', title: 'Mote finds the answer and shows it; Iris reads it aloud. Only with Voice on and an on-device voice. The text is always in the conversation.' }, 'Reads answers aloud ', readSel),
     h(
       'div',
       { class: 'grid-buttons' },
