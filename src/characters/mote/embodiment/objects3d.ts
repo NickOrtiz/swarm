@@ -129,3 +129,33 @@ export function brainPoints(budget: number): Point3[] {
   cache.set(n, out);
   return out;
 }
+
+// ── objects converted from original low-poly models (scripts/obj-to-points.mjs) ──
+
+interface ObjectFile {
+  id: string;
+  source: string;
+  points: Point3[];
+}
+
+const FILES = import.meta.glob<ObjectFile>('./objects/*.json', { eager: true, import: 'default' });
+
+/** Converted 3D objects by id (from `objects/*.json`), checked on load. */
+export const OBJECTS: ReadonlyMap<string, ObjectFile> = new Map(
+  Object.values(FILES)
+    .filter((f) => f && typeof f.id === 'string' && Array.isArray(f.points) && f.points.length >= 12)
+    .map((f) => [
+      f.id,
+      { ...f, points: f.points.filter((q) => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z) && Math.max(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z)) <= 1.5) },
+    ]),
+);
+
+/** Any 3D object's points by id ('brain' is built in code), for `budget` dots, or null if unknown. */
+export function objectPoints(id: string, budget: number): Point3[] | null {
+  if (id === 'brain') return brainPoints(budget);
+  const f = OBJECTS.get(id);
+  if (!f) return null;
+  if (f.points.length <= budget) return f.points;
+  // More points than dots: keep an even share, lines and surface alike.
+  return f.points.filter((_, i) => Math.floor((i * budget) / f.points.length) !== Math.floor(((i - 1) * budget) / f.points.length));
+}

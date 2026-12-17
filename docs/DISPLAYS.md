@@ -92,7 +92,7 @@ surprised/shocked (O-mouth), sleepy, love-eyes (heart eyes), wink, skeptical (on
 ## Slices (smallest first)
 
 1. **Faces** ✅ (2026-12-10): sad, angry, embarrassed, goofy, cringe; the smile reads better; typed emoji are mirrored; Laboratory → Faces.
-2. **Library registry and gallery:** one list of every display with the metadata above, and a Laboratory gallery to preview each one, which is where new entries get approved.
+2. **Library registry and gallery:** one list of every display with the metadata above, and a Laboratory gallery to preview each one, which is where new entries get approved. *Built 2026-12-16: `src/characters/mote/displays.ts` and Laboratory → Display library. See below.*
 3. **Digits in the dot font, plus the first bits:** 6-7, shrug, mic drop. Humor-gated, with cooldowns.
 4. **3D primitives:** one turning cube or planet as a proof, then objects. *Started 2026-12-16 with a brain prototype (`objects3d.ts`, `setObject3D`); see IMPLEMENTATION.md.*
 5. **Forecast strip** from the live weather source.
@@ -105,3 +105,18 @@ surprised/shocked (O-mouth), sleepy, love-eyes (heart eyes), wink, skeptical (on
 2. Which bits first after 6-7? Which memes do you actually use?
 3. How often may cringe or meme bits happen on their own (proposed: rare, humor on, idle only), and are they allowed in public or recording mode?
 4. 3D: which object first?
+
+## The library and gallery (built 2026-12-16)
+
+- **Registry:** `src/characters/mote/displays.ts` (`moteDisplays()`) lists every face, sign, 3D object and ritual with its label, readable text, status (proposed or approved, with the date), provenance, reduced-motion behaviour and tags. Local brand logos are added by the World with status `local` (trademarks: local files only, never committed).
+- **Gallery:** Laboratory → Display library. Filter by kind, click to preview (mock: nothing is searched or saved), hover for details. Signs and faces show for 3.5 s, 3D objects for 10 s, logos for 7 s. Filing previews only when Mote is awake and idle. **■ Stop preview** ends it. Privacy stop ends any preview.
+- **Approving:** the director's decision is recorded as a dated change to the entry's `status` in the registry, reviewed like any other change. There is no approve button.
+
+## Adding a 3D object
+
+1. Make (or get the rights to) a **low-poly** model and save it as Wavefront `.obj` under `models/`, with a comment line saying where it came from.
+2. Convert: `node scripts/obj-to-points.mjs models/<name>.obj --id <name>`. Sharp edges (faces meeting at more than `--angle` degrees, default 40, and open borders) become dotted lines, drawn like the brain's folds with beads and pulses. About a fifth of the dots go on the surfaces to hold the outline. Output: `src/characters/mote/embodiment/objects/<name>.json`, centred, ±1 unit, y up.
+3. Add its entry to `OBJECT_INFO` in the registry (label, text, provenance, tags), status `proposed`, then preview it in the gallery.
+4. Smooth curved sides have no sharp edges, so they carry only surface dots: give the model a few deliberate creases if a side should read as a line.
+
+First converted object: **coffee mug** (`models/mug.obj`, original; director approved 2026-12-16).

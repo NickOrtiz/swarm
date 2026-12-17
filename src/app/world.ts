@@ -32,8 +32,9 @@ import { TunerTracker, type TunerReading } from '../perception/pitch';
 import { MoodTracker } from '../perception/music-mood';
 import type { OpenListener, OpenSpeech, PhraseListener, SpeechCapture } from '../perception/speech';
 import { isTunerCommand, parseWake, stopCommand } from '../perception/wake';
-import { answerIsAbout, brandIn, hexRgb, type BrandScheme } from '../culture/brands';
-import { brainPoints } from '../characters/mote/embodiment/objects3d';
+import { answerIsAbout, brandIn, hexRgb, SCHEMES, type BrandScheme } from '../culture/brands';
+import { brainPoints, objectPoints } from '../characters/mote/embodiment/objects3d';
+import { displayObject, displaySymbol, moteDisplays, type DisplayEntry } from '../characters/mote/displays';
 import { sampleMark, type BrandMark } from '../culture/brand-marks';
 import { daypartOf, occasionsOn, OCCASIONS } from '../perception/calendar';
 import { isAllowedAction, MAX_PROMPT_CHARS, type AllowedAction, type Responder, type ResponderContext, type Response } from '../cognition/responder';
@@ -525,7 +526,8 @@ export class World implements LabWorld {
           this.replies = [];
           this.play?.reset(e.to === 'stopped' ? 'privacy stop' : 'sleep');
           this.guest?.reset();
-          this.showBrain(false);
+          this.stopDisplayPreview();
+          this.showObject(null);
         }
         // Done presenting (or interrupted): the brand colours fade back to Mote's own.
         if (e.type === 'transition' && e.from === 'presenting' && e.to !== 'presenting' && this.brandShown) this.showBrand(null);
@@ -574,6 +576,7 @@ export class World implements LabWorld {
     } else {
       this.runtime.advance(dt);
     }
+    this.advanceDisplayPreview();
     this.flushReplies();
     this.advanceKnowledge();
     this.advanceCreative();
@@ -1571,9 +1574,10 @@ export class World implements LabWorld {
     d.status = status;
     this.dispatch({ type: 'knowledge.write.completed', noteId, status });
     if (status === 'saved' && this.vault) this.vault = this.addFiles(this.vault, [d.draft.file]);
-    // The new knowledge settles in: a ripple from the dot that now holds it (the same dot that
-    // will light up when it's found again). Mote keeps the same dots; this is only light.
-    if (status === 'saved') this.body.ripple(this.body.knowledgeDot(noteId));
+    // The new knowledge is filed away: at the next quiet moment Mote becomes the brain and the
+    // dot that now holds it (the same dot that will light up when it's found again) travels into
+    // a fold and settles, with a ripple and signals. Mote keeps the same dots.
+    if (status === 'saved') this.body.fileAway(this.body.knowledgeDot(noteId));
     this.setProposalStatus(noteId, status);
     this.log({
       role: 'character',
@@ -1799,20 +1803,111 @@ export class World implements LabWorld {
     this.hearing = null;
   }
 
-  // ── the brain (prototype): Mote becomes a slowly turning 3D brain made of its own dots ──
-  private brainOn = false;
+  // ── 3D objects: Mote becomes a slowly turning object made of its own dots ──
+  private shownObject: string | null = null;
 
-  /** Show or hide the turning brain. A preview for the director; not yet part of any ritual. */
-  showBrain(on: boolean): void {
-    if (on && this.runtime.snapshot().state === 'stopped') return;
-    if (on === this.brainOn) return;
-    this.brainOn = on;
-    this.body.setObject3D(on ? brainPoints(this.body.particles.length) : null); // every dot
+  /** Become a 3D object from the library ('brain', 'mug', …), or null to be Mote again. False if unknown. */
+  showObject(id: string | null): boolean {
+    if (id && this.runtime.snapshot().state === 'stopped') return false;
+    if (id === this.shownObject) return true;
+    const points = id ? objectPoints(id, this.body.particles.length) : null; // every dot
+    if (id && !points) return false;
+    this.shownObject = id;
+    this.body.setObject3D(points);
     this.changed();
+    return true;
+  }
+
+  get objectShown(): string | null {
+    return this.shownObject;
+  }
+
+  /** The turning brain on request ("show me your brain", Stage U). */
+  showBrain(on: boolean): void {
+    if (on || this.shownObject === 'brain') this.showObject(on ? 'brain' : null);
   }
 
   get brainShown(): boolean {
-    return this.brainOn;
+    return this.shownObject === 'brain';
+  }
+
+  // ── the display library and its gallery (Laboratory) ──
+  private displayPreview: { id: string; until: number | null; end: () => void } | null = null;
+
+  /** Everything Mote's dots can become (docs/DISPLAYS.md), plus the local brand logos. */
+  get displays(): Array<Omit<DisplayEntry, 'kind' | 'status'> & { kind: DisplayEntry['kind'] | 'logo'; status: DisplayEntry['status'] | 'local' }> {
+    const logos = [...this.brandMarks.keys()].sort().map((id) => {
+      const scheme = SCHEMES.find((b) => b.id === id);
+      return {
+        id: `logo-${id}`,
+        kind: 'logo' as const,
+        label: scheme?.name ?? id,
+        text: `Mote takes on ${scheme?.name ?? id}’s colours and forms its logo.`,
+        status: 'local' as const,
+        provenance: 'a trademark of its owner: a local file only, never committed or published',
+        reducedMotion: 'forms without the cascade',
+        tags: ['brand', scheme?.kind ?? 'company'],
+        humor: 'none' as const,
+      };
+    });
+    return [...moteDisplays(), ...logos];
+  }
+
+  /** Which display the gallery is previewing, or null. */
+  get displayPreviewing(): string | null {
+    return this.displayPreview?.id ?? null;
+  }
+
+  /** Gallery: show one display now (mock; nothing is searched or saved). An error message if it can't. */
+  previewDisplay(id: string): string | null {
+    if (this.player) return 'Stop the scenario first.';
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped') return 'Paused for privacy. Resume first.';
+    const entry = this.displays.find((d) => d.id === id);
+    if (!entry) return 'Unknown display.';
+    this.stopDisplayPreview();
+    const now = this.runtime.snapshot().now;
+    const symbol = displaySymbol(id);
+    const object = displayObject(id);
+    if (symbol) {
+      this.preview = { steps: [{ intent: { requestId: this.previewId(id), kind: 'present', intensity: 0.7, durationMs: 3500, symbol, mock: true, message: `${entry.text} (gallery preview)` }, ms: 3500 }], index: 0, elapsed: 0, results: 0, shown: 0, readMs: 0 };
+      this.startPreviewStep();
+      this.displayPreview = { id, until: null, end: () => this.endPreview() };
+    } else if (object) {
+      const before = this.shownObject;
+      if (!this.showObject(object)) return 'That object has no points.';
+      this.displayPreview = { id, until: now + 10000, end: () => this.showObject(before === object ? before : null) };
+    } else if (id === 'ritual-discovery') {
+      this.previewRetrieval(true);
+      this.displayPreview = { id, until: null, end: () => this.endPreview() };
+    } else if (id === 'ritual-filing') {
+      if (state !== 'idle') return 'Mote files notes away only when awake and idle: wake it and try again.';
+      this.body.fileAway(this.body.knowledgeDot('gallery-preview-note'));
+      this.displayPreview = { id, until: now + 3500, end: () => {} };
+    } else if (id.startsWith('logo-')) {
+      const scheme = SCHEMES.find((b) => b.id === id.slice(5));
+      if (!scheme) return 'Unknown brand.';
+      this.showBrand(scheme);
+      this.displayPreview = { id, until: now + 7000, end: () => this.showBrand(null) };
+    } else return 'Nothing to preview.';
+    this.changed();
+    return null;
+  }
+
+  /** Gallery: end the preview now. */
+  stopDisplayPreview(): void {
+    const pv = this.displayPreview;
+    if (!pv) return;
+    this.displayPreview = null;
+    pv.end();
+    this.changed();
+  }
+
+  private advanceDisplayPreview(): void {
+    const pv = this.displayPreview;
+    if (!pv) return;
+    // A symbol or ritual preview ends with its steps; timed ones end on the clock.
+    if ((pv.until === null && !this.preview) || (pv.until !== null && this.runtime.snapshot().now >= pv.until)) this.stopDisplayPreview();
   }
 
   /** The brain's detail layer (beads of light and pulses on its lines): on by default, to compare. */

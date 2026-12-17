@@ -293,3 +293,87 @@ describe('searching its own notes, Mote becomes the brain (retrieval)', () => {
     expect(body.object3DAmount).toBeGreaterThan(0.95);
   });
 });
+
+describe('saving: the note is filed into the brain', () => {
+  const step = (b: MoteBody, ms: number) => {
+    for (let t = 0; t < ms; t += 16) b.step(16);
+  };
+  function body() {
+    const b = new MoteBody(3);
+    b.setViewport(1200, 800);
+    b.setSearchForm(brainPoints(b.particles.length));
+    b.perform({ requestId: 'awake', kind: 'idle', intensity: 0.3 }); // awake and idle (a new body sleeps)
+    step(b, 200);
+    return b;
+  }
+
+  it('the brain forms, the dot comes in glowing at the front, settles on a fold with a ripple, and the brain lets go', () => {
+    const b = body();
+    const id = b.knowledgeDot('inbox-theremin');
+    b.fileAway(id);
+    const dot = () => b.particles[id]!;
+    let closest = Infinity;
+    let depth = -1;
+    for (let t = 0; t < 700; t += 16) {
+      b.step(16);
+      const d = Math.hypot(dot().x - b.center.x, dot().y - b.center.y + 0.15);
+      if (d < closest) [closest, depth] = [d, dot().depth];
+    }
+    expect(b.filingDot?.id).toBe(id);
+    expect(closest).toBeLessThan(0.3); // it comes in at the front, centre
+    expect(depth).toBeGreaterThan(0.5); // nearest the viewer
+    step(b, 100);
+    expect(b.object3DAmount).toBeGreaterThan(0.85);
+    expect(b.object3DBusy).toBeGreaterThan(0); // a few signals while it travels
+    step(b, 700); // ~1.5 s: settled
+    expect(dot().vis).toBeGreaterThan(0.8);
+    const others = b.particles.filter((p) => p.id !== id && p.vis > 0.5);
+    const nearest = Math.min(...others.map((p) => Math.hypot(p.x - dot().x, p.y - dot().y)));
+    expect(nearest).toBeLessThan(0.25); // on a fold, among the brain's dots
+    step(b, 250);
+    expect(b.particles.filter((p) => p.spark > 0.3).length).toBeGreaterThan(5); // the ripple runs out from it
+    expect(b.object3DBusy).toBeGreaterThan(0.5); // signals burst along the folds
+    step(b, 2500);
+    expect(b.object3DAmount).toBe(0);
+    expect(b.filingDot).toBeNull();
+    expect(b.particles.filter((p) => p.vis < 0.5)).toHaveLength(0);
+  });
+
+  it('waits for a quiet moment: never over an answer being presented', () => {
+    const b = body();
+    b.perform({ requestId: 'p', kind: 'present', intensity: 0.7, durationMs: 2500, message: 'Saved', mock: true });
+    step(b, 100);
+    b.fileAway(b.knowledgeDot('n1'));
+    let during = 0;
+    for (let t = 0; t < 2000; t += 16) {
+      b.step(16);
+      during = Math.max(during, b.object3DAmount);
+    }
+    expect(during).toBe(0);
+    b.perform({ requestId: 'i', kind: 'idle', intensity: 0.3 });
+    step(b, 1000);
+    expect(b.object3DAmount).toBeGreaterThan(0.5);
+  });
+
+  it('asleep, it waits; if no quiet moment comes, the save still shows as a ripple', () => {
+    const b = new MoteBody(3);
+    b.setViewport(1200, 800);
+    b.setSearchForm(brainPoints(b.particles.length));
+    step(b, 200);
+    b.fileAway(b.knowledgeDot('n1'));
+    step(b, 2000);
+    expect(b.object3DAmount).toBe(0); // no brain while asleep
+    step(b, 18100);
+    expect(b.particles.filter((p) => p.spark > 0.2).length).toBeGreaterThan(3);
+  });
+
+  it('without a search form, saving is the ripple it always was', () => {
+    const b = new MoteBody(3);
+    b.setViewport(1200, 800);
+    step(b, 200);
+    b.fileAway(b.knowledgeDot('n1'));
+    step(b, 300);
+    expect(b.object3DAmount).toBe(0);
+    expect(b.particles.filter((p) => p.spark > 0.3).length).toBeGreaterThan(3);
+  });
+});
