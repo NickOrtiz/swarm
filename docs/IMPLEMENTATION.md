@@ -1821,5 +1821,7 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 
 **Fullscreen:** checked with a fullscreen test window. Mote stays above it, and the strip keeps Waybar's 16 px offset even while Waybar is covered.
 
-**Next smallest step:** Hyprlock (it needs a config on this machine first), and sound (needs `gst-plugins-good`). Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Hyprlock:** checked with a minimal Hyprlock config. The lock screen covers Mote, and Mote is back after unlocking. It most likely keeps drawing behind the lock (about 41% of a core averaged over a run with about 31 s locked). That's inferred from process totals, because the direct sample used the wrong PID.
+
+**Next smallest step:** sound (needs `gst-plugins-good`). Then the L1 decision, or L2. When L3 comes, pause drawing while locked. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 
