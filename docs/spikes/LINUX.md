@@ -234,7 +234,7 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Sound | ⏳ needs `gst-plugins-good` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC: WebGL about 54% of a core idle and 57% wandering, 0.3% dismissed; Canvas 2D about 80% (table in `docs/DESKTOP.md`) |
 | Battery; asleep; Hyprland's own compositing cost | ⏳ |
-| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: 54% is high for a companion on 2015 hardware |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: about 68% including Hyprland, and most of it scales with the surface's area (see "Where the CPU goes") |
 
 **Learned:**
 - The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
@@ -242,6 +242,34 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 - Linux trays don't tint template images, so the tray icon is recoloured light there.
 - A release build needs the Tauri CLI (`pnpm desktop:build --no-bundle`). A plain `cargo build --release` doesn't embed the pages, and its overlay is empty (an early measurement of 0.1% CPU summoned was this).
 - Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
+
+### Where the CPU goes (2026-12-17)
+
+Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samples. This includes Hyprland, which `measure.mjs` doesn't count. Hyprland's baseline is 3.1% without the app.
+
+| Overlay surface (logical px) | App main thread (WebKitGTK UI side) | Web process | Hyprland | Total |
+|---|---|---|---|---|
+| Full screen, 1280×784 (now) | 32% | 27% | 8.5% | ≈68% |
+| 640×400, top right (experiment) | 11% | 20% | 7% | ≈38% |
+| 320×200, top right (experiment) | 8% | 19% | 6.4% | ≈34% |
+
+- **Most of the cost scales with the surface's area, not with Mote.**
+  - The app's main thread does almost nothing of its own; its 30% is WebKitGTK putting each frame into the GTK 3 window.
+  - The web process has a fixed part, about 19%: Mote's simulation, drawing and WebKit's per-frame work, close to the page's ~16% on macOS.
+  - On macOS a smaller canvas gained nothing, because cost followed draw calls. On Linux the surface size is what matters.
+- **WebKit's other rendering paths are worse:**
+  - `WEBKIT_DISABLE_DMABUF_RENDERER=1`: web process 64%, Hyprland 23%;
+  - `WEBKIT_DISABLE_COMPOSITING_MODE=1`: web process 41%.
+  
+  The default (DMA-BUF) is the one to keep.
+- **Dismissed:** 0.1% for the app, and Hyprland back to its baseline.
+- **Not yet profiled at the function level:** `perf` isn't installed. The cause inside the UI thread (most likely the GTK 3 path copying each frame through the CPU) is inferred from the size experiment.
+
+**Proposal (not built; it changes the overlay's shape, so it needs the director's approval):**
+- Make the layer surface only as big as Mote needs, not the whole screen. Layer-shell margins can move it cheaply.
+- **Simplest:** a strip along the top, where Mote lives and wanders (full width, about 400 px tall). That's about half the area: roughly a 25% saving, with no change to how the page places Mote.
+- **Biggest saving:** a box that follows Mote (about 640×400, moved by margins as it wanders). That needs the page to report where it wants the box, and to translate between screen and surface coordinates. It touches the L0 bridge contract and M9.2's perches.
+- Either way, the fixed ~19% in the web process stays. Lowering it is a separate question: frame rate while idle, and the simulation's cost.
 
 ## Decisions (all approved, 2026-12-17)
 

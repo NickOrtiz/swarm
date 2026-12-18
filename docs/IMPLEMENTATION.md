@@ -1811,5 +1811,7 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - Fullscreen and Hyprlock, sound, battery, and Hyprland's own compositing cost.
 - The macOS build after this change (no Mac here).
 
-**Next smallest step:** find where the 54% goes on this machine (per process, and Hyprland's share) before choosing between Tauri plus layer shell and the dedicated GTK host.
+**Where the CPU goes:** about 68% of a core summoned, counting Hyprland, and most of it scales with the overlay's area. A 640×400 surface measured ≈38% (an experiment, not kept). Details: `docs/spikes/LINUX.md`, "Where the CPU goes".
+
+**Next smallest step:** the director's decision on the surface-size proposal there.
 
