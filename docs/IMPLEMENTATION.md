@@ -1699,3 +1699,56 @@ The director asked for lower CPU when Mote is calm.
 - **How the lower load affects battery and heat** over hours of real use.
 - **Behaviour after a GPU reset:** the fallback is tested by forcing a context loss, not by a real GPU reset.
 - **The rest of the ~30%:** about 15 points are WebKit's per-frame work plus the app process, which code changes here barely touch. Lowering the calm frame rate further (idle is 30 fps, asleep 15) would cut more but changes how Mote looks, so that's for the director to decide.
+
+## L0: host-neutral desktop contracts (2026-12-17, branch `l0-host-neutral`)
+
+The first step of the approved Linux plan (`docs/spikes/LINUX.md`). The contracts between Mote and a desktop no longer assume macOS, before any Linux code exists. There's no behaviour change on macOS.
+
+**Built**
+- **The normalised environment** (`src/spatial/environment.ts`, shared, no platform code):
+  - plain rectangles in the overlay's coordinates: surface, monitors with work areas, *occluders* (visible windows), workspace, and context flags (fullscreen, locked, away, opt-in app category);
+  - each adapter's declared capabilities;
+  - `diffEnvironment`: snapshots → events (`occluder.added`, `removed`, `moved`, `focused`; `workspace.changed`; `context.changed`; `surface.changed`). A polled adapter and a pushed one produce the same events;
+  - `perches`: top-edge stretches nothing in front covers (anchors for M9.2).
+  
+  Mote never knows an occluder is a window (COMPANIONSHIP item 35). The shared layer's boundary test caught a first draft that called them windows.
+- **Adapters** (`src/hosts/desktop/environment/`, pure, so recorded fixtures can test them):
+  - `macos.ts`: the window helper's rectangles and layers. Focus and workspaces are unknown; fullscreen is guessed.
+  - `hyprland.ts`:
+    - `hyprctl -j` monitors, clients and active window → a snapshot. It keeps only the workspace each monitor shows, stacks floating windows above tiled ones and orders by focus recency, and converts physical sizes to logical by scale;
+    - `parseHyprEvent` and `refreshFor`: which queries a burst of `EVENT>>DATA` events makes stale. Title events are ignored;
+    - assumptions marked "L1: check" (the order of `reserved`, the `fullscreen` field's type, the stacking guess).
+  - `category.ts`: the opt-in app category, from a list the owner edits (exact class or `prefix*`, anything else is `other`).
+  - `ids.ts`: opaque session IDs (`w1`, `w2`…), so platform handles never leave the adapter.
+- **Bridge:**
+  - a click-through method declared by the shell (`?clicks=cursor|region`);
+  - in region mode, the page sends `set_input_region` with Mote's padded bounds and visible controls, snapped outward to 8 px, only on change, at most every 50 ms with a trailing send, and an empty region while dismissed or stopped. It answers no cursor reports.
+  
+  macOS stays in cursor mode.
+
+**Verified**
+- `tests/desktop-environment.test.ts` (9 tests, on recorded fixtures in `tests/fixtures/desktop/`):
+  - the same layout gives the same environment from Hyprland and from macOS;
+  - capabilities differ as they should;
+  - no title, class or platform handle gets through (the fixtures contain recognisable ones);
+  - categories appear only when turned on;
+  - only the workspace each monitor shows is visible;
+  - perches, including an edge split by a window in front;
+  - move, fullscreen, close and focus events from either platform;
+  - the macOS fullscreen guess;
+  - Hyprland event bursts re-read only what they touched.
+- `tests/desktop-bridge.test.ts`, 5 new tests: grid snapping, sending only on change, rate limit with a trailing send, empty when dismissed or stopped, nothing in cursor mode.
+- **The real page in Chrome, with a stand-in for Tauri's IPC and `?clicks=region`:**
+  - an empty region while dismissed;
+  - Mote plus the toolbar once summoned;
+  - empty again after dismiss;
+  - no cursor answers;
+  - about 3.6 region updates a second while Mote idles.
+  
+  It also caught a bug: fixed-position controls have no `offsetParent`, so the visibility check now measures them instead.
+- **The macOS app self-test** still passes in cursor mode.
+
+**Not verified / limitations**
+- Nothing runs on Linux yet. The Hyprland fixtures are hand-written from the documentation, and the assumptions marked "L1: check" need the real machine.
+- The macOS helper doesn't send window numbers yet, so IDs fall back to list position.
+- Nothing consumes the environment yet. Behaviours start with M9.2 (L3 on Linux first).

@@ -38,7 +38,10 @@ Ears are listed in the menu but disabled. The desktop needs a native on-device s
   - Shell → page: the cursor position, and commands from a fixed list (summon, dismiss, toggle, privacy stop, wander on/off, voice on/off).
   - Page → shell: "the pointer is over Mote" (true/false) and the menu status (summoned, stopped, wander, voice).
   The page may call only these two commands (`desktop/src-tauri/capabilities/default.json`).
-- **Click-through:** Tauri's is all or nothing. While Mote is out, the shell reports the cursor about 30 times a second, and the page answers whether it is over Mote or its panel (the companion's existing hit test). The window takes clicks only then.
+- **Two click-through methods,** declared by the shell with `?clicks=`. The page doesn't care which:
+  - `cursor`: the default, used on macOS (described next);
+  - `region`: for Wayland. The page reports the rectangles that should take clicks (Mote and its visible controls), rounded outward to an 8 px grid, sent only on change and at most 20 times a second. The shell makes them the surface's input region, with no cursor polling (`docs/spikes/LINUX.md`).
+- **Click-through on macOS:** Tauri's is all or nothing. While Mote is out, the shell reports the cursor about 30 times a second, and the page answers whether it is over Mote or its panel (the companion's existing hit test). The window takes clicks only then.
 - **Dismissed or stopped:** the window is hidden and nothing is reported.
 - **Privacy stop** hides the overlay at once, without waiting for the page.
 - **Transparency** uses Tauri's macOS private-API flag. That's fine for a personal app, but it rules out the Mac App Store.
