@@ -28,8 +28,9 @@ await send('Page.enable');
 // App icon: the favicon on macOS's grid (an 824 px tile centred in 1024).
 const tile = svg.replace('<svg ', '<svg width="824" height="824" style="position:absolute;left:100px;top:100px" ');
 await render(tile, 1024, 'app-icon.png');
-// Menu bar: the ring and dot only, black on clear (macOS tints template images). 44 px = 22 pt at 2x.
-const tray = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 3 25 25" width="44" height="44">
+// Menu bar: the ring and dot only, black on clear (macOS tints template images). 44 px = 22 pt at 2x;
+// the mark fills about 16 pt of that, with room around it like the system's own menu bar icons.
+const tray = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -1.5 34 34" width="44" height="44">
   <circle cx="15.5" cy="16.5" r="9" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="44 12.5"/>
   <circle cx="24.6" cy="7.6" r="2.6" fill="#000"/></svg>`;
 await render(tray, 44, 'tray.png');
