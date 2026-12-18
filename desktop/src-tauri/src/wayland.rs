@@ -22,7 +22,8 @@ const EDGE_LEFT: c_int = 0;
 const EDGE_RIGHT: c_int = 1;
 const EDGE_TOP: c_int = 2;
 const EDGE_BOTTOM: c_int = 3;
-const KEYBOARD_NONE: c_int = 0;
+/// The surface gets the keyboard when clicked (Ask's text box) and gives it back when you click elsewhere.
+const KEYBOARD_ON_DEMAND: c_int = 2;
 
 #[link(name = "gtk-layer-shell")]
 extern "C" {
@@ -51,8 +52,9 @@ pub fn supported() -> bool {
 
 /// Make the (hidden, not yet shown) overlay a layer surface: the `overlay` layer of the focused
 /// monitor, anchored to every edge, inside other surfaces' exclusive zones (below Waybar, as on macOS
-/// it sits below the menu bar), never taking keyboard focus. Clicks pass through until the page says
-/// otherwise. The layer namespace is `mote`, for Hyprland `layerrule`s.
+/// it sits below the menu bar), taking the keyboard only when clicked (so Ask can be typed into).
+/// Clicks pass through until the page says otherwise. The layer namespace is `mote`, for Hyprland
+/// `layerrule`s.
 pub fn make_overlay(window: &WebviewWindow) -> tauri::Result<()> {
     let gtk_window = window.gtk_window()?;
     // Layer shell must be set up before GTK realizes the window.
@@ -69,7 +71,7 @@ pub fn make_overlay(window: &WebviewWindow) -> tauri::Result<()> {
             gtk_layer_set_anchor(ptr, edge, 1);
         }
         gtk_layer_set_exclusive_zone(ptr, 0);
-        gtk_layer_set_keyboard_mode(ptr, KEYBOARD_NONE);
+        gtk_layer_set_keyboard_mode(ptr, KEYBOARD_ON_DEMAND);
         gtk_layer_set_namespace(ptr, name_space.as_ptr());
     }
     apply_region(&gtk_window, &[]);

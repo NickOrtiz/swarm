@@ -1,6 +1,6 @@
 # Linux and Hyprland: feasibility, architecture and milestones (proposal)
 
-**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"); nothing runs on Linux yet. The research is from documentation and existing projects, not yet tested on the target machine.
+**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is under way on the target machine: results below, under "L1 results". Elsewhere the research is from documentation and existing projects.
 
 **Target:** Arch Linux, Hyprland on Wayland, Waybar, Wofi, Hyprpaper, Hyprlock, Hypridle, Ghostty, Fish, Obsidian, on a 2015 MacBook. The director treats Hyprland as a first-class desktop target and is willing to shape the desktop around Mote.
 
@@ -215,6 +215,30 @@ The camera Stage already derives anchors from perception (`docs/SPATIAL.md`). De
 **L4 (later, needs the rule changes above).**
 - App category (opt-in).
 - Desktop control as a separate permission, starting with one harmless action ("focus that window" on request).
+
+## L1 results (2026-12-17, branch `l1-hyprland-overlay`)
+
+On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and setup: `docs/DESKTOP.md`, "On Arch Linux (Hyprland)".
+
+| Check | Result |
+|---|---|
+| The Tauri app builds on Arch | ✅ |
+| Layer-shell overlay: `overlay` layer, namespace `mote`, below Waybar, sized by its anchors | ✅ 1280×784 at y=16 (`hyprctl layers`) |
+| Transparent, no blur or shadow | ✅ (screenshot while summoned) |
+| Self-test: summon → dismiss → summon → privacy stop → summon | ✅ |
+| Input-region click-through: Mote and its controls take clicks, nothing else does | ✅ by hand (director) |
+| Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand*, to be checked by hand |
+| Tray in Waybar | ⏳ |
+| Over fullscreen windows and Hyprlock | ⏳ |
+| WebGL works | ⏳ (Mote draws, renderer not yet confirmed) |
+| Sound | ⏳ needs `gst-plugins-good` |
+| CPU, memory, battery: summoned, wandering, dismissed, asleep | ⏳ |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up |
+
+**Learned:**
+- The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
+- A fixed window size from the builder overrides the anchors (the surface hung 16 px off the screen), so on Linux the builder sets none.
+- Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
 
 ## Decisions (all approved, 2026-12-17)
 

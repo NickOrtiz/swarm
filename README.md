@@ -46,7 +46,7 @@ Camera use is opt-in and stays on your machine. An on-screen indicator shows whi
 
 ## Quick start
 
-Requires Node.js and pnpm.
+Requires Node.js and pnpm. The desktop app also needs Rust and system libraries; for Arch Linux (Hyprland) see [docs/DESKTOP.md](docs/DESKTOP.md#on-arch-linux-hyprland).
 
 ```sh
 pnpm install

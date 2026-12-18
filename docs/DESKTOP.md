@@ -52,6 +52,50 @@ Mote can answer to its name in the desktop app, through a small native helper (`
   - `SOAK_HOURS=0.1` does a 6-minute trial.
 - **Self-test:** `MOTE_SELFTEST=1 desktop/src-tauri/target/debug/mote-desktop` (or the binary inside `Mote.app/Contents/MacOS/`). It runs summon → dismiss → summon → privacy stop → summon by itself, prints the page's status and whether the overlay shows, then quits.
 
+## On Arch Linux (Hyprland)
+
+On Linux the same app runs as a Wayland *layer surface*. This is the L1 spike (`docs/spikes/LINUX.md`), first run on 2026-12-17.
+
+**Tested on**
+- 2015 MacBook Pro (MacBookPro12,1): i5-5287U, Intel Iris 6100, 2560×1600 at scale 2.
+- Arch Linux, kernel 7.2.11.
+- Hyprland 0.56.2 with Waybar.
+- Node 26.12, pnpm 12, Rust 1.100.1 (stable, through rustup), WebKitGTK 4.1 2.54.1, gtk-layer-shell 0.10.1.
+
+**Requirements**
+
+| Package | For |
+|---|---|
+| `nodejs`, `npm`, `pnpm` | the web app (`pnpm install`, `pnpm dev`, `pnpm check`) |
+| `rustup`, then `rustup default stable` | building the desktop app |
+| `base-devel` | the C toolchain Rust links with |
+| `webkit2gtk-4.1`, `gtk3`, `librsvg`, `openssl` | Tauri on Linux |
+| `gtk-layer-shell` | the overlay surface (linked directly; the Rust crate doesn't match Tauri's gtk) |
+| `libappindicator` (provides `libappindicator-gtk3`) | the tray icon and menu |
+| `gst-plugins-base`, `gst-plugins-good` | sound: WebKit plays audio through GStreamer, and without `-good` it reports `autoaudiosink not found` |
+
+All in one go:
+
+```sh
+sudo pacman -S --needed nodejs npm pnpm rustup base-devel webkit2gtk-4.1 gtk3 librsvg openssl \
+  gtk-layer-shell libappindicator gst-plugins-base gst-plugins-good
+rustup default stable
+```
+
+**The desktop:**
+- A Wayland compositor with the layer-shell protocol is required: Hyprland, another wlroots compositor or KDE. Not GNOME, not X11.
+- For the menu, the bar needs a system tray (Waybar's `tray` module).
+
+**Running it:** the same as on macOS: `pnpm dev`, then `pnpm desktop` (or `desktop/src-tauri/target/debug/mote-desktop`). Add `MOTE_SUMMON=1` to summon Mote 5 s after it starts. `MOTE_SELFTEST=1` works too.
+
+**How it differs from macOS**
+- **The overlay:** a layer surface on the `overlay` layer, namespace `mote` (for `layerrule`s), anchored to the edges of the focused monitor, below Waybar. Nothing sizes it from a "primary display" (Wayland has none).
+- **Click-through:** by input region (`?clicks=region`). Only Mote and its visible controls take clicks; the shell never polls the cursor.
+- **The keyboard:** *on demand*. The surface takes the keyboard when you click into it (Ask's text box) and gives it back when you click elsewhere.
+- **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Use the tray menu for now. Hyprland bindings come with L2's control socket.
+
+**Status:** see the L1 table in `docs/spikes/LINUX.md`.
+
 ## How it's built
 
 - **`desktop/src-tauri/`** (Rust, Tauri 2) is the native side. It owns everything native:

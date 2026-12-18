@@ -1787,3 +1787,27 @@ The first step of the approved Linux plan (`docs/spikes/LINUX.md`). The contract
     - "Mote stop listening" turned ears off and the helper exited.
   - Dismiss and the page's privacy stop each ended the helper within seconds.
 - **Not verified:** a real microphone. That needs the director: the permission prompts (shown for Mote.app, from an unsigned helper), recognition quality, the orange dot, and how quickly Mote turns on hearing its name.
+
+## L1: the Linux overlay spike (2026-12-17, branch `l1-hyprland-overlay`)
+
+The first Linux run of the menu bar app, on the target machine (Arch, Hyprland). Results table: `docs/spikes/LINUX.md`, "L1 results". Setup: `docs/DESKTOP.md`, "On Arch Linux (Hyprland)".
+
+**Built**
+- `desktop/src-tauri/src/wayland.rs`: on Linux with layer shell, the overlay becomes a layer surface (`overlay` layer, namespace `mote`, anchored to every edge, inside Waybar's exclusive zone, keyboard on demand).
+- The new shell command `set_input_region` sets the surface's input region from the rectangles the page sends in region mode. It is granted to the companion page only, and ignored while hidden. Hiding clears the region.
+- `main.rs`:
+  - chooses region mode when layer shell is there (`?clicks=region`), and doesn't poll the cursor then;
+  - falls back to any monitor when there is no primary one;
+  - treats failed global shortcut registration as non-fatal on Wayland.
+  
+  The macOS path is meant to be unchanged.
+
+**Verified:** the build, the self-test cycle, the surface geometry and layer, transparency (a screenshot), and click-through by hand.
+
+**Not verified:**
+- Typing into Ask since the keyboard-mode change.
+- The tray, fullscreen and Hyprlock, WebGL, sound, CPU and battery.
+- The macOS build after this change (no Mac here).
+
+**Next smallest step:** check Ask by hand, then the tray in Waybar and a CPU measurement summoned and dismissed.
+
