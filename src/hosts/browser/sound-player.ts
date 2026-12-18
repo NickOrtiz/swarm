@@ -9,6 +9,12 @@ import { boundUtterance, type Utterance } from '../../communication/sound';
  * the page hidden): a running context streams silence to the system nonstop,
  * which on Linux kept the machine from idling (about 1.3 W on the 2015 MacBook,
  * docs/spikes/LINUX.md). enable() wakes it again.
+ *
+ * setDoze(ms) goes further where a host may restart audio without a gesture
+ * (the desktop app): the context is also suspended that long after each sound
+ * has finished, and the next sound wakes it. A context resumes where it left
+ * off, so nothing scheduled is lost. Off by default: a browser tab may refuse
+ * to resume without a click, and the character would fall silent.
  */
 /** Band-pass filtering removes most of a buzz's energy; bring vowels back up to level. */
 const FORMANT_MAKEUP = 3;
@@ -22,6 +28,8 @@ export class SoundPlayer {
   private endsAt = 0;
   private resting = false;
   private restTimer: ReturnType<typeof setTimeout> | null = null;
+  private dozeMs: number | null = null;
+  private dozeTimer: ReturnType<typeof setTimeout> | null = null;
 
   static supported(): boolean {
     return typeof window !== 'undefined' && 'AudioContext' in window;
@@ -56,6 +64,25 @@ export class SoundPlayer {
       Object.assign(this, { ctx, master, noise });
     }
     await this.ctx!.resume();
+    this.scheduleDoze();
+  }
+
+  /** Suspend the context this long after each sound has finished; the next sound wakes it. null: never. */
+  setDoze(ms: number | null): void {
+    this.dozeMs = ms;
+    this.scheduleDoze();
+  }
+
+  private scheduleDoze(): void {
+    if (this.dozeTimer !== null) clearTimeout(this.dozeTimer);
+    this.dozeTimer = null;
+    const ctx = this.ctx;
+    if (this.dozeMs === null || !ctx || this.resting) return;
+    const waitMs = Math.max(0, (this.endsAt - ctx.currentTime) * 1000) + this.dozeMs;
+    this.dozeTimer = setTimeout(() => {
+      this.dozeTimer = null;
+      if (!this.resting && this.ctx === ctx && ctx.state === 'running' && !this.playing) void ctx.suspend();
+    }, waitMs);
   }
 
   /**
@@ -82,6 +109,8 @@ export class SoundPlayer {
 
   async disable(): Promise<void> {
     this.clearRest();
+    if (this.dozeTimer !== null) clearTimeout(this.dozeTimer);
+    this.dozeTimer = null;
     this.stop();
     const ctx = this.ctx;
     Object.assign(this, { ctx: null, master: null, noise: null });
@@ -108,6 +137,8 @@ export class SoundPlayer {
     const { ctx, master, noise } = this;
     if (!ctx || !master || !noise || this.resting) return false;
     this.stop();
+    // Dozing between sounds: wake. Time stood still while suspended, so t0 below is still ahead of it.
+    if (ctx.state === 'suspended') void ctx.resume();
     const u = boundUtterance(input);
     const bus = ctx.createGain();
     bus.connect(master);
@@ -115,6 +146,7 @@ export class SoundPlayer {
     const t0 = ctx.currentTime + 0.03;
     schedule(ctx, bus, noise, u, t0);
     this.endsAt = t0 + u.durationMs / 1000 + 0.05;
+    this.scheduleDoze();
     return true;
   }
 }

@@ -45,6 +45,9 @@ const params = new URLSearchParams(location.search);
 const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const saved = sanitizeTuning(parseJson(storage.getItem('swarm.mote.tuning.current.v2')), DEFAULT_TUNING);
 const voicePlayer = new SoundPlayer();
+// The desktop app can restart audio without a click, so its audio also dozes between sounds: a running
+// context streams silence, about 11% of a core on the 2015 MacBook (docs/spikes/LINUX.md).
+if (params.has('desktop')) voicePlayer.setDoze(1500);
 const world = new World({
   seed: Number(params.get('seed') ?? 1) >>> 0,
   tuning: prefersReduced ? { ...saved, reducedMotion: true } : { ...saved },

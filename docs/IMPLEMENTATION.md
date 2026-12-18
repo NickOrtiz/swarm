@@ -1865,10 +1865,16 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - **A correction:** the earlier `measure.mjs` "wandering" CPU figures were probably of Mote standing still. They were taken before #21, when `?wander=quick` was ignored if wandering was saved as off.
 - **Also found:** while Mote is out, Web Audio's threads take about 11% of a core streaming silence between sounds.
 
-**Options (each needs the director):**
-- wander at a lower frame rate (COMPANIONSHIP item 53 says full rate whenever something is happening);
-- rest the audio between sounds while Mote is out;
-- a surface that follows Mote, to make every frame cheaper.
+**Options:**
+- wander at a lower frame rate (COMPANIONSHIP item 53 says full rate whenever something is happening): not taken;
+- rest the audio between sounds while Mote is out: approved and built, below;
+- a surface that follows Mote, to make every frame cheaper: approved, next.
 
-Then the L1 decision. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Audio dozes between sounds (desktop app only)** (director-approved, 2026-12-17):
+- `SoundPlayer.setDoze(ms)` suspends the context that long after each sound has finished, and the next sound wakes it. Time stands still while suspended, so nothing scheduled is lost.
+- The companion turns it on with `?desktop` (1.5 s). It stays off in a browser tab, which may refuse to resume audio without a click.
+- **Verified:**
+  - 4 new tests (9 in `tests/sound-player-rest.test.ts`); `pnpm check` (55 files, 658 tests);
+  - an audio trace through the self-test cycle: while Mote is out, the stream closes about 1.5–2 s after each sound, and sounds reach the speakers as before;
+  - CPU while out (app and web process): idle ≈60% → 43%, wandering ≈116% → 98%. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 

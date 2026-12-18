@@ -14,7 +14,10 @@ function anything(): unknown {
 
 class FakeAudioContext {
   state: 'running' | 'suspended' | 'closed' = 'suspended';
-  currentTime = 0;
+  private readonly born = Date.now(); // the test's fake clock
+  get currentTime() {
+    return (Date.now() - this.born) / 1000;
+  }
   sampleRate = 48000;
   destination = anything();
   suspends = 0;
@@ -120,6 +123,49 @@ describe('SoundPlayer rest (audio put away while the character is away)', () => 
     await p.disable();
     await vi.advanceTimersByTimeAsync(1000);
     expect(ctx().state).toBe('closed');
+    expect(ctx().suspends).toBe(0);
+  });
+});
+
+describe('SoundPlayer doze (desktop app: audio off between sounds)', () => {
+  it('is off by default: the context keeps running after a sound', async () => {
+    const p = new SoundPlayer();
+    await p.enable();
+    p.play(chirp);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ctx().state).toBe('running');
+  });
+
+  it('suspends the context a while after each sound has finished', async () => {
+    const p = new SoundPlayer();
+    p.setDoze(1500);
+    await p.enable();
+    p.play(chirp);
+    await vi.advanceTimersByTimeAsync(1500); // the chirp (~0.5 s) has ended, but not 1.5 s ago
+    expect(ctx().state).toBe('running');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ctx().state).toBe('suspended');
+  });
+
+  it('the next sound wakes it and plays (unlike rest(), which plays nothing)', async () => {
+    const p = new SoundPlayer();
+    p.setDoze(1500);
+    await p.enable();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(ctx().state).toBe('suspended');
+    expect(p.play(chirp)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx().state).toBe('running');
+  });
+
+  it('a sound before the doze is due postpones it', async () => {
+    const p = new SoundPlayer();
+    p.setDoze(1500);
+    await p.enable();
+    await vi.advanceTimersByTimeAsync(1000);
+    p.play(chirp);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ctx().state).toBe('running');
     expect(ctx().suspends).toBe(0);
   });
 });
