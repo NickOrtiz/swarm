@@ -1845,7 +1845,18 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - Wandering costs far more power than idle at about the same CPU share.
 - Dismissed costs 1.3 W at 0.3% CPU.
 
-**Next smallest step:** the L1 decision (`docs/spikes/LINUX.md`). Worth looking into first:
-- why being dismissed costs 1.3 W;
-- why wandering costs 7.6 W more than idle. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**The 1.3 W while dismissed** (fixed):
+- Per-thread wakeups showed three WebKit audio threads (`webaudioSrc`, `webaudioSrcTask`, `queue0:src`) waking about 350 times a second each. The companion's audio context ran from startup and streamed silence nonstop.
+- It started costing power only once `gst-plugins-good` gave WebKit an audio sink.
+- **The fix:**
+  - `SoundPlayer.rest()` suspends the context once the current sound has finished (at once with `{ now: true }`) and plays nothing meanwhile. `enable()` wakes it.
+  - The companion rests it on dismiss (after the going-to-sleep sound), on privacy stop (at once) and while the page is hidden (the screen locked). It wakes it on summon, and doesn't start it at all while Mote is away.
+- **Verified:**
+  - `tests/sound-player-rest.test.ts` (5 tests); `pnpm check` (55 files, 654 tests);
+  - a trace through the self-test cycle: the stream closes on dismiss after its sound, at once on privacy stop and on lock, and reopens on summon and unlock, with sounds reaching the speakers;
+  - wakeups while dismissed fell from 1,118 a second to 28;
+  - on battery, dismissed is now 12.79 W against 12.74 W without Mote (it was +1.3 W).
+- **Not built:** resting the audio between sounds while Mote is out (about 800 wakeups a second there). A browser tab may not resume audio without a click, so it's a separate decision.
+
+**Next smallest step:** the L1 decision (`docs/spikes/LINUX.md`). Worth looking into first: why wandering costs 7.6 W more than idle. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 
