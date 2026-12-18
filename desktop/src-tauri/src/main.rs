@@ -12,6 +12,10 @@
 // Click-through: Tauri's is all or nothing, so while Mote is out the shell reports the cursor about
 // 30 times a second and the page says whether it is over Mote; the window takes clicks only then.
 // Dismissed or stopped, the window is hidden and nothing is reported.
+//
+// On Linux with layer shell (Hyprland; L1 spike, docs/spikes/LINUX.md) the overlay is a layer surface
+// instead, and click-through uses its input region, set from rectangles the page reports
+// (`set_input_region`, `?clicks=region`). No cursor polling there.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ears;
@@ -25,6 +29,11 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+#[cfg(target_os = "linux")]
+mod lock;
+#[cfg(target_os = "linux")]
+mod wayland;
 
 const MOTE: &str = "mote";
 const HABITAT: &str = "habitat";
@@ -59,10 +68,23 @@ struct Shell {
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// Whether the window currently takes clicks (the pointer is over Mote).
 static TAKING_CLICKS: AtomicBool = AtomicBool::new(false);
+/// Whether click-through uses the surface's input region (Linux layer shell) instead of cursor polling.
+static REGION_CLICKS: AtomicBool = AtomicBool::new(false);
+/// Whether the session is locked (Linux: Hyprland's lock notifier). The overlay stays hidden, and so
+/// draws nothing, until it unlocks.
+static LOCKED: AtomicBool = AtomicBool::new(false);
+/// The input region the page sent last, put back when the overlay shows again (the page sends it only
+/// when it changes, so after a lock it wouldn't send it again).
+#[cfg(target_os = "linux")]
+static LAST_REGION: Mutex<Vec<wayland::InputRect>> = Mutex::new(Vec::new());
 
 /// The companion page, see-through, told it is in the desktop shell, starting tucked away.
 fn companion_url() -> WebviewUrl {
-    const QUERY: &str = "companion.html?transparent&desktop&dismissed";
+    let query = if REGION_CLICKS.load(Ordering::Relaxed) {
+        "companion.html?transparent&desktop&dismissed&clicks=region"
+    } else {
+        "companion.html?transparent&desktop&dismissed"
+    };
     // MOTE_QUERY adds page options for measuring (e.g. "&wander=0&awake&renderer=canvas"); letters,
     // digits and & = _ - . only.
     let extra: String = std::env::var("MOTE_QUERY")
@@ -71,9 +93,9 @@ fn companion_url() -> WebviewUrl {
         .filter(|c| c.is_ascii_alphanumeric() || "&=_-.".contains(*c))
         .collect();
     if cfg!(debug_assertions) {
-        WebviewUrl::External(format!("http://127.0.0.1:5173/{QUERY}{extra}").parse().expect("dev URL"))
+        WebviewUrl::External(format!("http://127.0.0.1:5173/{query}{extra}").parse().expect("dev URL"))
     } else {
-        WebviewUrl::CustomProtocol(format!("tauri://localhost/{QUERY}{extra}").parse().expect("app URL"))
+        WebviewUrl::CustomProtocol(format!("tauri://localhost/{query}{extra}").parse().expect("app URL"))
     }
 }
 
@@ -83,6 +105,22 @@ fn habitat_url() -> WebviewUrl {
     } else {
         WebviewUrl::App("index.html".into())
     }
+}
+
+/// Mote's mark for the menu bar or tray. On macOS it is a template image (black, tinted by the system);
+/// Linux trays don't tint, so there it is drawn light, for dark bars like Waybar's.
+fn tray_icon() -> tauri::image::Image<'static> {
+    let icon = tauri::include_image!("icons/tray.png");
+    if cfg!(target_os = "macos") {
+        return icon;
+    }
+    let mut rgba = icon.rgba().to_vec();
+    for px in rgba.chunks_exact_mut(4) {
+        px[0] = 0xF2;
+        px[1] = 0xF4;
+        px[2] = 0xFF;
+    }
+    tauri::image::Image::new_owned(rgba, icon.width(), icon.height())
 }
 
 fn mote(app: &AppHandle) -> Option<WebviewWindow> {
@@ -97,9 +135,36 @@ fn command(app: &AppHandle, name: &'static str) {
 }
 
 fn show(app: &AppHandle) {
+    if LOCKED.load(Ordering::Relaxed) {
+        return;
+    }
     if let Some(w) = mote(app) {
         let _ = w.show();
         SHOWN.store(true, Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        if REGION_CLICKS.load(Ordering::Relaxed) {
+            let rects = LAST_REGION.lock().map(|r| r.clone()).unwrap_or_default();
+            wayland::set_input_region(&w, rects);
+        }
+    }
+}
+
+/// The session locked or unlocked. Locked: the overlay hides, so WebKit marks the page hidden and its
+/// loop stops drawing (src/hosts/browser/loop.ts); Mote stays summoned. Unlocked: it shows again if
+/// Mote is out and not stopped.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn screen_locked(app: &AppHandle, locked: bool) {
+    if std::env::var("MOTE_SELFTEST").is_ok() {
+        println!("LOCK {}", if locked { "locked" } else { "unlocked" });
+    }
+    LOCKED.store(locked, Ordering::Relaxed);
+    if locked {
+        hide(app);
+        return;
+    }
+    let status = app.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default();
+    if status.summoned && !status.stopped {
+        show(app);
     }
 }
 
@@ -107,7 +172,12 @@ fn hide(app: &AppHandle) {
     SHOWN.store(false, Ordering::Relaxed);
     if let Some(w) = mote(app) {
         TAKING_CLICKS.store(false, Ordering::Relaxed);
-        let _ = w.set_ignore_cursor_events(true);
+        if REGION_CLICKS.load(Ordering::Relaxed) {
+            #[cfg(target_os = "linux")]
+            wayland::set_input_region(&w, Vec::new());
+        } else {
+            let _ = w.set_ignore_cursor_events(true);
+        }
         let _ = w.hide();
     }
 }
@@ -149,7 +219,7 @@ fn open_habitat(app: &AppHandle) {
 
 #[tauri::command]
 fn set_over_mote(window: WebviewWindow, over: bool) {
-    if window.label() != MOTE {
+    if window.label() != MOTE || REGION_CLICKS.load(Ordering::Relaxed) {
         return;
     }
     let over = over && SHOWN.load(Ordering::Relaxed);
@@ -157,6 +227,28 @@ fn set_over_mote(window: WebviewWindow, over: bool) {
         let _ = window.set_ignore_cursor_events(!over);
     }
 }
+
+/// Region mode (Linux layer shell): only these rectangles take clicks. Ignored while hidden.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn set_input_region(window: WebviewWindow, rects: Vec<wayland::InputRect>) {
+    if window.label() != MOTE || !REGION_CLICKS.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(mut last) = LAST_REGION.lock() {
+        *last = rects.clone();
+    }
+    let rects = if SHOWN.load(Ordering::Relaxed) { rects } else { Vec::new() };
+    if std::env::var("MOTE_SELFTEST").is_ok() {
+        println!("REGION {} rect(s)", rects.len());
+    }
+    wayland::set_input_region(&window, rects);
+}
+
+/// Elsewhere the page never sends it (cursor mode); declared so the handler list is the same.
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+fn set_input_region() {}
 
 #[tauri::command]
 fn companion_status(app: AppHandle, status: Status) {
@@ -218,30 +310,60 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_over_mote, companion_status, ears::ears_start, ears::ears_stop])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
 
+            // Linux with layer shell: the overlay becomes a layer surface (sized by its anchors, not here).
+            #[cfg(target_os = "linux")]
+            REGION_CLICKS.store(wayland::supported(), Ordering::Relaxed);
+
             // The overlay: the primary display's work area (below the menu bar), hidden until summoned.
-            let monitor = app.primary_monitor()?.expect("a display");
+            // Wayland has no primary display; fall back to any (layer shell ignores the size anyway).
+            let monitor = match app.primary_monitor()? {
+                Some(m) => m,
+                None => app.available_monitors()?.into_iter().next().ok_or("no display")?,
+            };
             let scale = monitor.scale_factor();
             let area = monitor.work_area();
-            let window = WebviewWindowBuilder::new(app, MOTE, companion_url())
+            let builder = WebviewWindowBuilder::new(app, MOTE, companion_url())
                 .title("Mote")
                 .transparent(true)
                 .decorations(false)
                 .shadow(false)
                 .always_on_top(true)
                 .skip_taskbar(true)
-                .resizable(false)
                 .visible_on_all_workspaces(true)
                 .focused(false)
-                .visible(false)
-                .position(area.position.x as f64 / scale, area.position.y as f64 / scale)
-                .inner_size(area.size.width as f64 / scale, area.size.height as f64 / scale)
-                .build()?;
-            window.set_ignore_cursor_events(true)?;
+                .visible(false);
+            // A layer surface is placed and sized by its anchors; a fixed size here would override them.
+            let builder = if REGION_CLICKS.load(Ordering::Relaxed) {
+                builder
+            } else {
+                builder
+                    .resizable(false)
+                    .position(area.position.x as f64 / scale, area.position.y as f64 / scale)
+                    .inner_size(area.size.width as f64 / scale, area.size.height as f64 / scale)
+            };
+            let window = builder.build()?;
+            if REGION_CLICKS.load(Ordering::Relaxed) {
+                #[cfg(target_os = "linux")]
+                {
+                    wayland::make_overlay(&window)?;
+                    // Stop drawing while the screen is locked.
+                    let handle = app.handle().clone();
+                    let watching = lock::watch(move |locked| {
+                        let h = handle.clone();
+                        let _ = handle.run_on_main_thread(move || screen_locked(&h, locked));
+                    });
+                    if !watching {
+                        eprintln!("mote: no lock notifications from this compositor; Mote keeps drawing while locked");
+                    }
+                }
+            } else {
+                window.set_ignore_cursor_events(true)?;
+            }
 
             // The menu.
             let toggle_item = MenuItem::with_id(app, "toggle", "Summon Mote", true, Some("Cmd+Shift+M"))?;
@@ -277,10 +399,11 @@ fn main() {
                 captions: captions_item,
                 ears: ears_item.clone(),
             });
-            // Mote's mark (the ring and dot) as a template image: macOS tints it for light and dark menu bars.
-            TrayIconBuilder::with_id("mote")
-                .icon_templated(tauri::include_image!("icons/tray.png"))
-                .tooltip("Mote")
+            // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
+            // drawn light elsewhere (tray_icon).
+            let tray = TrayIconBuilder::with_id("mote");
+            let tray = if cfg!(target_os = "macos") { tray.icon_templated(tray_icon()) } else { tray.icon(tray_icon()) };
+            tray.tooltip("Mote")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| {
@@ -303,9 +426,17 @@ fn main() {
                 })
                 .build(app)?;
 
+            // Global shortcuts need X11 or macOS; on Wayland they fail, and the menu (and, from L2, the
+            // control socket with Hyprland `exec` bindings) is the way in. Not fatal there.
             let shortcuts = app.global_shortcut();
-            shortcuts.register(toggle_key)?;
-            shortcuts.register(stop_key)?;
+            for key in [toggle_key, stop_key] {
+                if let Err(e) = shortcuts.register(key) {
+                    if !REGION_CLICKS.load(Ordering::Relaxed) {
+                        return Err(e.into());
+                    }
+                    eprintln!("mote: global shortcut unavailable on Wayland ({e}); use the menu");
+                }
+            }
 
             // MOTE_SUMMON=1 summons Mote once the page has loaded, for measuring (desktop/measure.mjs).
             // MOTE_EVAL and MOTE_REPORT (development builds only) run a page snippet after summoning and
@@ -373,6 +504,13 @@ fn main() {
                     let wait = |s| std::thread::sleep(Duration::from_secs(s));
                     wait(6);
                     println!("CHECK start shown={}", shown(&handle));
+                    // Did the page load, and is the bridge there? (A blank page still runs the sound check.)
+                    if let Some(w) = mote(&handle) {
+                        let _ = w.eval_with_callback(
+                            "JSON.stringify([location.href, document.readyState, !!window.__swarmDesktop, !!window.__TAURI_INTERNALS__])",
+                            |page| println!("CHECK page [url, ready, bridge, ipc]: {page}"),
+                        );
+                    }
                     // Can sound start without a click? (A fresh audio context reports "running" if so.)
                     if let Some(w) = mote(&handle) {
                         let _ = w.eval("window.__soundCheck = new AudioContext(); window.__soundCheck.resume()");
@@ -390,13 +528,44 @@ fn main() {
                         wait(3);
                         println!("CHECK {step} shown={}", shown(&handle));
                     }
+                    // Linux: a lock pauses drawing and an unlock brings Mote back. The lock itself is
+                    // simulated here; the real signal (Hyprland's lock notifier) needs a person to unlock.
+                    if REGION_CLICKS.load(Ordering::Relaxed) {
+                        if let Some(w) = mote(&handle) {
+                            let _ = w.eval("window.__frames = 0; (function f() { window.__frames++; requestAnimationFrame(f); })()");
+                            let frames = |w: &WebviewWindow, label: &'static str| {
+                                let _ = w.eval_with_callback("JSON.stringify([document.visibilityState, window.__frames])", move |v| {
+                                    println!("CHECK {label} [visibility, frames so far]: {v}")
+                                });
+                            };
+                            wait(1);
+                            let h = handle.clone();
+                            let _ = handle.run_on_main_thread(move || screen_locked(&h, true));
+                            wait(2);
+                            println!("CHECK locked shown={}", shown(&handle));
+                            frames(&w, "locked, start");
+                            wait(3);
+                            frames(&w, "locked, 3 s later");
+                            wait(1);
+                            let h = handle.clone();
+                            let _ = handle.run_on_main_thread(move || screen_locked(&h, false));
+                            wait(3);
+                            println!("CHECK unlocked shown={}", shown(&handle));
+                            frames(&w, "unlocked");
+                            wait(2);
+                        }
+                    }
                     handle.exit(0);
                 });
             }
 
             // The click-through workaround: while Mote is out, tell the page where the cursor is.
+            // Not needed with an input region.
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
+                if REGION_CLICKS.load(Ordering::Relaxed) {
+                    return;
+                }
                 std::thread::sleep(Duration::from_millis(33));
                 if !SHOWN.load(Ordering::Relaxed) {
                     continue;

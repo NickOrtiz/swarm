@@ -45,6 +45,9 @@ const params = new URLSearchParams(location.search);
 const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const saved = sanitizeTuning(parseJson(storage.getItem('swarm.mote.tuning.current.v2')), DEFAULT_TUNING);
 const voicePlayer = new SoundPlayer();
+// The desktop app can restart audio without a click, so its audio also dozes between sounds: a running
+// context streams silence, about 11% of a core on the 2015 MacBook (docs/spikes/LINUX.md).
+if (params.has('desktop')) voicePlayer.setDoze(1500);
 const world = new World({
   seed: Number(params.get('seed') ?? 1) >>> 0,
   tuning: prefersReduced ? { ...saved, reducedMotion: true } : { ...saved },
@@ -290,12 +293,19 @@ async function setVoice(on: boolean): Promise<void> {
   // The setting changes at once. The sound itself may wait: a web view can hold audio until the first
   // click or key press, so the first one starts it (below).
   world.setVoiceEnabled(on);
-  if (on) await voicePlayer.enable();
-  else await voicePlayer.disable();
+  // Away (dismissed), the audio waits for the next summon (wakeAudio) rather than running unheard.
+  if (on && summoned) await voicePlayer.enable();
+  else if (!on) await voicePlayer.disable();
 }
 const wakeAudio = () => {
-  if (world.voiceEnabled) void voicePlayer.enable();
+  if (world.voiceEnabled && summoned) void voicePlayer.enable();
 };
+// Away (dismissed, or the page hidden, as while the screen is locked), the audio is put to rest: a
+// running context streams silence nonstop and keeps the machine from idling.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) voicePlayer.rest();
+  else wakeAudio();
+});
 window.addEventListener('pointerdown', wakeAudio, { capture: true });
 window.addEventListener('keydown', wakeAudio, { capture: true });
 
@@ -455,6 +465,7 @@ function summon(): void {
   summoned = true;
   recallUntil = performance.now() + 2500;
   document.body.classList.remove('dismissed');
+  wakeAudio();
   run();
   touched();
   world.dispatch({ type: 'command.wake' });
@@ -468,6 +479,7 @@ function dismiss(): void {
   world.dispatch({ type: 'command.sleep' });
   document.body.classList.add('dismissed');
   hideTimer = window.setTimeout(halt, 600);
+  voicePlayer.rest(); // after its going-to-sleep sound, if it makes one
 }
 /** Privacy stop: everything stops at once, and Mote tucks away. Summoning resumes. */
 function privacyStop(): void {
@@ -478,6 +490,7 @@ function privacyStop(): void {
   document.body.classList.add('dismissed');
   clearTimeout(hideTimer);
   halt();
+  voicePlayer.rest({ now: true });
 }
 
 // ── stats readout ───────────────────────────────────────────────────────────

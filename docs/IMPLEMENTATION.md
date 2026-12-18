@@ -1787,3 +1787,105 @@ The first step of the approved Linux plan (`docs/spikes/LINUX.md`). The contract
     - "Mote stop listening" turned ears off and the helper exited.
   - Dismiss and the page's privacy stop each ended the helper within seconds.
 - **Not verified:** a real microphone. That needs the director: the permission prompts (shown for Mote.app, from an unsigned helper), recognition quality, the orange dot, and how quickly Mote turns on hearing its name.
+
+## L1: the Linux overlay spike (2026-12-17, branch `l1-hyprland-overlay`)
+
+The first Linux run of the menu bar app, on the target machine (Arch, Hyprland). Results table: `docs/spikes/LINUX.md`, "L1 results". Setup: `docs/DESKTOP.md`, "On Arch Linux (Hyprland)".
+
+**Built**
+- `desktop/src-tauri/src/wayland.rs`: on Linux with layer shell, the overlay becomes a layer surface (`overlay` layer, namespace `mote`, anchored to every edge, inside Waybar's exclusive zone, keyboard on demand).
+- The new shell command `set_input_region` sets the surface's input region from the rectangles the page sends in region mode. It is granted to the companion page only, and ignored while hidden. Hiding clears the region.
+- `main.rs`:
+  - chooses region mode when layer shell is there (`?clicks=region`), and doesn't poll the cursor then;
+  - falls back to any monitor when there is no primary one;
+  - treats failed global shortcut registration as non-fatal on Wayland;
+  - draws the tray icon light on Linux (the template image is black, and Linux trays don't tint it);
+  - the self-test also prints whether the page loaded (its URL, ready state, bridge and IPC).
+- `desktop/measure.mjs` also runs on Linux: the app and its descendants from `/proc` (CPU time, PSS), plus a "dismissed" scenario.
+  
+  The macOS path is meant to be unchanged.
+
+**Verified:** the build, the self-test cycle, the surface geometry and layer, transparency (a screenshot), click-through by hand, the tray menu, and the tray icon showing in Waybar (a screenshot). By hand it behaves close to how it does on macOS, and typing into Ask works. WebGL2 runs on the GPU. CPU and memory were measured (`docs/DESKTOP.md`): about 54% of a core summoned with WebGL, 0.3% dismissed.
+
+**Not verified:**
+- Fullscreen and Hyprlock, sound, battery, and Hyprland's own compositing cost.
+- The macOS build after this change (no Mac here).
+
+**Where the CPU goes:** about 68% of a core summoned, counting Hyprland, and most of it scales with the overlay's area. A 640×400 surface measured ≈38% (an experiment, not kept). Details: `docs/spikes/LINUX.md`, "Where the CPU goes".
+
+**The top strip** (director-approved, 2026-12-17):
+- The layer surface is a 420 px strip anchored to the top and both sides (`STRIP_HEIGHT` in `wayland.rs`), no longer the whole screen. The page is unchanged.
+- Its tallest panel (every chip, a full reply and Ask, forced on screen in the debug build) ends at 358 px, and a screenshot shows nothing clipped.
+- CPU summoned with WebGL went from 54% to 45% idle, and from 57% to 39–45% wandering (`measure.mjs`). Counting Hyprland, the total went from ≈68% to ≈54%.
+- Known: `MOTE_SUMMON` can be lost if the page hasn't loaded 5 s after launch (seen once in 9 runs). This affects measuring only.
+
+**Fullscreen:** checked with a fullscreen test window. Mote stays above it, and the strip keeps Waybar's 16 px offset even while Waybar is covered.
+
+**Hyprlock:** checked with a minimal Hyprlock config. The lock screen covers Mote, and Mote is back after unlocking. A probe of the page's frame rate showed it kept drawing at 60 fps behind the lock.
+
+**Pausing while locked** (director's request, 2026-12-17):
+- **`desktop/src-tauri/src/lock.rs`** listens for Hyprland's `hyprland_lock_notify_v1` protocol on its own Wayland connection, in a thread.
+  - The protocol's XML is in the repo (`desktop/src-tauri/protocols/`, from hyprwm/hyprland-protocols, BSD-3-Clause, with its notice).
+  - Hyprland's IPC events and logind's `LockedHint` don't report Hyprlock's locks.
+- **Locked:** the overlay hides, so WebKit marks the page hidden and its loop stops. Mote stays summoned, and nothing re-shows the overlay until unlock.
+- **Unlocked:** it shows again if Mote is out and not stopped, and the last input region is put back. The page only sends a region when it changes.
+- **Fixed on the way:** the input region could be set from a background thread (the delayed hide after a dismiss). GTK is now touched on the main thread only.
+- **Verified:**
+  - the self-test, with a simulated lock: page `hidden` and the frame count frozen, then `visible` at about 60 fps after unlock;
+  - a real Hyprlock lock, release build: app CPU 51% → 0% while locked, the layer unmapped (`closelayer>>mote`), and back after unlock, with the toolbar visible.
+- **Not verified:** other compositors. Without the protocol, Mote keeps drawing while locked.
+
+**Sound:** works with `gst-plugins-good` installed.
+- The self-test's audio context is `running` without a click. Before the package it was `suspended`, with `autoaudiosink not found`.
+- Summoned, a `mote-desktop` stream plays through PipeWire. Recording the output monitor caught the summon sound, at second 5–6 of the run, and silence while it wandered.
+
+**Battery:** measured on battery with the top strip. Two alternating rounds agreed within 0.2 W.
+- 12.7 W without Mote, 14.0 W dismissed, 21.2 W summoned idle, 28.8 W wandering.
+- On the 59 Wh battery, that's 4.7 h without Mote, 2.8 h idle and 2.1 h wandering.
+- Wandering costs far more power than idle at about the same CPU share.
+- Dismissed costs 1.3 W at 0.3% CPU.
+
+**The 1.3 W while dismissed** (fixed):
+- Per-thread wakeups showed three WebKit audio threads (`webaudioSrc`, `webaudioSrcTask`, `queue0:src`) waking about 350 times a second each. The companion's audio context ran from startup and streamed silence nonstop.
+- It started costing power only once `gst-plugins-good` gave WebKit an audio sink.
+- **The fix:**
+  - `SoundPlayer.rest()` suspends the context once the current sound has finished (at once with `{ now: true }`) and plays nothing meanwhile. `enable()` wakes it.
+  - The companion rests it on dismiss (after the going-to-sleep sound), on privacy stop (at once) and while the page is hidden (the screen locked). It wakes it on summon, and doesn't start it at all while Mote is away.
+- **Verified:**
+  - `tests/sound-player-rest.test.ts` (5 tests); `pnpm check` (55 files, 654 tests);
+  - a trace through the self-test cycle: the stream closes on dismiss after its sound, at once on privacy stop and on lock, and reopens on summon and unlock, with sounds reaching the speakers;
+  - wakeups while dismissed fell from 1,118 a second to 28;
+  - on battery, dismissed is now 12.79 W against 12.74 W without Mote (it was +1.3 W).
+- **Not built:** resting the audio between sounds while Mote is out (about 800 wakeups a second there). A browser tab may not resume audio without a click, so it's a separate decision.
+
+**Why wandering costs 7.6 W more than idle:**
+- **Frame rate:** moving draws at the full 60 fps, and a still, awake Mote at 30 (`src/app/frame-rate.ts`). The page's `?stats` readout confirms 30 and 60.
+- **Per thread** (release, summoned): page JavaScript 18% → 38%, WebKit's compositor 6% → 12%, the app's main thread 17% → 40%, Hyprland 8.5% → 12%; in all, about 62% → 106% of a core.
+- **The hardware:** CPU clock 2.6 → 2.95 GHz, GPU clock about 500 → 670 MHz, GPU asleep (RC6) 36% → 19%.
+- **A correction:** the earlier `measure.mjs` "wandering" CPU figures were probably of Mote standing still. They were taken before #21, when `?wander=quick` was ignored if wandering was saved as off.
+- **Also found:** while Mote is out, Web Audio's threads take about 11% of a core streaming silence between sounds.
+
+**Options:**
+- wander at a lower frame rate (COMPANIONSHIP item 53 says full rate whenever something is happening): not taken;
+- rest the audio between sounds while Mote is out: approved and built, below;
+- a surface that follows Mote, to make every frame cheaper: approved, built, then reverted (below).
+
+**The overlay as a resizing box: tried and reverted** (2026-12-17):
+- **What was tried:** a layer surface anchored top right, which the page widened ahead of Mote as it wandered, in 64 px steps, and shrank after it came home. The canvas kept the strip's width, anchored right, so nothing should move.
+- **What it saved** (release, summoned, counting Hyprland): idle ≈50% → 43%, wandering ≈108% → 83%.
+- **Why it was reverted:** it was visibly jumpy while Mote moved (the director saw it). Each resize has two problems:
+  - Hyprland's `layers` animation slides and crossfades the old and new geometry for about 400 ms. A layer rule (`no_anim` for namespace `mote`) removes this, but that is the user's compositor config.
+  - Even without the animation, WebKitGTK presents one blank frame after each resize, before it redraws at the new size. So Mote and its toolbar flash on every step.
+- **How it was measured:** `grim` frames of the toolbar while the width toggled every 700 ms. With the animation, 33 of 77 frames were wrong; without it, one blank frame per resize remained.
+- **Lesson:** don't resize the overlay while Mote is visible. A cheaper overlay would need a surface that never resizes while shown, for example a separate small surface for the toolbar and panel.
+
+**Audio dozes between sounds (desktop app only)** (director-approved, 2026-12-17):
+- `SoundPlayer.setDoze(ms)` suspends the context that long after each sound has finished, and the next sound wakes it. Time stands still while suspended, so nothing scheduled is lost.
+- The companion turns it on with `?desktop` (1.5 s). It stays off in a browser tab, which may refuse to resume audio without a click.
+- **Verified:**
+  - 4 new tests (9 in `tests/sound-player-rest.test.ts`); `pnpm check` (55 files, 658 tests);
+  - an audio trace through the self-test cycle: while Mote is out, the stream closes about 1.5–2 s after each sound, and sounds reach the speakers as before;
+  - CPU while out (app and web process): idle ≈60% → 43%, wandering ≈116% → 98%. 
+
+**L1 decision (director, 2026-12-17): Tauri plus layer shell.** Reasons and costs: `docs/spikes/LINUX.md`, "L1 decision". Suspend and resume carry into L2. Before merging: the macOS check in `docs/DESKTOP.md`.
+

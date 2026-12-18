@@ -1,6 +1,6 @@
 # Linux and Hyprland: feasibility, architecture and milestones (proposal)
 
-**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"); nothing runs on Linux yet. The research is from documentation and existing projects, not yet tested on the target machine.
+**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is under way on the target machine: results below, under "L1 results". Elsewhere the research is from documentation and existing projects.
 
 **Target:** Arch Linux, Hyprland on Wayland, Waybar, Wofi, Hyprpaper, Hyprlock, Hypridle, Ghostty, Fish, Obsidian, on a 2015 MacBook. The director treats Hyprland as a first-class desktop target and is willing to shape the desktop around Mote.
 
@@ -215,6 +215,91 @@ The camera Stage already derives anchors from perception (`docs/SPATIAL.md`). De
 **L4 (later, needs the rule changes above).**
 - App category (opt-in).
 - Desktop control as a separate permission, starting with one harmless action ("focus that window" on request).
+
+## L1 results (2026-12-17, branch `l1-hyprland-overlay`)
+
+On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and setup: `docs/DESKTOP.md`, "On Arch Linux (Hyprland)".
+
+| Check | Result |
+|---|---|
+| The Tauri app builds on Arch | ✅ |
+| Layer-shell overlay: `overlay` layer, namespace `mote`, below Waybar, sized by its anchors | ✅ first full screen (1280×784 at y=16), now a strip along the top: 1280×420 at y=16 (`hyprctl layers`) |
+| Transparent, no blur or shadow | ✅ (screenshot while summoned) |
+| Self-test: summon → dismiss → summon → privacy stop → summon | ✅ |
+| Input-region click-through: Mote and its controls take clicks, nothing else does | ✅ by hand (director) |
+| Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand* |
+| Tray in Waybar | ✅ menu works; the icon was invisible at first (a black macOS template image on a black bar), now drawn light on Linux |
+| Over fullscreen windows | ✅ works, as expected for the `overlay` layer: Mote stays above a fullscreen window, which covers Waybar. The strip keeps its place 16 px down, because Waybar's reserved space still applies while it's hidden. Going quiet or stepping aside over fullscreen is L3's fullscreen awareness |
+| Over Hyprlock | ✅ hidden while locked, and now paused: 0% CPU while locked (it was drawing at 60 fps behind the lock before), back as it was on unlock. Tested with a minimal `~/.config/hypr/hyprlock.conf`; there was none before |
+| WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
+| Sound | ✅ with `gst-plugins-good`: a `mote-desktop` stream plays through PipeWire, and the output monitor recorded the summon sound (peak about 7,500 of 32,767 at 50% volume). Audio starts without a click (`running`). Without the package, WebKit reports `autoaudiosink not found`, and its audio context stays `suspended` |
+| CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
+| Battery | ✅ measured (table in `docs/DESKTOP.md`): 12.7 W without Mote, 14.0 W dismissed, 21.2 W summoned idle, 28.8 W wandering. That's 4.7 h of battery without Mote, 2.8 h with it out and idle, and 2.1 h wandering. Dismissed cost 1.3 W, from an audio context left running; that's fixed, and dismissed is now the same as without Mote (12.8 W) |
+| Asleep (suspend and resume) | ⏳ not tested; carried into L2. Locking, the nearest case, works |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | ✅ **Tauri plus layer shell** (director, 2026-12-17). See "L1 decision" below |
+
+**Learned:**
+- The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
+- A fixed window size from the builder overrides the anchors (the surface hung 16 px off the screen), so on Linux the builder sets none.
+- Linux trays don't tint template images, so the tray icon is recoloured light there.
+- A release build needs the Tauri CLI (`pnpm desktop:build --no-bundle`). A plain `cargo build --release` doesn't embed the pages, and its overlay is empty (an early measurement of 0.1% CPU summoned was this).
+- **Screen lock:**
+  - Hyprland's IPC events have nothing for it, and logind's `LockedHint` stays `no` under Hyprlock.
+  - Hyprland's Wayland protocol `hyprland_lock_notify_v1` (the one hypridle uses) reports locks and unlocks reliably.
+  - Hiding the overlay makes WebKit mark the page hidden, and the page's loop already stops when hidden.
+- **Wandering vs idle:** wandering draws at 60 fps and idle at 30 (`frame-rate.ts`, COMPANIONSHIP item 53), so every stage roughly doubles: about 106% of a core against 62%, and +7.6 W on battery.
+  - Earlier `measure.mjs` "wandering" figures were probably of Mote not wandering (before #21, `?wander=quick` was ignored when wandering was saved as off).
+  - While Mote is out, Web Audio's threads take about 11% streaming silence between sounds.
+- Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
+
+### Where the CPU goes (2026-12-17)
+
+Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samples. This includes Hyprland, which `measure.mjs` doesn't count. Hyprland's baseline is 3.1% without the app.
+
+| Overlay surface (logical px) | App main thread (WebKitGTK UI side) | Web process | Hyprland | Total |
+|---|---|---|---|---|
+| Full screen, 1280×784 (before) | 32% | 27% | 8.5% | ≈68% |
+| **Top strip, 1280×420 (now)** | 19% | 26% | 8.7% | **≈54%** |
+| 640×400, top right (experiment) | 11% | 20% | 7% | ≈38% |
+| 320×200, top right (experiment) | 8% | 19% | 6.4% | ≈34% |
+
+- **Most of the cost scales with the surface's area, not with Mote.**
+  - The app's main thread does almost nothing of its own; its 30% is WebKitGTK putting each frame into the GTK 3 window.
+  - The web process has a fixed part, about 19%: Mote's simulation, drawing and WebKit's per-frame work, close to the page's ~16% on macOS.
+  - On macOS a smaller canvas gained nothing, because cost followed draw calls. On Linux the surface size is what matters.
+- **WebKit's other rendering paths are worse:**
+  - `WEBKIT_DISABLE_DMABUF_RENDERER=1`: web process 64%, Hyprland 23%;
+  - `WEBKIT_DISABLE_COMPOSITING_MODE=1`: web process 41%.
+  
+  The default (DMA-BUF) is the one to keep.
+- **Dismissed:** 0.1% for the app, and Hyprland back to its baseline.
+- **Not yet profiled at the function level:** `perf` isn't installed. The cause inside the UI thread (most likely the GTK 3 path copying each frame through the CPU) is inferred from the size experiment.
+
+**Proposal** (the director approved the top strip, 2026-12-17; it's built):
+- Make the layer surface only as big as Mote needs, not the whole screen. Layer-shell margins can move it cheaply.
+- **Simplest, now built:** a strip along the top, where Mote lives and wanders (full width, 420 px tall). The page is unchanged.
+  - The app's main thread fell from 32% to 19%. The total fell from ≈68% to ≈54%, counting Hyprland.
+  - The web process and Hyprland stayed the same: Mote's canvas is 1280×260 either way. In the 640×400 test the canvas itself was smaller too.
+- **Tried and reverted:** a box that resized as Mote wandered. It saved CPU (idle ≈50% → 43%), but each resize is animated by Hyprland and shows a blank WebKit frame, so Mote flashed while it walked (`docs/IMPLEMENTATION.md`). Don't resize the overlay while Mote is visible. A separate small surface for the toolbar and panel is the untried alternative.
+- Either way, the fixed ~19% in the web process stays. Lowering it is a separate question: frame rate while idle, and the simulation's cost.
+
+## L1 decision: Tauri plus layer shell (director, 2026-12-17)
+
+- **Decided:** keep the one Tauri app on Linux, with the layer-shell overlay, rather than build the dedicated GTK host.
+- **Why:** everything L1 asked for works in it:
+  - the overlay, transparency and click-through by input region;
+  - the tray in Waybar, typing, WebGL on the GPU and sound;
+  - fullscreen behaviour, and the lock, with drawing paused.
+
+  The dedicated host would load the same page in the same engine (WebKitGTK), so it wouldn't change the main costs.
+- **What it costs:** most of the CPU while Mote is out is the web engine and the canvas, the same in either host:
+  - about 50% of a core idle and about 108% wandering, counting Hyprland;
+  - on battery, +8.5 W idle and +16 W wandering;
+  - nothing measurable while dismissed.
+
+  Lowering it is follow-up work, not a reason to change hosts. The untried ideas are a separate small surface for the controls, and the frame rate and the simulation's cost.
+- **Carried into L2:** suspend and resume, and the Linux adapter's Hyprland IPC and control socket.
+- **What merging needs:** the shared page changes (audio dozing and resting) checked on macOS. The checklist is in `docs/DESKTOP.md`, "Before merging the Linux branch".
 
 ## Decisions (all approved, 2026-12-17)
 

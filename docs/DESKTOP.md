@@ -52,6 +52,117 @@ Mote can answer to its name in the desktop app, through a small native helper (`
   - `SOAK_HOURS=0.1` does a 6-minute trial.
 - **Self-test:** `MOTE_SELFTEST=1 desktop/src-tauri/target/debug/mote-desktop` (or the binary inside `Mote.app/Contents/MacOS/`). It runs summon → dismiss → summon → privacy stop → summon by itself, prints the page's status and whether the overlay shows, then quits.
 
+## On Arch Linux (Hyprland)
+
+On Linux the same app runs as a Wayland *layer surface*. This is the L1 spike (`docs/spikes/LINUX.md`), first run on 2026-12-17.
+
+**Tested on**
+- 2015 MacBook Pro (MacBookPro12,1): i5-5287U, Intel Iris 6100, 2560×1600 at scale 2.
+- Arch Linux, kernel 7.2.11.
+- Hyprland 0.56.2 with Waybar.
+- Node 26.12, pnpm 12, Rust 1.100.1 (stable, through rustup), WebKitGTK 4.1 2.54.1, gtk-layer-shell 0.10.1.
+
+**Requirements**
+
+| Package | For |
+|---|---|
+| `nodejs`, `npm`, `pnpm` | the web app (`pnpm install`, `pnpm dev`, `pnpm check`) |
+| `rustup`, then `rustup default stable` | building the desktop app |
+| `base-devel` | the C toolchain Rust links with |
+| `webkit2gtk-4.1`, `gtk3`, `librsvg`, `openssl` | Tauri on Linux |
+| `gtk-layer-shell` | the overlay surface (linked directly; the Rust crate doesn't match Tauri's gtk) |
+| `libappindicator` (provides `libappindicator-gtk3`) | the tray icon and menu |
+| `gst-plugins-base`, `gst-plugins-good` | sound: WebKit plays audio through GStreamer, and without `-good` it reports `autoaudiosink not found` |
+
+All in one go:
+
+```sh
+sudo pacman -S --needed nodejs npm pnpm rustup base-devel webkit2gtk-4.1 gtk3 librsvg openssl \
+  gtk-layer-shell libappindicator gst-plugins-base gst-plugins-good
+rustup default stable
+```
+
+**The desktop:**
+- A Wayland compositor with the layer-shell protocol is required: Hyprland, another wlroots compositor or KDE. Not GNOME, not X11.
+- For the menu, the bar needs a system tray (Waybar's `tray` module).
+
+**Running it:**
+- **Development:** the same as on macOS: `pnpm dev`, then `pnpm desktop` (or `desktop/src-tauri/target/debug/mote-desktop`).
+  - `MOTE_SUMMON=1` summons Mote 5 s after it starts.
+  - `MOTE_SELFTEST=1` works too. It also prints whether the page loaded.
+- **The app:** `pnpm desktop:build --no-bundle` builds `desktop/src-tauri/target/release/mote-desktop`. The bundle target, `app`, is macOS-only.
+  - Build it through the Tauri CLI like this, not with a plain `cargo build --release`. Without the CLI the web pages aren't embedded: the overlay shows up empty, and the page says `asset not found: companion.html`.
+
+**CPU and memory** (release build, `node desktop/measure.mjs "" 3`, medians of 3, on AC power, 2026-12-17). With the 420 px top strip (now), and the full-screen overlay it replaced:
+
+| | WebGL, strip (now) | Canvas 2D, strip | WebGL, full screen (before) | Canvas 2D, full screen |
+|---|---|---|---|---|
+| Summoned, idle | 45.4% CPU, 311 MB | 71.2%, 331 MB | 53.9%, 312 MB | 80.7%, 337 MB |
+| Summoned, wandering | 39.2%, 303 MB | 70.5%, 327 MB | 56.7%, 325 MB | 79.7%, 336 MB |
+| Dismissed | 0.3%, 254 MB | 0.3%, 238 MB | 0.3%, 253 MB | 0.3%, 239 MB |
+
+- **Spread between runs:** wandering with WebGL ranged 38–45% across runs.
+- ⚠️ **The "wandering" rows above are probably of Mote not wandering.** They were measured before #21, when `?wander=quick` was ignored if wandering was saved as off. They match idle too closely. Remeasured since (below): wandering draws at 60 fps and costs about 106% of a core against 62% idle.
+- **A lost run:** one strip run measured 0.2% "summoned", because Mote never came out. `MOTE_SUMMON` summons at a fixed 5 s after launch, and when the page hasn't loaded by then, the command is lost. The median excludes it. This affects measuring only: summoning from the tray happens long after the page has loaded.
+
+- **What's counted:** CPU is a percentage of one core for the app and every process it started (WebKitGTK's web and network processes). Memory is their PSS.
+- **WebGL runs on the GPU:** the web process has the Iris 6100's render node open. WebKit reports the renderer only as "Apple GPU".
+- **Not counted:** Hyprland's own cost of compositing a full-screen transparent surface every frame.
+**Battery** (release build with the top strip, on battery, screen at full brightness, 2026-12-17):
+- **Method:** system power from the battery's current × voltage, every 2 s for 90 s per case. Two rounds in alternating order, which agreed within 0.2 W. The battery is 59 Wh (1,032 cycles, 79% of its design capacity).
+
+| | System power (mean, 2 rounds) | Over Mote not running | Battery life at that rate |
+|---|---|---|---|
+| Mote not running | 12.7 W | | 4.7 h |
+| Dismissed | 12.8 W (14.0 W before the audio fix) | none measurable (+1.3 W before) | 4.6 h |
+| Summoned, idle | 21.2 W (median 19.3) | +8.5 W | 2.8 h |
+| Summoned, wandering | 28.8 W | +16.1 W | 2.1 h |
+
+- **Why wandering costs much more than idle:** the frame rate. `src/app/frame-rate.ts` draws at 30 fps when Mote is awake and still, and at the full 60 whenever it moves; the page's own counter confirms it.
+  - Remeasured per thread (release, summoned, after #21):
+    - page JavaScript 18% → 38%;
+    - WebKit's compositor 6% → 12%;
+    - the app's main thread 17% → 40%;
+    - Hyprland 8.5% → 12%.
+  - The hardware agrees: CPU clock 2.6 → 2.95 GHz, GPU clock about 500 → 670 MHz, and the GPU asleep (RC6) 36% → 19% of the time.
+  - Idle also includes about 11% for Web Audio threads streaming silence between sounds. The audio rests only while Mote is away.
+- **Dismissed used to cost 1.3 W,** although its CPU was 0.3%. The cause was the audio context, left running while Mote was away. It streamed silence nonstop, and three WebKit audio threads woke about 350 times a second each.
+  - Now the audio rests while Mote is away (`SoundPlayer.rest()`): on dismiss, privacy stop, and while the page is hidden. Wakeups while dismissed fell from 1,118 a second to 28.
+  - Remeasured, two alternating rounds: 12.79 W dismissed against 12.74 W without Mote.
+  - While summoned, the audio still streams silence between sounds (about 800 wakeups a second); resting it between sounds isn't built.
+
+- **Compared with macOS:** the 2020 Intel MacBook used about 30% with WebGL. This 2015 machine uses about 40–45% while summoned with the strip, plus about 5.5% in Hyprland. Dismissed, it is as cheap as on the Mac.
+
+
+**How it differs from macOS**
+- **The overlay:** a layer surface on the `overlay` layer, namespace `mote` (for `layerrule`s), on the focused monitor below Waybar. Nothing sizes it from a "primary display" (Wayland has none).
+  - It's a strip along the top, 420 px tall, not the whole screen. Mote and everything it shows live there: its canvas is 260 px tall, and its panel ends by about 360 px at its tallest.
+  - The strip is for CPU: on Linux the overlay's cost grows with its area (`docs/spikes/LINUX.md`, "Where the CPU goes").
+- **Click-through:** by input region (`?clicks=region`). Only Mote and its visible controls take clicks; the shell never polls the cursor.
+- **The screen lock:** while the session is locked (Hyprlock, or any lock screen), the overlay is hidden and Mote draws nothing: 0% CPU, against about 50% summoned. It comes back as it was on unlock. The app learns of locks from Hyprland's `hyprland_lock_notify_v1` protocol (`desktop/src-tauri/src/lock.rs`); on other compositors Mote keeps drawing while locked.
+- **The keyboard:** *on demand*. The surface takes the keyboard when you click into it (Ask's text box) and gives it back when you click elsewhere.
+- **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Use the tray menu for now. Hyprland bindings come with L2's control socket.
+
+**Status:** see the L1 table in `docs/spikes/LINUX.md`.
+
+## Before merging the Linux branch (macOS check)
+
+The Linux work (`l1-hyprland-overlay`) changes code the Mac app shares, and it hasn't run on a Mac yet. What to check, about 10 minutes:
+
+1. **Build and tests:** `git pull`, `pnpm install`, `pnpm check`, then `pnpm desktop:build`. It should build with no new Rust warnings. The Linux-only code is behind `cfg(target_os = "linux")`, but the tray icon and the window setup were touched.
+2. **Self-test:** run `MOTE_SELFTEST=1` with the binary inside `Mote.app/Contents/MacOS/`. Every `CHECK` line should pass; the lock steps run only on Linux.
+3. **By hand, in the app:**
+   - The menu bar icon looks as before (a template image, dark or light with the menu bar).
+   - Summon, dismiss, Wander, and Ask (typing) work. Clicks pass through everywhere except Mote and its controls.
+4. **Sound, the main change for the Mac:** the audio now switches off 1.5 s after each sound, and while Mote is dismissed.
+   - Summon: the sound plays.
+   - Wait 5 s, then click Mote or Ask: the next sound plays in full, not clipped at the start.
+   - Dismiss, then summon again: the sound plays.
+   - Privacy stop: any sound stops at once.
+5. **In a browser tab** (`pnpm dev`, open `/companion.html`): after a click, sounds play. Hide the tab and come back: sounds still play.
+
+If a sound is clipped after the pause in step 4, the 1.5 s doze is too short for macOS's audio wake-up. Tell me and I'll lengthen it or turn it off on the Mac.
+
 ## How it's built
 
 - **`desktop/src-tauri/`** (Rust, Tauri 2) is the native side. It owns everything native:
