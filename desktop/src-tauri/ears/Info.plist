@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Embedded in the mote-ears helper (build.rs links it in): the Speech framework requires it. -->
+  <key>CFBundleIdentifier</key>
+  <string>dev.swarm.mote.ears</string>
+  <key>CFBundleName</key>
+  <string>Mote ears</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Mote listens for its name when you turn on its ears. Speech is recognized on this Mac; audio is never sent anywhere or kept.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Mote recognizes speech on this Mac only, to answer to its name. Nothing is sent anywhere or kept.</string>
+</dict>
+</plist>

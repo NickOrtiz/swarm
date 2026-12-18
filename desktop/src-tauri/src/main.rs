@@ -6,11 +6,15 @@
 // Mote. They exchange plain facts and commands only:
 //   shell → page   window.__swarmDesktop.cursor(x, y) and .command(name)
 //   page → shell   set_over_mote(over) and companion_status(status)
+//   ears           page → shell ears_start(session, interim) / ears_stop(); shell → page
+//                  window.__swarmEars(event) with what the on-device recognizer heard (macOS: ears/)
 //
 // Click-through: Tauri's is all or nothing, so while Mote is out the shell reports the cursor about
 // 30 times a second and the page says whether it is over Mote; the window takes clicks only then.
 // Dismissed or stopped, the window is hidden and nothing is reported.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod ears;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -35,6 +39,11 @@ struct Status {
     wander: bool,
     voice: bool,
     captions: bool,
+    /// Ears are turned on (the owner's setting) and whether they are listening right now.
+    #[serde(default)]
+    ears: bool,
+    #[serde(default)]
+    listening: bool,
 }
 
 struct Shell {
@@ -43,6 +52,7 @@ struct Shell {
     wander: CheckMenuItem<Wry>,
     voice: CheckMenuItem<Wry>,
     captions: CheckMenuItem<Wry>,
+    ears: CheckMenuItem<Wry>,
 }
 
 /// Whether the overlay is showing (cursor reports run only then).
@@ -118,6 +128,7 @@ fn toggle(app: &AppHandle) {
 
 /// Everything stops at once, and the overlay goes away without waiting for the page.
 fn privacy_stop(app: &AppHandle) {
+    ears::stop(); // the microphone closes now, not when the page gets round to it
     command(app, "privacy-stop");
     hide(app);
 }
@@ -164,6 +175,13 @@ fn companion_status(app: AppHandle, status: Status) {
     let _ = shell.wander.set_checked(status.wander);
     let _ = shell.voice.set_checked(status.voice);
     let _ = shell.captions.set_checked(status.captions);
+    let _ = shell.ears.set_checked(status.ears);
+    let _ = shell.ears.set_text(match (ears::AVAILABLE, status.ears, status.listening) {
+        (false, _, _) => "Answer to its name (needs macOS for now)",
+        (true, true, true) => "Answer to its name: listening",
+        (true, true, false) => "Answer to its name (when Mote is out)",
+        (true, false, _) => "Answer to its name",
+    });
     if status.summoned {
         show(&app);
     } else if status.stopped {
@@ -200,7 +218,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_over_mote, companion_status])
+        .invoke_handler(tauri::generate_handler![set_over_mote, companion_status, ears::ears_start, ears::ears_stop])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -231,7 +249,8 @@ fn main() {
             let wander_item = CheckMenuItem::with_id(app, "wander", "Wander along the top", true, true, None::<&str>)?;
             let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
             let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
-            let ears_item = MenuItem::with_id(app, "ears", "Ears (needs native speech, coming)", false, None::<&str>)?;
+            // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
+            let ears_item = CheckMenuItem::with_id(app, "ears", "Answer to its name", ears::AVAILABLE, false, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
             let menu = Menu::with_items(
@@ -256,6 +275,7 @@ fn main() {
                 wander: wander_item,
                 voice: voice_item,
                 captions: captions_item,
+                ears: ears_item.clone(),
             });
             // Mote's mark (the ring and dot) as a template image: macOS tints it for light and dark menu bars.
             TrayIconBuilder::with_id("mote")
@@ -272,8 +292,12 @@ fn main() {
                         "wander" => command(app, if state(|s| s.wander) { "wander-off" } else { "wander-on" }),
                         "voice" => command(app, if state(|s| s.voice) { "voice-off" } else { "voice-on" }),
                         "captions" => command(app, if state(|s| s.captions) { "captions-off" } else { "captions-on" }),
+                        "ears" => command(app, if state(|s| s.ears) { "ears-off" } else { "ears-on" }),
                         "habitat" => open_habitat(app),
-                        "quit" => app.exit(0),
+                        "quit" => {
+                            ears::stop();
+                            app.exit(0)
+                        }
                         _ => {}
                     }
                 })
@@ -303,6 +327,39 @@ fn main() {
                     if let (Ok(js), Some(w)) = (std::env::var("MOTE_REPORT"), mote(&handle)) {
                         std::thread::sleep(Duration::from_secs(20));
                         let _ = w.eval_with_callback(&js, |out| println!("REPORT {out}"));
+                    }
+                });
+            }
+
+            // MOTE_SOAK=<minutes> (desktop/soak.mjs): every so many minutes, dismiss → summon → privacy stop →
+            // summon, then ask the page for its status, printing one SOAK line per cycle. Runs until killed.
+            if let Some(every) = std::env::var("MOTE_SOAK").ok().and_then(|m| m.parse::<u64>().ok()).filter(|m| *m > 0) {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let shown = |h: &AppHandle| mote(h).and_then(|w| w.is_visible().ok()).unwrap_or(false);
+                    let wait = |s| std::thread::sleep(Duration::from_secs(s));
+                    for cycle in 1u64.. {
+                        wait(every * 60);
+                        command(&handle, "dismiss");
+                        wait(5);
+                        let away = !shown(&handle);
+                        summon(&handle);
+                        wait(5);
+                        let back = shown(&handle);
+                        privacy_stop(&handle);
+                        wait(3);
+                        let stopped = !shown(&handle);
+                        summon(&handle);
+                        wait(5);
+                        let ok = away && back && stopped && shown(&handle);
+                        match mote(&handle) {
+                            Some(w) => {
+                                let _ = w.eval_with_callback("JSON.stringify(window.swarmCompanion ? window.swarmCompanion.status() : null)", move |status| {
+                                    println!("SOAK cycle={cycle} windows_ok={ok} status={status}");
+                                });
+                            }
+                            None => println!("SOAK cycle={cycle} windows_ok=false status=no-window"),
+                        }
                     }
                 });
             }

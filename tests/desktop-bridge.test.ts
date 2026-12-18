@@ -5,7 +5,7 @@ import { DesktopBridge, REGION_MIN_MS, snapRects, tauriInvoke, type ClickThrough
 function setup(clicks: ClickThrough = 'cursor') {
   let rects: InputRect[] = [{ x: 101, y: 99, w: 100, h: 102 }];
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
-  const status: DesktopStatus = { summoned: true, stopped: false, wander: true, voice: false, captions: false };
+  const status: DesktopStatus = { summoned: true, stopped: false, wander: true, voice: false, captions: false, ears: false, listening: false };
   const log: string[] = [];
   const controls: CompanionControls = {
     hitTest: (x, y) => x >= 100 && x <= 200 && y >= 100 && y <= 200,
@@ -27,6 +27,7 @@ function setup(clicks: ClickThrough = 'cursor') {
     setWander: (on) => (status.wander = on),
     setVoice: (on) => (status.voice = on),
     setCaptions: (on) => (status.captions = on),
+    setEars: (on) => (status.ears = on),
     inputRects: () => rects,
   };
   const bridge = new DesktopBridge(async (cmd, args) => void calls.push([cmd, args]), controls, clicks);
@@ -73,11 +74,12 @@ describe('desktop bridge (page side of the menu bar app)', () => {
     bridge.command('wander-off');
     bridge.command('voice-on');
     bridge.command('captions-on');
+    bridge.command('ears-on');
     bridge.command('rm -rf /');
     expect(log).toEqual(['dismiss', 'summon', 'stop']);
     const last = statuses().at(-1)!;
-    expect(last).toEqual({ summoned: false, stopped: true, wander: false, voice: true, captions: true });
-    expect(statuses()).toHaveLength(7);
+    expect(last).toEqual({ summoned: false, stopped: true, wander: false, voice: true, captions: true, ears: true, listening: false });
+    expect(statuses()).toHaveLength(8);
   });
 
   it('finds Tauri only when the shell is there', () => {
