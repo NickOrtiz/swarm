@@ -419,6 +419,7 @@ function run(): void {
       roamStep(dt);
       world.tick(dt);
       draw();
+      desktop?.frame();
       frames++;
     },
     100,
@@ -522,7 +523,20 @@ explainStayingHome();
 const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, voice: world.voiceEnabled, captions: captionsOn });
 const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander, status };
 Object.assign(window, { swarmCompanion: api });
-connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setVoice: (on) => void setVoice(on), setCaptions });
+/** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
+function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
+  const out: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const b = bounds();
+  if (b) out.push({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 });
+  for (const el of document.querySelectorAll<HTMLElement>('.solid')) {
+    // Hidden or display:none elements have no box; fixed ones have no offsetParent, so measure instead.
+    if (el.closest('[hidden]') || getComputedStyle(el).visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+  }
+  return out;
+}
+const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setVoice: (on) => void setVoice(on), setCaptions, inputRects });
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
 if (import.meta.env.DEV) Object.assign(window, { swarm: world });
 

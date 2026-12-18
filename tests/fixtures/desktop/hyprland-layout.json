@@ -1,0 +1,18 @@
+{
+  "monitors": [
+    { "id": 0, "name": "eDP-1", "x": 0, "y": 0, "width": 2880, "height": 1800, "scale": 2, "focused": true,
+      "activeWorkspace": { "id": 1, "name": "1" }, "reserved": [0, 30, 0, 0] }
+  ],
+  "clients": [
+    { "address": "0x5f2a1c90", "mapped": true, "hidden": false, "at": [0, 30], "size": [900, 870],
+      "workspace": { "id": 1, "name": "1" }, "floating": false, "monitor": 0,
+      "class": "code-oss", "title": "secret-plan.md - Code", "fullscreen": 0, "focusHistoryID": 1 },
+    { "address": "0x5f2b7d40", "mapped": true, "hidden": false, "at": [600, 200], "size": [500, 400],
+      "workspace": { "id": 1, "name": "1" }, "floating": true, "monitor": 0,
+      "class": "com.mitchellh.ghostty", "title": "~/secret-plan — fish", "fullscreen": 0, "focusHistoryID": 0 },
+    { "address": "0x5f2c0e10", "mapped": true, "hidden": false, "at": [0, 30], "size": [1440, 870],
+      "workspace": { "id": 2, "name": "2" }, "floating": false, "monitor": 0,
+      "class": "obsidian", "title": "secret-plan - Obsidian", "fullscreen": 0, "focusHistoryID": 2 }
+  ],
+  "activeWindow": { "address": "0x5f2b7d40" }
+}

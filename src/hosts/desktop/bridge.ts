@@ -5,9 +5,41 @@
  * plain commands (summon, dismiss, privacy stop, wander, voice, captions).
  *
  * The native side owns everything native (windows, the menu bar item, shortcuts, the cursor).
- * Tauri's click-through is all or nothing, so the shell reports the cursor to the page about 30 times a
- * second while Mote is out, and the page answers whether it is over Mote; the window takes clicks only then.
+ * Click-through has two methods; the shell declares which with `?clicks=` (docs/spikes/LINUX.md, L0):
+ * - `cursor` (default; macOS): the window's click-through is all or nothing, so the shell reports the
+ *   cursor about 30 times a second while Mote is out, and the page answers whether it is over Mote.
+ * - `region` (Wayland): the page reports the rectangles that should take clicks (Mote and its panel),
+ *   and the shell makes them the surface's input region. No cursor polling.
+ * Mote's code doesn't care which.
  */
+
+export type ClickThrough = 'cursor' | 'region';
+
+/** A rectangle that takes clicks, in page coordinates (CSS px). */
+export interface InputRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Input rectangles are rounded outward to this grid, so small movements don't resend them. */
+export const REGION_GRID = 8;
+/** At most one input-region update per this many ms; a trailing one always follows a burst. */
+export const REGION_MIN_MS = 50;
+
+/** Round outward to the grid and drop empty or non-finite rectangles. */
+export function snapRects(rects: InputRect[], grid = REGION_GRID): InputRect[] {
+  return rects
+    .filter((r) => [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0)
+    .map((r) => {
+      const x0 = Math.floor(r.x / grid) * grid;
+      const y0 = Math.floor(r.y / grid) * grid;
+      const x1 = Math.ceil((r.x + r.w) / grid) * grid;
+      const y1 = Math.ceil((r.y + r.h) / grid) * grid;
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    });
+}
 
 /** What the shell shows in its menu. */
 export interface DesktopStatus {
@@ -30,6 +62,8 @@ export interface CompanionControls {
   setWander(on: boolean): void;
   setVoice(on: boolean): void;
   setCaptions(on: boolean): void;
+  /** What should take clicks now (region mode): Mote's padded bounds and visible controls. */
+  inputRects(): InputRect[];
 }
 
 export type DesktopCommand =
@@ -61,15 +95,41 @@ export type Invoke = (command: string, args?: Record<string, unknown>) => Promis
 export class DesktopBridge {
   private over: boolean | null = null;
   private last = '';
+  private regionSent = '';
+  private regionAt = -Infinity;
+  private regionTrailing: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly invoke: Invoke,
     private readonly controls: CompanionControls,
+    readonly clicks: ClickThrough = 'cursor',
   ) {}
+
+  /**
+   * Region mode: call every frame. Sends the input region when it changed (on the grid), at most every
+   * REGION_MIN_MS, with a trailing send so the last position is never lost. Dismissed: an empty region.
+   */
+  frame(now = performance.now()): void {
+    if (this.clicks !== 'region') return;
+    const rects = this.controls.status().summoned ? snapRects(this.controls.inputRects()) : [];
+    const key = JSON.stringify(rects);
+    if (key === this.regionSent) return;
+    const wait = this.regionAt + REGION_MIN_MS - now;
+    if (wait > 0) {
+      this.regionTrailing ??= setTimeout(() => {
+        this.regionTrailing = null;
+        this.frame(this.regionAt + REGION_MIN_MS);
+      }, wait);
+      return;
+    }
+    this.regionSent = key;
+    this.regionAt = now;
+    void this.invoke('set_input_region', { rects }).catch(() => undefined);
+  }
 
   /** The shell's cursor report (page coordinates): take clicks only while the pointer is over Mote. */
   cursor(x: number, y: number): void {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (this.clicks !== 'cursor' || !Number.isFinite(x) || !Number.isFinite(y)) return;
     const over = this.controls.status().summoned && this.controls.hitTest(x, y);
     if (over === this.over) return;
     this.over = over;
@@ -113,6 +173,7 @@ export class DesktopBridge {
 
   /** Tell the shell when what its menu shows has changed (and only then). Once dismissed, clicks pass through. */
   sync(): void {
+    this.frame();
     const status = this.controls.status();
     if (!status.summoned && this.over) {
       this.over = false;
@@ -138,7 +199,8 @@ export function tauriInvoke(w: unknown = globalThis): Invoke | null {
 export function connectDesktop(controls: CompanionControls, w: Window & typeof globalThis = window): DesktopBridge | null {
   const invoke = tauriInvoke(w);
   if (!invoke) return null;
-  const bridge = new DesktopBridge(invoke, controls);
+  const clicks: ClickThrough = new URLSearchParams(w.location.search).get('clicks') === 'region' ? 'region' : 'cursor';
+  const bridge = new DesktopBridge(invoke, controls, clicks);
   Object.assign(w, {
     __swarmDesktop: { cursor: (x: number, y: number) => bridge.cursor(x, y), command: (name: string) => bridge.command(name) },
   });

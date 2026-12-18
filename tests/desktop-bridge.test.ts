@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { DesktopBridge, tauriInvoke, type CompanionControls, type DesktopStatus } from '../src/hosts/desktop/bridge';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DesktopBridge, REGION_MIN_MS, snapRects, tauriInvoke, type ClickThrough, type CompanionControls, type DesktopStatus, type InputRect } from '../src/hosts/desktop/bridge';
 
 /** A fake companion page: Mote occupies the square 100..200 on both axes. */
-function setup() {
+function setup(clicks: ClickThrough = 'cursor') {
+  let rects: InputRect[] = [{ x: 101, y: 99, w: 100, h: 102 }];
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
   const status: DesktopStatus = { summoned: true, stopped: false, wander: true, voice: false, captions: false };
   const log: string[] = [];
@@ -26,11 +27,14 @@ function setup() {
     setWander: (on) => (status.wander = on),
     setVoice: (on) => (status.voice = on),
     setCaptions: (on) => (status.captions = on),
+    inputRects: () => rects,
   };
-  const bridge = new DesktopBridge(async (cmd, args) => void calls.push([cmd, args]), controls);
+  const bridge = new DesktopBridge(async (cmd, args) => void calls.push([cmd, args]), controls, clicks);
   const over = () => calls.filter(([c]) => c === 'set_over_mote').map(([, a]) => a!.over);
   const statuses = () => calls.filter(([c]) => c === 'companion_status').map(([, a]) => a!.status as DesktopStatus);
-  return { bridge, calls, status, log, over, statuses };
+  const regions = () => calls.filter(([c]) => c === 'set_input_region').map(([, a]) => a!.rects as InputRect[]);
+  const setRects = (r: InputRect[]) => (rects = r);
+  return { bridge, calls, status, log, over, statuses, regions, setRects };
 }
 
 describe('desktop bridge (page side of the menu bar app)', () => {
@@ -83,5 +87,59 @@ describe('desktop bridge (page side of the menu bar app)', () => {
     expect(invoke).not.toBeNull();
     void invoke!('set_over_mote');
     expect(seen).toBe('set_over_mote');
+  });
+
+  describe('input-region mode (Wayland)', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('snaps rectangles outward to the grid and drops empty ones', () => {
+      expect(snapRects([{ x: 101, y: 99, w: 100, h: 102 }, { x: 0, y: 0, w: 0, h: 5 }, { x: Number.NaN, y: 0, w: 5, h: 5 }])).toEqual([{ x: 96, y: 96, w: 112, h: 112 }]);
+    });
+
+    it('sends the region only when it changes on the grid, never polls the cursor', () => {
+      const { bridge, regions, over, setRects } = setup('region');
+      bridge.frame(0);
+      bridge.frame(100);
+      setRects([{ x: 103, y: 99, w: 100, h: 102 }]); // same cells
+      bridge.frame(200);
+      setRects([{ x: 140, y: 99, w: 100, h: 102 }]);
+      bridge.frame(300);
+      bridge.cursor(150, 150);
+      expect(regions()).toEqual([[{ x: 96, y: 96, w: 112, h: 112 }], [{ x: 136, y: 96, w: 104, h: 112 }]]);
+      expect(over()).toEqual([]);
+    });
+
+    it('sends at most every REGION_MIN_MS, and the last position always arrives', () => {
+      const { bridge, regions, setRects } = setup('region');
+      bridge.frame(0);
+      for (let i = 1; i <= 5; i++) {
+        setRects([{ x: 100 + i * 20, y: 100, w: 50, h: 50 }]);
+        bridge.frame(i * 5);
+      }
+      expect(regions()).toHaveLength(1);
+      vi.advanceTimersByTime(REGION_MIN_MS);
+      expect(regions()).toHaveLength(2);
+      expect(regions()[1]).toEqual([{ x: 200, y: 96, w: 56, h: 56 }]);
+    });
+
+    it('takes no clicks at all once dismissed or stopped', () => {
+      const { bridge, regions } = setup('region');
+      bridge.frame(0);
+      bridge.command('dismiss');
+      bridge.frame(1000);
+      expect(regions().at(-1)).toEqual([]);
+      bridge.command('summon');
+      bridge.frame(2000);
+      bridge.command('privacy-stop');
+      bridge.frame(3000);
+      expect(regions().at(-1)).toEqual([]);
+    });
+
+    it('does nothing in cursor mode (macOS)', () => {
+      const { bridge, regions } = setup('cursor');
+      bridge.frame(0);
+      expect(regions()).toEqual([]);
+    });
   });
 });
