@@ -53,10 +53,17 @@ static TAKING_CLICKS: AtomicBool = AtomicBool::new(false);
 /// The companion page, see-through, told it is in the desktop shell, starting tucked away.
 fn companion_url() -> WebviewUrl {
     const QUERY: &str = "companion.html?transparent&desktop&dismissed";
+    // MOTE_QUERY adds page options for measuring (e.g. "&wander=0&awake&renderer=canvas"); letters,
+    // digits and & = _ - . only.
+    let extra: String = std::env::var("MOTE_QUERY")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "&=_-.".contains(*c))
+        .collect();
     if cfg!(debug_assertions) {
-        WebviewUrl::External(format!("http://127.0.0.1:5173/{QUERY}").parse().expect("dev URL"))
+        WebviewUrl::External(format!("http://127.0.0.1:5173/{QUERY}{extra}").parse().expect("dev URL"))
     } else {
-        WebviewUrl::CustomProtocol(format!("tauri://localhost/{QUERY}").parse().expect("app URL"))
+        WebviewUrl::CustomProtocol(format!("tauri://localhost/{QUERY}{extra}").parse().expect("app URL"))
     }
 }
 
@@ -252,8 +259,7 @@ fn main() {
             });
             // Mote's mark (the ring and dot) as a template image: macOS tints it for light and dark menu bars.
             TrayIconBuilder::with_id("mote")
-                .icon(tauri::include_image!("icons/tray.png"))
-                .icon_as_template(true)
+                .icon_templated(tauri::include_image!("icons/tray.png"))
                 .tooltip("Mote")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
@@ -276,6 +282,30 @@ fn main() {
             let shortcuts = app.global_shortcut();
             shortcuts.register(toggle_key)?;
             shortcuts.register(stop_key)?;
+
+            // MOTE_SUMMON=1 summons Mote once the page has loaded, for measuring (desktop/measure.mjs).
+            // MOTE_EVAL and MOTE_REPORT (development builds only) run a page snippet after summoning and
+            // print an expression's value 20 s later: how the CPU experiments in docs/DESKTOP.md were run.
+            if std::env::var("MOTE_SUMMON").is_ok() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(5));
+                    summon(&handle);
+                    // MOTE_EVAL: a page snippet for measuring experiments (development builds only).
+                    if !cfg!(debug_assertions) {
+                        return;
+                    }
+                    if let (Ok(js), Some(w)) = (std::env::var("MOTE_EVAL"), mote(&handle)) {
+                        std::thread::sleep(Duration::from_secs(3));
+                        let _ = w.eval(&js);
+                    }
+                    // MOTE_REPORT: a page expression printed 20 s later (measuring experiments).
+                    if let (Ok(js), Some(w)) = (std::env::var("MOTE_REPORT"), mote(&handle)) {
+                        std::thread::sleep(Duration::from_secs(20));
+                        let _ = w.eval_with_callback(&js, |out| println!("REPORT {out}"));
+                    }
+                });
+            }
 
             // MOTE_SELFTEST=1 runs summon → dismiss → summon → privacy stop → summon
             // → quit by itself, printing the page's status and whether the overlay shows.

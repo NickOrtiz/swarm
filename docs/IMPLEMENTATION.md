@@ -1659,3 +1659,43 @@ The first desktop wrapper. M9.1 calls for it, and the director chose Tauri from 
 - No native ears or notes folder yet.
 - Unsigned.
 - CPU is about half a core while summoned (Mote's page, not the shell).
+
+## Desktop CPU: Mote draws with WebGL (2026-12-17, branch `calm-cpu`)
+
+The director asked for lower CPU when Mote is calm.
+
+**Finding:** the cost was drawing, not Mote's simulation. In the desktop app's WebKit, every Canvas 2D call is recorded in the page and replayed in WebKit's GPU process. Mote's thousands of calls per frame made that about half the app's CPU. Inside the page, the simulation takes about 4% of a core, and planning plus drawing another 2–3%.
+
+**Built**
+- **WebGL in the companion:** it draws with the existing `MoteGlRenderer`, the Stage's WebGL2 renderer, which was already checked for parity with Canvas 2D. It uses the same plan, so it looks the same.
+- **`GlCanvasSurface`** (`src/hosts/browser/canvas.ts`) keeps the canvas sized.
+- **Canvas 2D stays as the fallback:**
+  - when there's no WebGL2;
+  - when the GPU context is lost: the page switches to a fresh 2D canvas at once and rebinds the pointer;
+  - when forced with `?renderer=canvas`.
+  The stats line shows which renderer is drawing.
+- **`pnpm measure`:**
+  - counts WebGL frames too; without that, "dismissed: nothing is drawn" would pass vacuously under WebGL;
+  - two new checks: the companion draws with WebGL, and after a forced context loss it keeps drawing with Canvas 2D and still takes clicks.
+- **`desktop/measure.mjs`** measures the app summoned, idle and wandering, WebGL against Canvas 2D, alternating runs and printing medians.
+- **App measuring switches:**
+  - `MOTE_SUMMON` and `MOTE_QUERY` work in any build;
+  - `MOTE_EVAL` and `MOTE_REPORT` run a page snippet and print a page expression, in development builds only.
+  None changes the app unless set.
+
+**Verified**
+- **Release app, median of 3:** idle 46.5% → 30.4% CPU, wandering 45.4% → 30.6%. Memory is about 35 MB higher (≈165 MB) for the GPU context.
+- **`pnpm measure`:** 10/10 checks pass, including the new renderer checks.
+- **`pnpm check`:** 631 tests pass.
+- **Chrome screenshots:** the WebGL companion looks the same.
+- **Self-test:** passes on the release app.
+
+**Tried and dropped (measured, see `docs/DESKTOP.md`):**
+- a canvas only as big as Mote;
+- sleeping on a timer between slow frames (about 13 points worse in WebKit);
+- fewer cursor reports while the pointer is still.
+
+**Not verified / limitations**
+- **How the lower load affects battery and heat** over hours of real use.
+- **Behaviour after a GPU reset:** the fallback is tested by forcing a context loss, not by a real GPU reset.
+- **The rest of the ~30%:** about 15 points are WebKit's per-frame work plus the app process, which code changes here barely touch. Lowering the calm frame rate further (idle is 30 fps, asleep 15) would cut more but changes how Mote looks, so that's for the director to decide.
