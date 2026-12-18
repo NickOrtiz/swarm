@@ -145,6 +145,24 @@ rustup default stable
 
 **Status:** see the L1 table in `docs/spikes/LINUX.md`.
 
+## Before merging the Linux branch (macOS check)
+
+The Linux work (`l1-hyprland-overlay`) changes code the Mac app shares, and it hasn't run on a Mac yet. What to check, about 10 minutes:
+
+1. **Build and tests:** `git pull`, `pnpm install`, `pnpm check`, then `pnpm desktop:build`. It should build with no new Rust warnings. The Linux-only code is behind `cfg(target_os = "linux")`, but the tray icon and the window setup were touched.
+2. **Self-test:** run `MOTE_SELFTEST=1` with the binary inside `Mote.app/Contents/MacOS/`. Every `CHECK` line should pass; the lock steps run only on Linux.
+3. **By hand, in the app:**
+   - The menu bar icon looks as before (a template image, dark or light with the menu bar).
+   - Summon, dismiss, Wander, and Ask (typing) work. Clicks pass through everywhere except Mote and its controls.
+4. **Sound, the main change for the Mac:** the audio now switches off 1.5 s after each sound, and while Mote is dismissed.
+   - Summon: the sound plays.
+   - Wait 5 s, then click Mote or Ask: the next sound plays in full, not clipped at the start.
+   - Dismiss, then summon again: the sound plays.
+   - Privacy stop: any sound stops at once.
+5. **In a browser tab** (`pnpm dev`, open `/companion.html`): after a click, sounds play. Hide the tab and come back: sounds still play.
+
+If a sound is clipped after the pause in step 4, the 1.5 s doze is too short for macOS's audio wake-up. Tell me and I'll lengthen it or turn it off on the Mac.
+
 ## How it's built
 
 - **`desktop/src-tauri/`** (Rust, Tauri 2) is the native side. It owns everything native:

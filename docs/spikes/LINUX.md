@@ -223,7 +223,7 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Check | Result |
 |---|---|
 | The Tauri app builds on Arch | ✅ |
-| Layer-shell overlay: `overlay` layer, namespace `mote`, below Waybar, sized by its anchors | ✅ 1280×784 at y=16 (`hyprctl layers`) |
+| Layer-shell overlay: `overlay` layer, namespace `mote`, below Waybar, sized by its anchors | ✅ first full screen (1280×784 at y=16), now a strip along the top: 1280×420 at y=16 (`hyprctl layers`) |
 | Transparent, no blur or shadow | ✅ (screenshot while summoned) |
 | Self-test: summon → dismiss → summon → privacy stop → summon | ✅ |
 | Input-region click-through: Mote and its controls take clicks, nothing else does | ✅ by hand (director) |
@@ -235,8 +235,8 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Sound | ✅ with `gst-plugins-good`: a `mote-desktop` stream plays through PipeWire, and the output monitor recorded the summon sound (peak about 7,500 of 32,767 at 50% volume). Audio starts without a click (`running`). Without the package, WebKit reports `autoaudiosink not found`, and its audio context stays `suspended` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
 | Battery | ✅ measured (table in `docs/DESKTOP.md`): 12.7 W without Mote, 14.0 W dismissed, 21.2 W summoned idle, 28.8 W wandering. That's 4.7 h of battery without Mote, 2.8 h with it out and idle, and 2.1 h wandering. Dismissed cost 1.3 W, from an audio context left running; that's fixed, and dismissed is now the same as without Mote (12.8 W) |
-| Asleep | ⏳ |
-| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU and power while summoned are the open question: about 54% of a core including Hyprland with the top strip (68% full screen), and +8.5 W idle or +16 W wandering on battery, which cuts battery life from 4.7 h to 2–3 h. The rest is mostly the web process's fixed ~20% and the canvas's size (see "Where the CPU goes") |
+| Asleep (suspend and resume) | ⏳ not tested; carried into L2. Locking, the nearest case, works |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | ✅ **Tauri plus layer shell** (director, 2026-12-17). See "L1 decision" below |
 
 **Learned:**
 - The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
@@ -280,8 +280,26 @@ Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samp
 - **Simplest, now built:** a strip along the top, where Mote lives and wanders (full width, 420 px tall). The page is unchanged.
   - The app's main thread fell from 32% to 19%. The total fell from ≈68% to ≈54%, counting Hyprland.
   - The web process and Hyprland stayed the same: Mote's canvas is 1280×260 either way. In the 640×400 test the canvas itself was smaller too.
-- **Biggest saving, not built:** a box that follows Mote (about 640×400, moved by margins as it wanders). That needs the page to report where it wants the box, and to translate between screen and surface coordinates. It touches the L0 bridge contract and M9.2's perches.
+- **Tried and reverted:** a box that resized as Mote wandered. It saved CPU (idle ≈50% → 43%), but each resize is animated by Hyprland and shows a blank WebKit frame, so Mote flashed while it walked (`docs/IMPLEMENTATION.md`). Don't resize the overlay while Mote is visible. A separate small surface for the toolbar and panel is the untried alternative.
 - Either way, the fixed ~19% in the web process stays. Lowering it is a separate question: frame rate while idle, and the simulation's cost.
+
+## L1 decision: Tauri plus layer shell (director, 2026-12-17)
+
+- **Decided:** keep the one Tauri app on Linux, with the layer-shell overlay, rather than build the dedicated GTK host.
+- **Why:** everything L1 asked for works in it:
+  - the overlay, transparency and click-through by input region;
+  - the tray in Waybar, typing, WebGL on the GPU and sound;
+  - fullscreen behaviour, and the lock, with drawing paused.
+
+  The dedicated host would load the same page in the same engine (WebKitGTK), so it wouldn't change the main costs.
+- **What it costs:** most of the CPU while Mote is out is the web engine and the canvas, the same in either host:
+  - about 50% of a core idle and about 108% wandering, counting Hyprland;
+  - on battery, +8.5 W idle and +16 W wandering;
+  - nothing measurable while dismissed.
+
+  Lowering it is follow-up work, not a reason to change hosts. The untried ideas are a separate small surface for the controls, and the frame rate and the simulation's cost.
+- **Carried into L2:** suspend and resume, and the Linux adapter's Hyprland IPC and control socket.
+- **What merging needs:** the shared page changes (audio dozing and resting) checked on macOS. The checklist is in `docs/DESKTOP.md`, "Before merging the Linux branch".
 
 ## Decisions (all approved, 2026-12-17)
 

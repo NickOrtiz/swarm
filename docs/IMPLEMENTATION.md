@@ -1885,5 +1885,7 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - **Verified:**
   - 4 new tests (9 in `tests/sound-player-rest.test.ts`); `pnpm check` (55 files, 658 tests);
   - an audio trace through the self-test cycle: while Mote is out, the stream closes about 1.5–2 s after each sound, and sounds reach the speakers as before;
-  - CPU while out (app and web process): idle ≈60% → 43%, wandering ≈116% → 98%. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+  - CPU while out (app and web process): idle ≈60% → 43%, wandering ≈116% → 98%. 
+
+**L1 decision (director, 2026-12-17): Tauri plus layer shell.** Reasons and costs: `docs/spikes/LINUX.md`, "L1 decision". Suspend and resume carry into L2. Before merging: the macOS check in `docs/DESKTOP.md`.
 
