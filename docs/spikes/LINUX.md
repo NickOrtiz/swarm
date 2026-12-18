@@ -234,8 +234,9 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
 | Sound | ✅ with `gst-plugins-good`: a `mote-desktop` stream plays through PipeWire, and the output monitor recorded the summon sound (peak about 7,500 of 32,767 at 50% volume). Audio starts without a click (`running`). Without the package, WebKit reports `autoaudiosink not found`, and its audio context stays `suspended` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
-| Battery; asleep; Hyprland's own compositing cost | ⏳ |
-| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: about 54% of a core including Hyprland with the top strip (68% full screen). The rest is mostly the web process's fixed ~20% and the canvas's size (see "Where the CPU goes") |
+| Battery | ✅ measured (table in `docs/DESKTOP.md`): 12.7 W without Mote, 14.0 W dismissed, 21.2 W summoned idle, 28.8 W wandering. That's 4.7 h of battery without Mote, 2.8 h with it out and idle, and 2.1 h wandering. Dismissed costs 1.3 W despite 0.3% CPU (not yet explained) |
+| Asleep | ⏳ |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU and power while summoned are the open question: about 54% of a core including Hyprland with the top strip (68% full screen), and +8.5 W idle or +16 W wandering on battery, which cuts battery life from 4.7 h to 2–3 h. The rest is mostly the web process's fixed ~20% and the canvas's size (see "Where the CPU goes") |
 
 **Learned:**
 - The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.

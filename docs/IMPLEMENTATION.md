@@ -1839,5 +1839,13 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - The self-test's audio context is `running` without a click. Before the package it was `suspended`, with `autoaudiosink not found`.
 - Summoned, a `mote-desktop` stream plays through PipeWire. Recording the output monitor caught the summon sound, at second 5–6 of the run, and silence while it wandered.
 
-**Next smallest step:** battery drain (a run unplugged). Then the L1 decision, or L2. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Battery:** measured on battery with the top strip. Two alternating rounds agreed within 0.2 W.
+- 12.7 W without Mote, 14.0 W dismissed, 21.2 W summoned idle, 28.8 W wandering.
+- On the 59 Wh battery, that's 4.7 h without Mote, 2.8 h idle and 2.1 h wandering.
+- Wandering costs far more power than idle at about the same CPU share.
+- Dismissed costs 1.3 W at 0.3% CPU.
+
+**Next smallest step:** the L1 decision (`docs/spikes/LINUX.md`). Worth looking into first:
+- why being dismissed costs 1.3 W;
+- why wandering costs 7.6 W more than idle. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 

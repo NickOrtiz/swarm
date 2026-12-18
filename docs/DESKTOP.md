@@ -107,6 +107,19 @@ rustup default stable
 - **What's counted:** CPU is a percentage of one core for the app and every process it started (WebKitGTK's web and network processes). Memory is their PSS.
 - **WebGL runs on the GPU:** the web process has the Iris 6100's render node open. WebKit reports the renderer only as "Apple GPU".
 - **Not counted:** Hyprland's own cost of compositing a full-screen transparent surface every frame.
+**Battery** (release build with the top strip, on battery, screen at full brightness, 2026-12-17):
+- **Method:** system power from the battery's current × voltage, every 2 s for 90 s per case. Two rounds in alternating order, which agreed within 0.2 W. The battery is 59 Wh (1,032 cycles, 79% of its design capacity).
+
+| | System power (mean, 2 rounds) | Over Mote not running | Battery life at that rate |
+|---|---|---|---|
+| Mote not running | 12.7 W | | 4.7 h |
+| Dismissed | 14.0 W | +1.3 W | 4.2 h |
+| Summoned, idle | 21.2 W (median 19.3) | +8.5 W | 2.8 h |
+| Summoned, wandering | 28.8 W | +16.1 W | 2.1 h |
+
+- **Wandering costs much more power than idle,** though their CPU share is about the same. Moving across the strip probably keeps the GPU and compositor busier, and CPU percentages don't show that.
+- **Dismissed still costs 1.3 W,** although its CPU is 0.3%. Something keeps waking the machine (WebKit's processes, or the page's timers); not yet looked into.
+
 - **Compared with macOS:** the 2020 Intel MacBook used about 30% with WebGL. This 2015 machine uses about 40–45% while summoned with the strip, plus about 5.5% in Hyprland. Dismissed, it is as cheap as on the Mac.
 
 
