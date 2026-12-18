@@ -140,6 +140,8 @@ export class CharacterRuntime {
   private timeScale: number;
 
   private lastActivityAt = 0;
+  /** Testing aid: never doze off from inactivity (explicit sleep still works). Off by default. */
+  private stayAwake = false;
   private lastAmbientAt = 0;
   private nextAmbientCheckAt = AMBIENT_CHECK_MS;
 
@@ -257,7 +259,7 @@ export class CharacterRuntime {
         if (this.currentEndsAt === null && this.now - this.stateSince >= TOUCH_TIMEOUT_MS) this.settle('touch timed out');
         break;
       case 'idle':
-        if (this.now - this.lastActivityAt >= t.sleepAfterMs) {
+        if (!this.stayAwake && this.now - this.lastActivityAt >= t.sleepAfterMs) {
           this.enter('dormant', 'inactivity');
           break;
         }
@@ -628,6 +630,11 @@ export class CharacterRuntime {
     if (this.focusMs !== null) return this.enter('focus', reason);
     if (this.tunerMode) return this.enter('tuning', reason);
     this.enter(this.musicMode && this.soundActive ? 'music' : 'idle', reason);
+  }
+
+  /** Testing aid (a host's review mode): skip dozing off after inactivity. Sleep commands still work. */
+  setStayAwake(on: boolean): void {
+    this.stayAwake = on;
   }
 
   private markActivity(): void {

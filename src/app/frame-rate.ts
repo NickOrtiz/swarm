@@ -16,6 +16,8 @@ export interface FrameRateInput {
   /** Milliseconds since the runtime last changed state. */
   sinceStateMs: number;
   reducedMotion: boolean;
+  /** The character is going somewhere (wandering): always full rate. */
+  moving?: boolean;
 }
 
 /** Full rate: the display's own refresh (requestAnimationFrame is not throttled). */
@@ -32,7 +34,7 @@ const RESTING: ReadonlySet<RuntimeState> = new Set(['dormant', 'stopped']);
 const QUIET: ReadonlySet<RuntimeState> = new Set(['idle', 'focus', 'tuning']);
 
 export function pickFrameRate(i: FrameRateInput): number {
-  if (i.sinceInputMs < SETTLE_MS || i.sinceStateMs < SETTLE_MS) return FULL_FPS;
+  if (i.moving || i.sinceInputMs < SETTLE_MS || i.sinceStateMs < SETTLE_MS) return FULL_FPS;
   if (RESTING.has(i.state)) return REST_FPS;
   if (QUIET.has(i.state)) return i.reducedMotion ? REST_FPS : IDLE_FPS;
   return FULL_FPS;

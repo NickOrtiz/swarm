@@ -93,7 +93,7 @@ check('dismiss puts Mote to sleep', (await ev('swarm.snapshot().state')) === 'do
 const dA = await ev('window.__drawn');
 await sleep(2000);
 check('dismissed: nothing is drawn', (await ev('window.__drawn')) === dA);
-check('dismissed: Mote no longer takes clicks', (await ev(`(() => { const r = document.getElementById('mote').getBoundingClientRect(); return swarmCompanion.hitTest(r.left + r.width / 2, r.top + r.height / 2); })()`)) === false);
+check('dismissed: Mote no longer takes clicks', (await ev(`swarmCompanion.hitTest(${hits.bounds.x + hits.bounds.w / 2}, ${hits.bounds.y + hits.bounds.h / 2})`)) === false);
 const dismissed = await (async () => {
   const a = await metrics();
   await sleep(10_000);
