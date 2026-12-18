@@ -134,7 +134,7 @@ describe('normalised desktop environment', () => {
   });
 
   it('re-reads only what a burst of Hyprland events touched, ignoring titles and unknown events', () => {
-    const events = fixture('hyprland-events.log')
+    const events = fixture('hyprland-events.txt')
       .split('\n')
       .map(parseHyprEvent)
       .filter((e) => e !== null);

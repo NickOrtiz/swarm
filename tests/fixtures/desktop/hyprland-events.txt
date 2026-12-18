@@ -1,0 +1,11 @@
+activewindow>>com.mitchellh.ghostty,~/secret-plan — fish
+activewindowv2>>5f2b7d40
+movewindowv2>>5f2b7d40,1,1
+movewindowv2>>5f2b7d40,1,1
+windowtitlev2>>5f2b7d40,~/secret-plan — vim
+fullscreen>>1
+fullscreen>>1
+workspacev2>>2,2
+openlayer>>waybar
+not an event
+configreloaded>>

@@ -10,6 +10,6 @@ Layout:
 - a tiled editor filling the left of the work area (0, 30), 900×870;
 - a third window on another workspace (not visible).
 
-`hyprland-events.log` is a short event stream (`EVENT>>DATA` lines) for `refreshFor`.
+`hyprland-events.txt` is a short event stream (`EVENT>>DATA` lines) for `refreshFor`.
 
 Window titles and classes in the fixtures are deliberately recognisable ("secret-plan"), so the tests can prove they never reach the environment.
