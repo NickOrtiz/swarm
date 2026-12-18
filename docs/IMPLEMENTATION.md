@@ -1821,7 +1821,19 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 
 **Fullscreen:** checked with a fullscreen test window. Mote stays above it, and the strip keeps Waybar's 16 px offset even while Waybar is covered.
 
-**Hyprlock:** checked with a minimal Hyprlock config. The lock screen covers Mote, and Mote is back after unlocking. It most likely keeps drawing behind the lock (about 41% of a core averaged over a run with about 31 s locked). That's inferred from process totals, because the direct sample used the wrong PID.
+**Hyprlock:** checked with a minimal Hyprlock config. The lock screen covers Mote, and Mote is back after unlocking. A probe of the page's frame rate showed it kept drawing at 60 fps behind the lock.
 
-**Next smallest step:** sound (needs `gst-plugins-good`). Then the L1 decision, or L2. When L3 comes, pause drawing while locked. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Pausing while locked** (director's request, 2026-12-17):
+- **`desktop/src-tauri/src/lock.rs`** listens for Hyprland's `hyprland_lock_notify_v1` protocol on its own Wayland connection, in a thread.
+  - The protocol's XML is in the repo (`desktop/src-tauri/protocols/`, from hyprwm/hyprland-protocols, BSD-3-Clause, with its notice).
+  - Hyprland's IPC events and logind's `LockedHint` don't report Hyprlock's locks.
+- **Locked:** the overlay hides, so WebKit marks the page hidden and its loop stops. Mote stays summoned, and nothing re-shows the overlay until unlock.
+- **Unlocked:** it shows again if Mote is out and not stopped, and the last input region is put back. The page only sends a region when it changes.
+- **Fixed on the way:** the input region could be set from a background thread (the delayed hide after a dismiss). GTK is now touched on the main thread only.
+- **Verified:**
+  - the self-test, with a simulated lock: page `hidden` and the frame count frozen, then `visible` at about 60 fps after unlock;
+  - a real Hyprlock lock, release build: app CPU 51% → 0% while locked, the layer unmapped (`closelayer>>mote`), and back after unlock, with the toolbar visible.
+- **Not verified:** other compositors. Without the protocol, Mote keeps drawing while locked.
+
+**Next smallest step:** sound (needs `gst-plugins-good`). Then the L1 decision, or L2. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 

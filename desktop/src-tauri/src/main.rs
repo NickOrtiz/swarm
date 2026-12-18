@@ -31,6 +31,8 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[cfg(target_os = "linux")]
+mod lock;
+#[cfg(target_os = "linux")]
 mod wayland;
 
 const MOTE: &str = "mote";
@@ -68,6 +70,13 @@ static SHOWN: AtomicBool = AtomicBool::new(false);
 static TAKING_CLICKS: AtomicBool = AtomicBool::new(false);
 /// Whether click-through uses the surface's input region (Linux layer shell) instead of cursor polling.
 static REGION_CLICKS: AtomicBool = AtomicBool::new(false);
+/// Whether the session is locked (Linux: Hyprland's lock notifier). The overlay stays hidden, and so
+/// draws nothing, until it unlocks.
+static LOCKED: AtomicBool = AtomicBool::new(false);
+/// The input region the page sent last, put back when the overlay shows again (the page sends it only
+/// when it changes, so after a lock it wouldn't send it again).
+#[cfg(target_os = "linux")]
+static LAST_REGION: Mutex<Vec<wayland::InputRect>> = Mutex::new(Vec::new());
 
 /// The companion page, see-through, told it is in the desktop shell, starting tucked away.
 fn companion_url() -> WebviewUrl {
@@ -126,9 +135,36 @@ fn command(app: &AppHandle, name: &'static str) {
 }
 
 fn show(app: &AppHandle) {
+    if LOCKED.load(Ordering::Relaxed) {
+        return;
+    }
     if let Some(w) = mote(app) {
         let _ = w.show();
         SHOWN.store(true, Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        if REGION_CLICKS.load(Ordering::Relaxed) {
+            let rects = LAST_REGION.lock().map(|r| r.clone()).unwrap_or_default();
+            wayland::set_input_region(&w, rects);
+        }
+    }
+}
+
+/// The session locked or unlocked. Locked: the overlay hides, so WebKit marks the page hidden and its
+/// loop stops drawing (src/hosts/browser/loop.ts); Mote stays summoned. Unlocked: it shows again if
+/// Mote is out and not stopped.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn screen_locked(app: &AppHandle, locked: bool) {
+    if std::env::var("MOTE_SELFTEST").is_ok() {
+        println!("LOCK {}", if locked { "locked" } else { "unlocked" });
+    }
+    LOCKED.store(locked, Ordering::Relaxed);
+    if locked {
+        hide(app);
+        return;
+    }
+    let status = app.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default();
+    if status.summoned && !status.stopped {
+        show(app);
     }
 }
 
@@ -198,6 +234,9 @@ fn set_over_mote(window: WebviewWindow, over: bool) {
 fn set_input_region(window: WebviewWindow, rects: Vec<wayland::InputRect>) {
     if window.label() != MOTE || !REGION_CLICKS.load(Ordering::Relaxed) {
         return;
+    }
+    if let Ok(mut last) = LAST_REGION.lock() {
+        *last = rects.clone();
     }
     let rects = if SHOWN.load(Ordering::Relaxed) { rects } else { Vec::new() };
     if std::env::var("MOTE_SELFTEST").is_ok() {
@@ -311,6 +350,15 @@ fn main() {
             if REGION_CLICKS.load(Ordering::Relaxed) {
                 #[cfg(target_os = "linux")]
                 wayland::make_overlay(&window)?;
+                // Stop drawing while the screen is locked.
+                let handle = app.handle().clone();
+                let watching = lock::watch(move |locked| {
+                    let h = handle.clone();
+                    let _ = handle.run_on_main_thread(move || screen_locked(&h, locked));
+                });
+                if !watching {
+                    eprintln!("mote: no lock notifications from this compositor; Mote keeps drawing while locked");
+                }
             } else {
                 window.set_ignore_cursor_events(true)?;
             }
@@ -477,6 +525,33 @@ fn main() {
                         }
                         wait(3);
                         println!("CHECK {step} shown={}", shown(&handle));
+                    }
+                    // Linux: a lock pauses drawing and an unlock brings Mote back. The lock itself is
+                    // simulated here; the real signal (Hyprland's lock notifier) needs a person to unlock.
+                    if REGION_CLICKS.load(Ordering::Relaxed) {
+                        if let Some(w) = mote(&handle) {
+                            let _ = w.eval("window.__frames = 0; (function f() { window.__frames++; requestAnimationFrame(f); })()");
+                            let frames = |w: &WebviewWindow, label: &'static str| {
+                                let _ = w.eval_with_callback("JSON.stringify([document.visibilityState, window.__frames])", move |v| {
+                                    println!("CHECK {label} [visibility, frames so far]: {v}")
+                                });
+                            };
+                            wait(1);
+                            let h = handle.clone();
+                            let _ = handle.run_on_main_thread(move || screen_locked(&h, true));
+                            wait(2);
+                            println!("CHECK locked shown={}", shown(&handle));
+                            frames(&w, "locked, start");
+                            wait(3);
+                            frames(&w, "locked, 3 s later");
+                            wait(1);
+                            let h = handle.clone();
+                            let _ = handle.run_on_main_thread(move || screen_locked(&h, false));
+                            wait(3);
+                            println!("CHECK unlocked shown={}", shown(&handle));
+                            frames(&w, "unlocked");
+                            wait(2);
+                        }
                     }
                     handle.exit(0);
                 });

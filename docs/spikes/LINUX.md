@@ -230,7 +230,7 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand* |
 | Tray in Waybar | ✅ menu works; the icon was invisible at first (a black macOS template image on a black bar), now drawn light on Linux |
 | Over fullscreen windows | ✅ works, as expected for the `overlay` layer: Mote stays above a fullscreen window, which covers Waybar. The strip keeps its place 16 px down, because Waybar's reserved space still applies while it's hidden. Going quiet or stepping aside over fullscreen is L3's fullscreen awareness |
-| Over Hyprlock | ✅ hidden while locked: the lock screen covers everything and Mote isn't shown. Its layer stays mapped, and after unlocking Mote is back as it was. ⚠️ It most likely keeps drawing behind the lock: the process averaged about 41% of a core over a run with about 31 s locked, about what it uses unlocked (≈26% would mean it idled). Inferred from totals; the direct sample failed (wrong PID in the script). Pausing while locked belongs with L3's idle and lock awareness. Tested with a minimal `~/.config/hypr/hyprlock.conf`; there was none before |
+| Over Hyprlock | ✅ hidden while locked, and now paused: 0% CPU while locked (it was drawing at 60 fps behind the lock before), back as it was on unlock. Tested with a minimal `~/.config/hypr/hyprlock.conf`; there was none before |
 | WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
 | Sound | ⏳ needs `gst-plugins-good` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
@@ -242,6 +242,10 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 - A fixed window size from the builder overrides the anchors (the surface hung 16 px off the screen), so on Linux the builder sets none.
 - Linux trays don't tint template images, so the tray icon is recoloured light there.
 - A release build needs the Tauri CLI (`pnpm desktop:build --no-bundle`). A plain `cargo build --release` doesn't embed the pages, and its overlay is empty (an early measurement of 0.1% CPU summoned was this).
+- **Screen lock:**
+  - Hyprland's IPC events have nothing for it, and logind's `LockedHint` stays `no` under Hyprlock.
+  - Hyprland's Wayland protocol `hyprland_lock_notify_v1` (the one hypridle uses) reports locks and unlocks reliably.
+  - Hiding the overlay makes WebKit mark the page hidden, and the page's loop already stops when hidden.
 - Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
 
 ### Where the CPU goes (2026-12-17)

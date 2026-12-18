@@ -115,6 +115,7 @@ rustup default stable
   - It's a strip along the top, 420 px tall, not the whole screen. Mote and everything it shows live there: its canvas is 260 px tall, and its panel ends by about 360 px at its tallest.
   - The strip is for CPU: on Linux the overlay's cost grows with its area (`docs/spikes/LINUX.md`, "Where the CPU goes").
 - **Click-through:** by input region (`?clicks=region`). Only Mote and its visible controls take clicks; the shell never polls the cursor.
+- **The screen lock:** while the session is locked (Hyprlock, or any lock screen), the overlay is hidden and Mote draws nothing: 0% CPU, against about 50% summoned. It comes back as it was on unlock. The app learns of locks from Hyprland's `hyprland_lock_notify_v1` protocol (`desktop/src-tauri/src/lock.rs`); on other compositors Mote keeps drawing while locked.
 - **The keyboard:** *on demand*. The surface takes the keyboard when you click into it (Ask's text box) and gives it back when you click elsewhere.
 - **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Use the tray menu for now. Hyprland bindings come with L2's control socket.
 

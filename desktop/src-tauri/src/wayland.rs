@@ -87,10 +87,15 @@ pub fn make_overlay(window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Only these rectangles take clicks; an empty list lets every click through.
+/// Only these rectangles take clicks; an empty list lets every click through. Safe from any thread:
+/// GTK is touched on the main thread only.
 pub fn set_input_region(window: &WebviewWindow, rects: Vec<InputRect>) {
-    let Ok(gtk_window) = window.gtk_window() else { return };
-    apply_region(&gtk_window, &rects);
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(gtk_window) = w.gtk_window() {
+            apply_region(&gtk_window, &rects);
+        }
+    });
 }
 
 fn apply_region(gtk_window: &gtk::ApplicationWindow, rects: &[InputRect]) {
