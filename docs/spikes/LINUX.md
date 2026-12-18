@@ -229,7 +229,8 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Input-region click-through: Mote and its controls take clicks, nothing else does | ✅ by hand (director) |
 | Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand* |
 | Tray in Waybar | ✅ menu works; the icon was invisible at first (a black macOS template image on a black bar), now drawn light on Linux |
-| Over fullscreen windows and Hyprlock | ⏳ |
+| Over fullscreen windows | ✅ works, as expected for the `overlay` layer: Mote stays above a fullscreen window, which covers Waybar. The strip keeps its place 16 px down, because Waybar's reserved space still applies while it's hidden. Going quiet or stepping aside over fullscreen is L3's fullscreen awareness |
+| Over Hyprlock | ⏳ not tested: Hyprlock has no config on this machine (`~/.config/hypr/hyprlock.conf`), so it exits at once without locking |
 | WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
 | Sound | ⏳ needs `gst-plugins-good` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |

@@ -1819,5 +1819,7 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - CPU summoned with WebGL went from 54% to 45% idle, and from 57% to 39–45% wandering (`measure.mjs`). Counting Hyprland, the total went from ≈68% to ≈54%.
 - Known: `MOTE_SUMMON` can be lost if the page hasn't loaded 5 s after launch (seen once in 9 runs). This affects measuring only.
 
-**Next smallest step:** behaviour over fullscreen windows and Hyprlock, and sound (needs `gst-plugins-good`). Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Fullscreen:** checked with a fullscreen test window. Mote stays above it, and the strip keeps Waybar's 16 px offset even while Waybar is covered.
+
+**Next smallest step:** Hyprlock (it needs a config on this machine first), and sound (needs `gst-plugins-good`). Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 
