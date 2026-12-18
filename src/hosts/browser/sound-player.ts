@@ -4,6 +4,11 @@ import { boundUtterance, type Utterance } from '../../communication/sound';
  * Schedules a character's sound grains on Web Audio. Off until enabled from a
  * user gesture; one utterance at a time; stop() silences immediately. Plays
  * only what boundUtterance allows. No files, no network, nothing recorded.
+ *
+ * rest() suspends the audio context while the character is away (dismissed, or
+ * the page hidden): a running context streams silence to the system nonstop,
+ * which on Linux kept the machine from idling (about 1.3 W on the 2015 MacBook,
+ * docs/spikes/LINUX.md). enable() wakes it again.
  */
 /** Band-pass filtering removes most of a buzz's energy; bring vowels back up to level. */
 const FORMANT_MAKEUP = 3;
@@ -15,6 +20,8 @@ export class SoundPlayer {
   private noise: AudioBuffer | null = null;
   private volume = 0.5;
   private endsAt = 0;
+  private resting = false;
+  private restTimer: ReturnType<typeof setTimeout> | null = null;
 
   static supported(): boolean {
     return typeof window !== 'undefined' && 'AudioContext' in window;
@@ -28,8 +35,15 @@ export class SoundPlayer {
     return this.ctx !== null && this.ctx.currentTime < this.endsAt;
   }
 
-  /** Call from a click/keypress (browsers require a gesture to start audio). */
+  /** Whether the context is put away (rest()) until the next enable(). */
+  get isResting(): boolean {
+    return this.resting;
+  }
+
+  /** Call from a click/keypress (browsers require a gesture to start audio). Also wakes it from rest(). */
   async enable(): Promise<void> {
+    this.resting = false;
+    this.clearRest();
     if (!this.ctx) {
       const ctx = new AudioContext();
       const comp = ctx.createDynamicsCompressor();
@@ -44,7 +58,30 @@ export class SoundPlayer {
     await this.ctx!.resume();
   }
 
+  /**
+   * Put the audio away: nothing new plays, and once the current sound has finished (at once with
+   * `{ now: true }`) the context is suspended, so it stops streaming silence. enable() wakes it.
+   */
+  rest(options: { now?: boolean } = {}): void {
+    this.resting = true;
+    this.clearRest();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (options.now) this.stop();
+    const remainingMs = options.now ? 0 : Math.max(0, (this.endsAt - ctx.currentTime) * 1000);
+    this.restTimer = setTimeout(() => {
+      this.restTimer = null;
+      if (this.resting && this.ctx === ctx && ctx.state === 'running') void ctx.suspend();
+    }, remainingMs);
+  }
+
+  private clearRest(): void {
+    if (this.restTimer !== null) clearTimeout(this.restTimer);
+    this.restTimer = null;
+  }
+
   async disable(): Promise<void> {
+    this.clearRest();
     this.stop();
     const ctx = this.ctx;
     Object.assign(this, { ctx: null, master: null, noise: null });
@@ -69,7 +106,7 @@ export class SoundPlayer {
 
   play(input: Utterance): boolean {
     const { ctx, master, noise } = this;
-    if (!ctx || !master || !noise) return false;
+    if (!ctx || !master || !noise || this.resting) return false;
     this.stop();
     const u = boundUtterance(input);
     const bus = ctx.createGain();
