@@ -88,6 +88,8 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 
     It is suppressed in quiet, focus and presentation modes.
 
+    **Desktop control is separate (director decision, 2026-12-17).** Acting on the desktop (focusing a window, moving it to a workspace, tiling it) is a future capability with its own permission. It is off by default and granted per kind of action. Each action happens only on the owner's explicit request or a granted standing permission, is visible as it happens, logged locally, undoable where possible, stopped at once by privacy stop, and never part of a gag. The mischief rule above still holds for play. See `docs/spikes/LINUX.md`.
+
 ## D. Objects and habitat
 
 21. Ball and hourglass already exist as performances. The new part is **objects that stay in the world**. Example: a ball lying in the Habitat that Mote sometimes plays with by itself, and that you can click to start catch.
@@ -99,7 +101,7 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 ## E. Familiarity and persistence
 
 26. **A small versioned store,** separate from presets and from the knowledge vault. It holds a favourite toy, the nest location, rough interaction counts, last-seen date and how recently each habit ran. Everyday events never become notes.
-27. **Never stored:** audio, video, frames, screenshots, keystrokes, app names, window titles, or anything about the owner beyond counts and dates.
+27. **Never stored:** audio, video, frames, screenshots, keystrokes, app names, app categories, window titles, or anything about the owner beyond counts and dates.
 28. **Visible and erasable:** a panel shows everything stored, with one reset. Invalid or corrupted data falls back to defaults safely. Migrations are tested.
 29. **Preferences form slowly and stay inside limits.** A favourite is earned over days. Familiarity never changes bible traits or identity. *(Bible.)*
 30. **Coming back after an absence gets a small greeting.** Absence is never punished: no sadness, no guilt, no decay, no chores. *(Bible.)*
@@ -125,6 +127,7 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 
     Electron remains the fallback if click-through feels wrong in use.
 34. **No special macOS permissions.** Window *positions* only, never titles, so no Screen Recording prompt. No Input Monitoring.
+    - **App category (director decision, 2026-12-17):** opt-in, Mote may know the focused window's *category* (editor, terminal, browser, notes, media, other), mapped locally from the window's class by a list the owner edits. Mote never sees the raw class or the title, and the category is never stored or sent anywhere. See `docs/spikes/LINUX.md`.
 35. **A desktop host adapter owns all native code.** It gives the runtime plain rectangles and events. Mote never knows a surface is a window. Native handles stay inside the adapter.
 36. **First desktop demo:**
     - Mote floats and is clickable; clicks pass through everywhere else.

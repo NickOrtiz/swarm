@@ -1,0 +1,231 @@
+# Linux and Hyprland: feasibility, architecture and milestones (proposal)
+
+**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is in progress; nothing Linux-side is built yet. The research is from documentation and existing projects, not yet tested on the target machine.
+
+**Target:** Arch Linux, Hyprland on Wayland, Waybar, Wofi, Hyprpaper, Hyprlock, Hypridle, Ghostty, Fish, Obsidian, on a 2015 MacBook. The director treats Hyprland as a first-class desktop target and is willing to shape the desktop around Mote.
+
+**Goals:**
+- Validate the Linux overlay architecture early, so macOS assumptions don't get built into shared code.
+- Keep macOS development moving meanwhile.
+
+## Summary
+
+- **Feasible:** keeping the Tauri app and the shared companion page on Linux looks feasible. Hyprland supports the layer-shell protocol, and a Tauri plugin already makes Tauri's GTK windows into layer-shell surfaces (`tauri-plugin-widgets`: hide the window, then initialise layer shell before it is shown). That is the key risk, and the first thing the spike tests.
+- **Better than on macOS:** Linux can do click-through properly. A Wayland surface has an input region, so the window can take clicks only where Mote is, and the shell no longer has to poll the cursor. The page already knows Mote's bounds.
+- **Hyprland gives far more than macOS:** an event socket for window, workspace, monitor and fullscreen changes, plus queries for exact window geometry. Mote can react to events instead of polling.
+- **Needs a director decision first:**
+  - Active-application awareness: COMPANIONSHIP.md says Mote uses window positions only, never titles or app names, and never stores app names or titles (items 27, 34).
+  - Desktop control: Mote never moves real windows (item 20).
+
+  Both would need rule changes. A proposal is below.
+- **Unknown until measured:** WebGL and battery cost on 2015 hardware. On the 2020 MacBook the app uses about 30% of a core while summoned. Older Intel graphics under WebKitGTK may be slower.
+
+## Findings by question
+
+### 1. Native Wayland: layer shell and transparent surfaces
+
+- **Library:** `gtk-layer-shell` is the GTK 3 library for Wayland's layer-shell protocol. Tauri 2 on Linux uses GTK 3 with WebKitGTK, so it fits. A wrapper crate, `gtk-layer-shell`, exists for Rust.
+- **Order matters:** the window must be set up as a layer surface *before* GTK realizes it. `tauri-plugin-widgets` does this with a Tauri window: hide it, `init_layer_shell`, set the layer and anchors, then show it. If that fails, it keeps an ordinary frameless window.
+- **Where it works:** the protocol is supported on wlroots compositors, Hyprland and KDE, but not GNOME or X11.
+- **What Mote would be:** a layer surface on the `overlay` (or `top`) layer, anchored to the screen edges, with no keyboard focus except while Ask is open. It is transparent through an RGBA visual; Hyprland composites it, and no private API is needed (unlike macOS).
+- **Spike checks:**
+  - transparency;
+  - no blur or shadow from Hyprland's decoration rules (layer rules can turn them off for Mote's namespace);
+  - placement over every monitor, or one per monitor;
+  - behaviour over fullscreen windows and Hyprlock.
+
+### 2. Click-through by input region, without polling
+
+- **Mechanism:** Wayland surfaces have an *input region*. Outside it, input goes to whatever is below. GTK 3 exposes it (`input_shape_combine_region` on the window), and with layer shell it becomes the surface's input region.
+- **Plan:**
+  - The page sends Mote's padded bounds whenever they change, a few rectangles at most, plus the panel and buttons.
+  - The native side sets the input region to those rectangles.
+  - Empty space never takes a click, and nothing polls the cursor.
+- **Mote's curiosity about the cursor:** this needs the cursor position when it isn't over Mote. Hyprland can be asked for it (`hyprctl cursorpos`) at a low rate, only while Mote wants to look, and only from the Hyprland adapter.
+- **On macOS** there is no input region for a window, so the cursor-polling workaround stays there. The bridge gets a capability flag: input region or cursor polling. The page doesn't care which.
+
+### 3. Hyprland IPC
+
+- **Two Unix sockets:** `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` for requests (the same as `hyprctl`, with `j/` for JSON), and `.socket2.sock` for events. Older releases used `/tmp/hypr/`.
+- **Events** arrive as `EVENT>>DATA` lines. Useful ones:
+  - `openwindow`, `closewindow`, `movewindow`;
+  - `activewindowv2` (address only);
+  - `workspace`/`workspacev2`, `focusedmon`;
+  - `monitoradded`/`monitorremoved`;
+  - `fullscreen` (0/1, which can repeat, so handle duplicates);
+  - `changefloatingmode`.
+- **Queries:** `j/clients`, `j/monitors`, `j/workspaces` and `j/activewindow` give geometry (`at`, `size`), workspace, monitor, fullscreen and floating state, plus class and title.
+- **Plan:**
+  - The adapter subscribes to events and re-queries only what an event touched.
+  - It throttles bursts (dragging a window emits many events) and normalises everything before it reaches the runtime.
+  - Version differences are handled in the adapter, which is tested against recorded event logs.
+
+### 4. Awareness: windows, active app, workspace, monitor, fullscreen
+
+| Information | Hyprland source | Needs the director's approval? |
+|---|---|---|
+| Window rectangles, stacking, floating | `j/clients`, move/open/close events | No (positions only, already allowed) |
+| Workspace and monitor changes | `workspacev2`, `focusedmon`, `j/monitors` | No |
+| Fullscreen (go quiet, step aside) | `fullscreen` event, client `fullscreen` field | No |
+| Which window is focused | `activewindowv2` (address only) | No, if only its rectangle is used |
+| Active application (class) | `j/activewindow`, `openwindow` data | **Yes**: today's rule is never app names |
+| Window titles | same | **Yes**: today's rule is never titles; recommend still no |
+| Idle and lock | Hypridle and Hyprlock (D-Bus or hooks) | No (only "away" or "locked", no content) |
+
+**Recommendation:** add only an *app category*, opt-in, mapped locally from the window class by a list the owner edits: `editor`, `terminal`, `browser`, `notes`, `media`, `other`.
+- Mote never sees the raw class or title.
+- Nothing is stored or sent anywhere.
+- This lets Mote behave differently in your editor than in a video, without knowing what you're doing.
+- It changes COMPANIONSHIP items 27 and 34, so it needs your approval.
+
+### 5. Hyprland key bindings
+
+- **Recommended:**
+  - The app listens on its own local control socket (`$XDG_RUNTIME_DIR/swarm/mote.sock`), owner-only (mode 0600).
+  - It accepts a fixed command list: `toggle`, `summon`, `dismiss`, `privacy-stop`, `wander on|off`, `voice on|off`, `status`.
+  - A tiny `mote` command-line client sends them, so you bind `SUPER SHIFT, M, exec, mote toggle` in `hyprland.conf`.
+  - Explicit, scriptable, and independent of portals.
+- **Alternative:** the GlobalShortcuts portal (`xdg-desktop-portal-hyprland`), bound with Hyprland's `global` dispatcher. That's cleaner to configure but has more moving parts. The config syntax also differs by Hyprland version (newer releases use a Lua-style config), so the docs will show both.
+- **Tauri's global-shortcut plugin** relies on X11 key grabs, and Wayland doesn't allow those. It isn't used on Linux.
+
+### 6. Waybar
+
+- **Tray:** Tauri's tray uses StatusNotifierItem (libappindicator or Ayatana), which Waybar's `tray` module shows. The menu works as on macOS. The Mac-only template icon becomes a plain icon (light and dark versions).
+- **Custom module (richer):**
+  - A `custom/mote` module runs `mote status --follow`, which prints one JSON line per change: `{"text": "…", "tooltip": "…", "class": "summoned|away|stopped|listening"}`.
+  - `on-click` runs `mote toggle`; `on-click-right` runs `mote privacy-stop`.
+  - The class lets your Waybar CSS show privacy and listening indicators, which AGENTS.md requires to be clear.
+- Both use the same control socket as the key bindings.
+
+### 7. WebKitGTK: WebGL, resources, battery on a 2015 MacBook
+
+- **The renderer:** WebKitGTK supports WebGL2. Since the 2.4x releases it renders through DMA-BUF and GPU compositing. The companion already draws with WebGL and falls back to Canvas 2D, which on Linux is also accelerated by WebKitGTK's own engine. The Mac finding (Canvas 2D calls replayed in another process) may not carry over, so measure both.
+- **Graphics:** a 2015 MacBook has Intel Broadwell graphics (HD 5300/6000 or Iris 6100), which the `mesa` drivers support. Known WebKitGTK issues on some drivers have workaround environment variables (such as disabling the DMA-BUF renderer). The spike records which ones, if any, are needed.
+- **To measure, like `desktop/measure.mjs`:**
+  - CPU of the app and its WebKit processes;
+  - memory;
+  - battery drain from `/sys/class/power_supply/BAT0/power_now`, sampled while summoned, wandering, dismissed and asleep, against a baseline with Mote quit.
+- **Expectation, unconfirmed:** above the 2020 Mac's 30% of a core. If it's too high, the levers are the calm frame rate (your call), a lower internal resolution for the canvas, and dropping to 15 fps when Mote is still.
+
+### 8. Tauri everywhere, or a dedicated Linux overlay?
+
+- **Preferred:** Tauri plus layer shell, if the spike passes. One app, one bridge, one menu; the Linux adapter adds layer shell, the input region, the control socket and Hyprland IPC.
+- **Fallback:** a small dedicated Linux host in Rust: `gtk` 3 with the `webkit2gtk` crate and `gtk-layer-shell`. It loads the same built companion page and speaks the **same bridge contract**: commands in, status and "over Mote" (input rectangles) out. It can share the Rust IPC, socket and adapter code with the Tauri app as a library crate.
+- **Why the fallback stays cheap:** everything Mote-specific is already in the page. Keeping the bridge contract host-neutral is the rule that matters.
+
+## Architecture
+
+```
+              shared (TypeScript, no platform code)
+  ┌─────────────────────────────────────────────────────────┐
+  │ runtime / behaviour ← Environment (normalised snapshot  │
+  │                       + events, see below)               │
+  │ companion page ← DesktopBridge (commands, status, input)│
+  └─────────────────────────────────────────────────────────┘
+          ▲ environment             ▲ bridge
+  ┌───────┴──────────┐   ┌──────────┴───────────────────────┐
+  │ desktop adapters │   │ hosts                            │
+  │  macOS: window   │   │  Tauri app: macOS overlay +      │
+  │   list helper    │   │   menu bar; Linux layer shell +  │
+  │  Hyprland: IPC   │   │   tray + control socket          │
+  │  (camera: Stage) │   │  browser: none (tab)             │
+  └──────────────────┘   └──────────────────────────────────┘
+```
+
+### The normalised environment (what Mote consumes)
+
+This is the M9.2 Environment contract, shared by every place. It is plain rectangles and flags in the overlay's own coordinates, with no platform handles and no titles:
+
+- **`surfaces`:** monitors and work areas.
+- **`boundaries`:** screen edges, bars.
+- **`occluders`:** windows: id (opaque, per session), rect, stacking, floating, fullscreen, focused.
+- **`anchors`:** perchable edges, derived from occluders.
+- **`context`:**
+  - `workspace` (opaque id);
+  - `presenting`, `fullscreen`, `locked` and `away` as flags;
+  - optionally `appCategory`, if approved.
+- **Events:** `occluder.added`, `removed`, `moved`, `focused`; `surface.changed`; `context.changed`.
+
+The camera Stage already derives anchors from perception (`docs/SPATIAL.md`). Desktop windows are another source for the same model, so behaviours like perching, hiding, stepping aside or going quiet are written once.
+
+**Capabilities are explicit.** Each adapter declares what it can provide (event-driven or polled, input region or cursor polling, fullscreen detection, app category). Behaviours check capabilities, never platform names.
+
+### Observation and control are separate capabilities
+
+- **Observation** (read-only), each part opt-in with an indicator in the menu, the Waybar module and the panel:
+  - window geometry;
+  - focus;
+  - fullscreen;
+  - workspaces;
+  - optionally the app category.
+- **Control** (acting on the desktop) is a separate permission, off by default and granted per action type:
+  - focus a window;
+  - move it to a workspace;
+  - nudge or tile it.
+
+  Every control action is:
+  - proposed, not taken, unless that action type is granted;
+  - visible as it happens;
+  - logged locally;
+  - undoable where possible;
+  - stopped instantly by privacy stop.
+
+  It sits in its own adapter module with its own fixed command list and never receives generated commands (AGENTS.md: no arbitrary AI-generated executable commands).
+- **Rule change needed:** COMPANIONSHIP item 20 ("Mote never moves real windows") is a mischief rule and stays for play. Control would add a separate rule: only on your explicit request or a granted standing permission, and never as a gag.
+
+## Dependencies (Arch)
+
+- **To build:** `rust` (or rustup), `base-devel`, `webkit2gtk-4.1`, `gtk3`, `gtk-layer-shell`, `libappindicator-gtk3` (or `libayatana-appindicator`), `librsvg`, `openssl`, `nodejs` and `pnpm`.
+- **Already installed:** `xdg-desktop-portal-hyprland` (only needed if we use the portal for shortcuts), Waybar.
+- **Crates:**
+  - `gtk-layer-shell` (GTK 3);
+  - possibly `tauri-plugin-widgets` as a reference rather than a dependency;
+  - a small Hyprland IPC client, written in-house (the protocol is plain lines and JSON) rather than a large dependency.
+- **No new services, no root, no special permissions.** Hyprland's sockets belong to your user.
+
+## Proposed milestones
+
+**L0 (macOS, now, keeps momentum): make the contracts host-neutral.**
+- The bridge reports Mote's input rectangles as well as "over Mote", and gets a capability flag (input region or cursor polling).
+- A first version of the normalised `Environment` type, with recorded fixtures (synthetic Hyprland event logs and macOS window lists), and tests that both adapters produce the same snapshot from equivalent layouts.
+- No behaviour change on macOS.
+
+**L1 (Linux overlay spike, on the 2015 MacBook).** A pass/fail table like the Mac spike's:
+- The Tauri app builds on Arch.
+- Layer-shell overlay: transparent, no blur or shadow, above windows, behaves over fullscreen and Hyprlock.
+- Input-region click-through.
+- Tray in Waybar.
+- WebGL works.
+- CPU, memory and battery measured: summoned, wandering, dismissed and asleep.
+- **Decision:** Tauri plus layer shell, or the dedicated GTK host.
+
+**L2 (Hyprland controls).**
+- Control socket and the `mote` command-line client.
+- `hyprland.conf` binding examples.
+- Waybar `custom/mote` module with status classes and click actions.
+- Docs for setting up your desktop around Mote.
+
+**L3 (Hyprland observation, read-only; M9.2 on Linux first).**
+- IPC adapter (events plus targeted queries) feeding the normalised environment.
+- Fullscreen awareness: go quiet or step aside.
+- Follow monitors and workspaces.
+- First perch on a window edge, then follow a moved window and recover when it closes: the M9.2 gate, reproducible from recorded layouts.
+- The macOS adapter catches up from its window list.
+
+**L4 (later, needs the rule changes above).**
+- App category (opt-in).
+- Desktop control as a separate permission, starting with one harmless action ("focus that window" on request).
+
+## Decisions (all approved, 2026-12-17)
+
+1. **The milestone order:** approve L0 → L1 → L2 → L3, with L0 done on macOS alongside other work.
+2. **Active-app awareness:** approve app *category* (owner-edited list, opt-in, never stored, never titles) as a change to COMPANIONSHIP items 27 and 34, or keep positions only for now.
+3. **Desktop control:** approve it as a future, separately permissioned capability (L4), with item 20 kept for play.
+4. **Shortcuts:** own control socket plus `exec` bindings (recommended), or the GlobalShortcuts portal.
+
+## Sources
+
+- [tauri-plugin-widgets 0.4.2, Linux source](https://docs.rs/crate/tauri-plugin-widgets/0.4.2/source/src/linux/mod.rs) and [0.5.0](https://docs.rs/crate/tauri-plugin-widgets/0.5.0/source/src/linux/mod.rs)
+- [gtk-layer-shell documentation](https://wmww.github.io/gtk-layer-shell), [Rust crate](https://docs.rs/gtk-layer-shell/0.8.2/src/gtk_layer_shell/lib.rs.html), [gtk4-layer-shell (compositor support)](https://github.com/wmww/gtk4-layer-shell)
+- [Hyprland IPC](https://wiki.hypr.land/IPC/) ([0.40 page, old socket path](https://wiki.hypr.land/0.40.0/ipc/))
+- [Hyprland global shortcuts](https://wiki.hypr.land/0.57.0/configuring/core/binds/globals/), [xdg-desktop-portal-hyprland](https://wiki.hypr.land/hypr-ecosystem/user/xdg-desktop-portal-hyprland/), [Arch wiki: Hyprland](https://wiki.archlinux.org/title/Hyprland)
