@@ -1868,7 +1868,16 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 **Options:**
 - wander at a lower frame rate (COMPANIONSHIP item 53 says full rate whenever something is happening): not taken;
 - rest the audio between sounds while Mote is out: approved and built, below;
-- a surface that follows Mote, to make every frame cheaper: approved, next.
+- a surface that follows Mote, to make every frame cheaper: approved, built, then reverted (below).
+
+**The overlay as a resizing box: tried and reverted** (2026-12-17):
+- **What was tried:** a layer surface anchored top right, which the page widened ahead of Mote as it wandered, in 64 px steps, and shrank after it came home. The canvas kept the strip's width, anchored right, so nothing should move.
+- **What it saved** (release, summoned, counting Hyprland): idle ≈50% → 43%, wandering ≈108% → 83%.
+- **Why it was reverted:** it was visibly jumpy while Mote moved (the director saw it). Each resize has two problems:
+  - Hyprland's `layers` animation slides and crossfades the old and new geometry for about 400 ms. A layer rule (`no_anim` for namespace `mote`) removes this, but that is the user's compositor config.
+  - Even without the animation, WebKitGTK presents one blank frame after each resize, before it redraws at the new size. So Mote and its toolbar flash on every step.
+- **How it was measured:** `grim` frames of the toolbar while the width toggled every 700 ms. With the animation, 33 of 77 frames were wrong; without it, one blank frame per resize remained.
+- **Lesson:** don't resize the overlay while Mote is visible. A cheaper overlay would need a surface that never resizes while shown, for example a separate small surface for the toolbar and panel.
 
 **Audio dozes between sounds (desktop app only)** (director-approved, 2026-12-17):
 - `SoundPlayer.setDoze(ms)` suspends the context that long after each sound has finished, and the next sound wakes it. Time stands still while suspended, so nothing scheduled is lost.
