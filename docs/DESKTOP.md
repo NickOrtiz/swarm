@@ -102,6 +102,7 @@ rustup default stable
 | Dismissed | 0.3%, 254 MB | 0.3%, 238 MB | 0.3%, 253 MB | 0.3%, 239 MB |
 
 - **Spread between runs:** wandering with WebGL ranged 38–45% across runs.
+- ⚠️ **The "wandering" rows above are probably of Mote not wandering.** They were measured before #21, when `?wander=quick` was ignored if wandering was saved as off. They match idle too closely. Remeasured since (below): wandering draws at 60 fps and costs about 106% of a core against 62% idle.
 - **A lost run:** one strip run measured 0.2% "summoned", because Mote never came out. `MOTE_SUMMON` summons at a fixed 5 s after launch, and when the page hasn't loaded by then, the command is lost. The median excludes it. This affects measuring only: summoning from the tray happens long after the page has loaded.
 
 - **What's counted:** CPU is a percentage of one core for the app and every process it started (WebKitGTK's web and network processes). Memory is their PSS.
@@ -117,7 +118,14 @@ rustup default stable
 | Summoned, idle | 21.2 W (median 19.3) | +8.5 W | 2.8 h |
 | Summoned, wandering | 28.8 W | +16.1 W | 2.1 h |
 
-- **Wandering costs much more power than idle,** though their CPU share is about the same. Moving across the strip probably keeps the GPU and compositor busier, and CPU percentages don't show that.
+- **Why wandering costs much more than idle:** the frame rate. `src/app/frame-rate.ts` draws at 30 fps when Mote is awake and still, and at the full 60 whenever it moves; the page's own counter confirms it.
+  - Remeasured per thread (release, summoned, after #21):
+    - page JavaScript 18% → 38%;
+    - WebKit's compositor 6% → 12%;
+    - the app's main thread 17% → 40%;
+    - Hyprland 8.5% → 12%.
+  - The hardware agrees: CPU clock 2.6 → 2.95 GHz, GPU clock about 500 → 670 MHz, and the GPU asleep (RC6) 36% → 19% of the time.
+  - Idle also includes about 11% for Web Audio threads streaming silence between sounds. The audio rests only while Mote is away.
 - **Dismissed used to cost 1.3 W,** although its CPU was 0.3%. The cause was the audio context, left running while Mote was away. It streamed silence nonstop, and three WebKit audio threads woke about 350 times a second each.
   - Now the audio rests while Mote is away (`SoundPlayer.rest()`): on dismiss, privacy stop, and while the page is hidden. Wakeups while dismissed fell from 1,118 a second to 28.
   - Remeasured, two alternating rounds: 12.79 W dismissed against 12.74 W without Mote.

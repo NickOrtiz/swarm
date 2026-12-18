@@ -1858,5 +1858,17 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
   - on battery, dismissed is now 12.79 W against 12.74 W without Mote (it was +1.3 W).
 - **Not built:** resting the audio between sounds while Mote is out (about 800 wakeups a second there). A browser tab may not resume audio without a click, so it's a separate decision.
 
-**Next smallest step:** the L1 decision (`docs/spikes/LINUX.md`). Worth looking into first: why wandering costs 7.6 W more than idle. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Why wandering costs 7.6 W more than idle:**
+- **Frame rate:** moving draws at the full 60 fps, and a still, awake Mote at 30 (`src/app/frame-rate.ts`). The page's `?stats` readout confirms 30 and 60.
+- **Per thread** (release, summoned): page JavaScript 18% → 38%, WebKit's compositor 6% → 12%, the app's main thread 17% → 40%, Hyprland 8.5% → 12%; in all, about 62% → 106% of a core.
+- **The hardware:** CPU clock 2.6 → 2.95 GHz, GPU clock about 500 → 670 MHz, GPU asleep (RC6) 36% → 19%.
+- **A correction:** the earlier `measure.mjs` "wandering" CPU figures were probably of Mote standing still. They were taken before #21, when `?wander=quick` was ignored if wandering was saved as off.
+- **Also found:** while Mote is out, Web Audio's threads take about 11% of a core streaming silence between sounds.
+
+**Options (each needs the director):**
+- wander at a lower frame rate (COMPANIONSHIP item 53 says full rate whenever something is happening);
+- rest the audio between sounds while Mote is out;
+- a surface that follows Mote, to make every frame cheaper.
+
+Then the L1 decision. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 

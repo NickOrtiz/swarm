@@ -247,6 +247,9 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
   - Hyprland's IPC events have nothing for it, and logind's `LockedHint` stays `no` under Hyprlock.
   - Hyprland's Wayland protocol `hyprland_lock_notify_v1` (the one hypridle uses) reports locks and unlocks reliably.
   - Hiding the overlay makes WebKit mark the page hidden, and the page's loop already stops when hidden.
+- **Wandering vs idle:** wandering draws at 60 fps and idle at 30 (`frame-rate.ts`, COMPANIONSHIP item 53), so every stage roughly doubles: about 106% of a core against 62%, and +7.6 W on battery.
+  - Earlier `measure.mjs` "wandering" figures were probably of Mote not wandering (before #21, `?wander=quick` was ignored when wandering was saved as off).
+  - While Mote is out, Web Audio's threads take about 11% streaming silence between sounds.
 - Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
 
 ### Where the CPU goes (2026-12-17)
