@@ -1835,5 +1835,9 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
   - a real Hyprlock lock, release build: app CPU 51% → 0% while locked, the layer unmapped (`closelayer>>mote`), and back after unlock, with the toolbar visible.
 - **Not verified:** other compositors. Without the protocol, Mote keeps drawing while locked.
 
-**Next smallest step:** sound (needs `gst-plugins-good`). Then the L1 decision, or L2. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+**Sound:** works with `gst-plugins-good` installed.
+- The self-test's audio context is `running` without a click. Before the package it was `suspended`, with `autoaudiosink not found`.
+- Summoned, a `mote-desktop` stream plays through PipeWire. Recording the output monitor caught the summon sound, at second 5–6 of the run, and silence while it wandered.
+
+**Next smallest step:** battery drain (a run unplugged). Then the L1 decision, or L2. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 

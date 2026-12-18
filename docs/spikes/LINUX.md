@@ -232,7 +232,7 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Over fullscreen windows | ✅ works, as expected for the `overlay` layer: Mote stays above a fullscreen window, which covers Waybar. The strip keeps its place 16 px down, because Waybar's reserved space still applies while it's hidden. Going quiet or stepping aside over fullscreen is L3's fullscreen awareness |
 | Over Hyprlock | ✅ hidden while locked, and now paused: 0% CPU while locked (it was drawing at 60 fps behind the lock before), back as it was on unlock. Tested with a minimal `~/.config/hypr/hyprlock.conf`; there was none before |
 | WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
-| Sound | ⏳ needs `gst-plugins-good` |
+| Sound | ✅ with `gst-plugins-good`: a `mote-desktop` stream plays through PipeWire, and the output monitor recorded the summon sound (peak about 7,500 of 32,767 at 50% volume). Audio starts without a click (`running`). Without the package, WebKit reports `autoaudiosink not found`, and its audio context stays `suspended` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
 | Battery; asleep; Hyprland's own compositing cost | ⏳ |
 | **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: about 54% of a core including Hyprland with the top strip (68% full screen). The rest is mostly the web process's fixed ~20% and the canvas's size (see "Where the CPU goes") |
