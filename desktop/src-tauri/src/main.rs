@@ -5,15 +5,21 @@
 // shortcuts and the cursor; the companion page (src/companion, with src/hosts/desktop/bridge.ts) owns
 // Mote. They exchange plain facts and commands only:
 //   shell → page   window.__swarmDesktop.cursor(x, y) and .command(name)
-//   page → shell   set_over_mote(over) and companion_status(status)
+//   page → shell   set_over_mote(over) or set_input_region(rects), and companion_status(status)
 //
-// Click-through: Tauri's is all or nothing, so while Mote is out the shell reports the cursor about
-// 30 times a second and the page says whether it is over Mote; the window takes clicks only then.
+// Click-through, by platform (the page is told which with ?clicks=):
+// - macOS (cursor): the window's is all or nothing, so while Mote is out the shell reports the cursor
+//   about 30 times a second and the page says whether it is over Mote; the window takes clicks only then.
+// - Linux (region): the overlay is a Wayland layer surface and the page's rectangles become its input
+//   region (linux.rs). No cursor polling.
 // Dismissed or stopped, the window is hidden and nothing is reported.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -47,12 +53,19 @@ struct Shell {
 
 /// Whether the overlay is showing (cursor reports run only then).
 static SHOWN: AtomicBool = AtomicBool::new(false);
-/// Whether the window currently takes clicks (the pointer is over Mote).
+/// Whether the window currently takes clicks (the pointer is over Mote; cursor mode).
 static TAKING_CLICKS: AtomicBool = AtomicBool::new(false);
+/// What became of the layer surface (Linux), for the self-test.
+static OVERLAY_KIND: OnceLock<String> = OnceLock::new();
+/// How many rectangles the page last asked to take clicks (region mode), for the self-test.
+static LAST_REGION: Mutex<Option<usize>> = Mutex::new(None);
+
+/// The click-through method this platform uses (the page is told with ?clicks=).
+const CLICKS: &str = if cfg!(target_os = "linux") { "region" } else { "cursor" };
 
 /// The companion page, see-through, told it is in the desktop shell, starting tucked away.
 fn companion_url() -> WebviewUrl {
-    const QUERY: &str = "companion.html?transparent&desktop&dismissed";
+    let query = format!("companion.html?transparent&desktop&dismissed&clicks={CLICKS}");
     // MOTE_QUERY adds page options for measuring (e.g. "&wander=0&awake&renderer=canvas"); letters,
     // digits and & = _ - . only.
     let extra: String = std::env::var("MOTE_QUERY")
@@ -61,9 +74,9 @@ fn companion_url() -> WebviewUrl {
         .filter(|c| c.is_ascii_alphanumeric() || "&=_-.".contains(*c))
         .collect();
     if cfg!(debug_assertions) {
-        WebviewUrl::External(format!("http://127.0.0.1:5173/{QUERY}{extra}").parse().expect("dev URL"))
+        WebviewUrl::External(format!("http://127.0.0.1:5173/{query}{extra}").parse().expect("dev URL"))
     } else {
-        WebviewUrl::CustomProtocol(format!("tauri://localhost/{QUERY}{extra}").parse().expect("app URL"))
+        WebviewUrl::CustomProtocol(format!("tauri://localhost/{query}{extra}").parse().expect("app URL"))
     }
 }
 
@@ -97,6 +110,9 @@ fn hide(app: &AppHandle) {
     SHOWN.store(false, Ordering::Relaxed);
     if let Some(w) = mote(app) {
         TAKING_CLICKS.store(false, Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        linux::set_input_region(&w, Vec::new());
+        #[cfg(not(target_os = "linux"))]
         let _ = w.set_ignore_cursor_events(true);
         let _ = w.hide();
     }
@@ -145,6 +161,38 @@ fn set_over_mote(window: WebviewWindow, over: bool) {
     if TAKING_CLICKS.swap(over, Ordering::Relaxed) != over {
         let _ = window.set_ignore_cursor_events(!over);
     }
+}
+
+/// A rectangle that should take clicks, in the page's CSS px (region mode).
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct InputRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// Region mode (Linux): the page's rectangles become the overlay's input region. Elsewhere, ignored.
+#[tauri::command]
+fn set_input_region(window: WebviewWindow, rects: Vec<InputRect>) {
+    if window.label() != MOTE {
+        return;
+    }
+    let rects: Vec<(i32, i32, i32, i32)> = rects
+        .iter()
+        .filter(|r| [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w > 0.0 && r.h > 0.0)
+        .take(64)
+        .map(|r| (r.x.floor() as i32, r.y.floor() as i32, r.w.ceil() as i32, r.h.ceil() as i32))
+        .collect();
+    if let Ok(mut last) = LAST_REGION.lock() {
+        *last = Some(rects.len());
+    }
+    // Dismissed or stopped: nothing takes clicks, whatever the page says.
+    let rects = if SHOWN.load(Ordering::Relaxed) { rects } else { Vec::new() };
+    #[cfg(target_os = "linux")]
+    linux::set_input_region(&window, rects);
+    #[cfg(not(target_os = "linux"))]
+    let _ = rects;
 }
 
 #[tauri::command]
@@ -200,7 +248,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_over_mote, companion_status])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -223,6 +271,14 @@ fn main() {
                 .position(area.position.x as f64 / scale, area.position.y as f64 / scale)
                 .inner_size(area.size.width as f64 / scale, area.size.height as f64 / scale)
                 .build()?;
+            #[cfg(target_os = "linux")]
+            {
+                let kind = linux::make_overlay(&window);
+                eprintln!("Mote: layer shell {kind}");
+                let _ = OVERLAY_KIND.set(kind);
+                linux::set_input_region(&window, Vec::new());
+            }
+            #[cfg(not(target_os = "linux"))]
             window.set_ignore_cursor_events(true)?;
 
             // The menu.
@@ -257,10 +313,14 @@ fn main() {
                 voice: voice_item,
                 captions: captions_item,
             });
-            // Mote's mark (the ring and dot) as a template image: macOS tints it for light and dark menu bars.
-            TrayIconBuilder::with_id("mote")
-                .icon_templated(tauri::include_image!("icons/tray.png"))
-                .tooltip("Mote")
+            // Mote's mark (the ring and dot). macOS: a template image it tints for light and dark menu bars.
+            // Linux trays (Waybar) show icons as they are: the light one, for dark bars.
+            let tray = TrayIconBuilder::with_id("mote");
+            #[cfg(target_os = "macos")]
+            let tray = tray.icon_templated(tauri::include_image!("icons/tray.png"));
+            #[cfg(not(target_os = "macos"))]
+            let tray = tray.icon(tauri::include_image!("icons/tray-light.png"));
+            tray.tooltip("Mote")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| {
@@ -279,9 +339,14 @@ fn main() {
                 })
                 .build(app)?;
 
+            // Global shortcuts. On Wayland they may be refused (no global key grabs); then the menu, and
+            // later the control socket with Hyprland binds (docs/spikes/LINUX.md, L2), stand in. Never fatal.
             let shortcuts = app.global_shortcut();
-            shortcuts.register(toggle_key)?;
-            shortcuts.register(stop_key)?;
+            for key in [toggle_key, stop_key] {
+                if let Err(e) = shortcuts.register(key) {
+                    eprintln!("Mote: global shortcut not available ({e})");
+                }
+            }
 
             // MOTE_SUMMON=1 summons Mote once the page has loaded, for measuring (desktop/measure.mjs).
             // MOTE_EVAL and MOTE_REPORT (development builds only) run a page snippet after summoning and
@@ -315,6 +380,10 @@ fn main() {
                     let shown = |h: &AppHandle| mote(h).and_then(|w| w.is_visible().ok()).unwrap_or(false);
                     let wait = |s| std::thread::sleep(Duration::from_secs(s));
                     wait(6);
+                    println!("CHECK clicks: {CLICKS}");
+                    if cfg!(target_os = "linux") {
+                        println!("CHECK layer shell: {}", OVERLAY_KIND.get().map(String::as_str).unwrap_or("not set up"));
+                    }
                     println!("CHECK start shown={}", shown(&handle));
                     // Can sound start without a click? (A fresh audio context reports "running" if so.)
                     if let Some(w) = mote(&handle) {
@@ -323,6 +392,12 @@ fn main() {
                         let _ = w.eval_with_callback("window.__soundCheck.state", |state| println!("CHECK sound without a click: {state}"));
                         wait(1);
                         let _ = w.eval("window.__soundCheck.close(); delete window.__soundCheck");
+                        // Which renderer draws Mote, and on what: a software GL (llvmpipe) would explain high CPU.
+                        let _ = w.eval_with_callback(
+                            "(() => { const g = document.getElementById('mote')?.getContext('webgl2'); if (!g) return 'Canvas 2D'; const i = g.getExtension('WEBGL_debug_renderer_info'); return 'WebGL2 on ' + (i ? g.getParameter(i.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); })()",
+                            |r| println!("CHECK renderer: {r}"),
+                        );
+                        wait(1);
                     }
                     for (step, act) in [("summon", 0), ("dismiss", 1), ("summon again", 0), ("privacy stop", 2), ("summon after stop", 0)] {
                         if act == 2 {
@@ -332,13 +407,19 @@ fn main() {
                         }
                         wait(3);
                         println!("CHECK {step} shown={}", shown(&handle));
+                        if CLICKS == "region" && step == "summon" {
+                            let n = LAST_REGION.lock().ok().and_then(|l| *l);
+                            println!("CHECK input region from the page: {}", n.map(|n| format!("{n} rectangles")).unwrap_or("none received".into()));
+                        }
                     }
                     handle.exit(0);
                 });
             }
 
-            // The click-through workaround: while Mote is out, tell the page where the cursor is.
+            // Cursor mode (macOS): while Mote is out, tell the page where the cursor is.
+            #[cfg(not(target_os = "linux"))]
             let handle = app.handle().clone();
+            #[cfg(not(target_os = "linux"))]
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_millis(33));
                 if !SHOWN.load(Ordering::Relaxed) {

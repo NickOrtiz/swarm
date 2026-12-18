@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // Renders the app icon and the menu bar icon from Mote's mark (public/favicon.svg) with headless Chrome:
 //   node desktop/render-icons.mjs public/favicon.svg <out dir>
-// then copy app-icon.png to desktop/, tray.png to desktop/src-tauri/icons/, and run `tauri icon app-icon.png -o src-tauri/icons`.
+// then copy app-icon.png to desktop/, tray.png and tray-light.png to desktop/src-tauri/icons/, and run `tauri icon app-icon.png -o src-tauri/icons`.
 const [,, svgPath, outDir] = process.argv;
 const svg = readFileSync(svgPath, 'utf8');
 const PORT = 9343;
@@ -34,4 +34,6 @@ const tray = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -1.5 34 34" 
   <circle cx="15.5" cy="16.5" r="9" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="44 12.5"/>
   <circle cx="24.6" cy="7.6" r="2.6" fill="#000"/></svg>`;
 await render(tray, 44, 'tray.png');
+// Linux trays (Waybar) show icons as they are: a light one for dark bars.
+await render(tray.replaceAll('#000', '#E1EEFC'), 44, 'tray-light.png');
 ws.close(); chrome.kill();

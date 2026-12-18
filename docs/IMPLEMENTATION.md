@@ -1752,3 +1752,36 @@ The first step of the approved Linux plan (`docs/spikes/LINUX.md`). The contract
 - Nothing runs on Linux yet. The Hyprland fixtures are hand-written from the documentation, and the assumptions marked "L1: check" need the real machine.
 - The macOS helper doesn't send window numbers yet, so IDs fall back to list position.
 - Nothing consumes the environment yet. Behaviours start with M9.2 (L3 on Linux first).
+
+## L1 prepared: the Linux overlay spike kit (2026-12-17, branch `linux-l1-spike`)
+
+Ready to run on the director's Hyprland laptop (`spikes/linux/README.md`). Nothing has run on Linux yet.
+
+**Built**
+- **`desktop/src-tauri/src/linux.rs`** (`cfg(target_os = "linux")`):
+  - **Layer surface:** the overlay becomes a layer surface (overlay layer, all edges, exclusive zone -1, namespace `mote`, keyboard on demand). The window is hidden first, and unrealized if Tauri already realized it, then initialised. The `gtk-layer-shell` C functions are declared directly, because its Rust crate targets `gtk` 0.18 and Tauri uses 0.19. If the compositor lacks layer shell, it says so and keeps an ordinary window. `MOTE_LAYER_SHELL=0` forces that.
+  - **Input region:** `set_input_region` applies the page's rectangles with `input_shape_combine_region` on the GTK main thread. While hidden, the region is empty whatever the page says.
+- **`main.rs`:**
+  - **Click-through method:** `?clicks=region` on Linux; no cursor thread or `set_ignore_cursor_events` there.
+  - **Tray:** a light icon on Linux (`icons/tray-light.png`); the macOS template icon is unchanged.
+  - **Shortcuts:** registration failures are logged, not fatal.
+  - **Self-test:** now also reports the click-through method, the layer-shell result, whether the page's input region arrived, and the renderer (WebGL2 on which GPU, to catch software GL).
+- **`spikes/linux/`:**
+  - `l1.sh`: checks dependencies and prints the `pacman` line, never installs; runs the tests; builds with `tauri build --no-bundle`; runs the self-test; records Hyprland's shape; measures; writes one report.
+  - `measure.mjs`: CPU of the app's whole process tree from `/proc`, PSS memory, battery watts from `/sys` against a no-Mote baseline.
+  - `hyprland-shape.mjs`: the fields the adapter uses, with titles and classes replaced and event names only.
+- **`tests/hyprland-live.test.ts`:** the adapter on the recorded shape. It checks the work area sits inside the monitor (the order of `reserved`), the required fields, and the events seen. It's skipped without `HYPR_LIVE`.
+
+**Verified (on macOS)**
+- The macOS build and self-test are unchanged, now also reporting `clicks: cursor` and `renderer: WebGL2 on Apple GPU`.
+- The Linux build **type-checks** from macOS (`cargo check --target x86_64-unknown-linux-gnu`). `DOCS_RS=1` skips the GTK `-sys` link probes, and a stand-in `pkg-config` answers for D-Bus. Nothing was linked.
+- The live test passes on a sample built from the fixture, and is skipped otherwise.
+- `l1.sh` passes a bash syntax check.
+
+**Not verified / risks for the laptop**
+- **Linking and running:** linking against `libgtk-layer-shell`, and running at all.
+- **Unrealize and re-init with WebKitGTK inside:** this is the main risk. The fallback is the ordinary window, or the dedicated GTK host from the plan.
+- **Input-region coordinates:** they should match the page's CSS px on a surface anchored to the monitor's origin.
+- **Transparency and keyboard focus for Ask.**
+- **The tray under Waybar.**
+- **Performance on Broadwell graphics.**
