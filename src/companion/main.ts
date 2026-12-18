@@ -10,6 +10,7 @@ import { CanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer, bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
+import { connectDesktop } from '../hosts/desktop/bridge';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
 import { MicrophoneSource } from '../hosts/browser/microphone';
@@ -56,6 +57,24 @@ const world = new World({
 });
 
 if (params.has('transparent')) document.documentElement.classList.add('transparent');
+// Inside the desktop shell (?desktop): the menu bar item stands in for the summon pill.
+const inDesktop = params.has('desktop');
+if (inDesktop) document.documentElement.classList.add('desktop');
+// Words and symbols form under Mote's home at the top right, not in the middle of the screen.
+world.body.setSignPlacement('rest-right');
+
+// Captions: the running narration of what Mote shows ("Mote wakes up and stretches."). Off by default in
+// the desktop app (director, 2026-12-17), on in a tab. Off, the narration still reaches screen readers,
+// and answers to questions you ask always show.
+const CAPTIONS_KEY = 'swarm.companion.captions';
+let captionsOn = (storage.getItem(CAPTIONS_KEY) ?? (inDesktop ? 'off' : 'on')) === 'on';
+function setCaptions(on: boolean): void {
+  captionsOn = on;
+  storage.setItem(CAPTIONS_KEY, on ? 'on' : 'off');
+  if (!on) reply.hidden = true;
+}
+// Voice: on by default in the desktop app (director, 2026-12-17), off in a tab (browsers want a click first).
+const VOICE_KEY = 'swarm.companion.voice';
 
 // ── wandering (COMPANIONSHIP.md, "Wandering"): along the top for now ─────────
 const WANDER_KEY = 'swarm.companion.wander';
@@ -83,17 +102,19 @@ const chipStopped = h('span', { class: 'chip solid stopped', hidden: true }, 'pr
 const chips = h('div', { class: 'chips' }, chipListening, chipMic, chipStopped);
 const tools = h(
   'div',
-  { class: 'tools solid', role: 'toolbar', 'aria-label': 'Companion controls' },
+  { class: 'tools toolbar solid', role: 'toolbar', 'aria-label': 'Companion controls' },
   h('button', { type: 'button', title: 'Ask (/)', onclick: () => openAsk() }, 'Ask'),
   h('button', { type: 'button', title: 'Hide (H)', onclick: () => dismiss() }, 'Hide'),
   (wanderButton = h('button', { type: 'button', title: 'Let it wander along the top, or keep it home (R)', 'aria-pressed': 'true', onclick: () => setWander(!wanderOn, true) }, 'Wander')),
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
-const dock = h('div', { class: 'dock' }, chips, reply, ask, tools);
+// The buttons sit above Mote's home (top right); the panel (indicators, replies, Ask) hangs below it.
+const dock = h('div', { class: 'dock' }, chips, reply, ask);
+const narration = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
 const summonPill = h('button', { class: 'summon solid', type: 'button', title: 'Summon (H)', onclick: () => summon() }, `${world.characterName} ●`);
 const stats = h('div', { class: 'stats solid', hidden: !params.has('stats') });
 const boundsBox = h('div', { class: 'bounds', hidden: true });
-root.append(canvas, dock, summonPill, stats, boundsBox);
+root.append(canvas, tools, dock, summonPill, stats, boundsBox, narration);
 setWander(wanderOn);
 
 // ── drawing ─────────────────────────────────────────────────────────────────
@@ -216,10 +237,18 @@ bindShortcuts({
 });
 
 async function setVoice(on: boolean): Promise<void> {
+  storage.setItem(VOICE_KEY, on ? 'on' : 'off');
+  // The setting changes at once. The sound itself may wait: a web view can hold audio until the first
+  // click or key press, so the first one starts it (below).
+  world.setVoiceEnabled(on);
   if (on) await voicePlayer.enable();
   else await voicePlayer.disable();
-  world.setVoiceEnabled(on);
 }
+const wakeAudio = () => {
+  if (world.voiceEnabled) void voicePlayer.enable();
+};
+window.addEventListener('pointerdown', wakeAudio, { capture: true });
+window.addEventListener('keydown', wakeAudio, { capture: true });
 
 // ── readable text: the newest answer, or the caption of what the dots show ──
 let replyTimer = 0;
@@ -232,16 +261,23 @@ function showReply(speaker: string, text: string): void {
 }
 let shownEntry = -1;
 world.onConversation(() => {
-  const last = [...world.conversation].reverse().find((e) => e.role === 'character');
-  if (last && last.id !== shownEntry) {
-    shownEntry = last.id;
-    showReply(last.speaker ?? world.characterName, last.text);
-  }
+  const entries = world.conversation;
+  let i = entries.length - 1;
+  while (i >= 0 && entries[i]!.role !== 'character') i--;
+  const last = entries[i];
+  if (!last || last.id === shownEntry) return;
+  shownEntry = last.id;
+  // An answer to something you asked always shows; anything else only with captions on.
+  const answer = entries[i - 1]?.role === 'owner';
+  if (answer || captionsOn) showReply(last.speaker ?? world.characterName, last.text);
+  else narration.textContent = last.text;
 });
 world.onText((text, kind) => {
   if (kind === 'cancel' || !text) return;
-  // Particle messages (signs, symbols) always get a readable line.
-  if (reply.hidden) showReply(world.characterName, text);
+  // Particle messages (signs, symbols) always get a readable line: on screen with captions on,
+  // and for screen readers either way.
+  narration.textContent = text;
+  if (captionsOn && reply.hidden) showReply(world.characterName, text);
 });
 
 // ── indicators ──────────────────────────────────────────────────────────────
@@ -360,9 +396,12 @@ function halt(): void {
   stopLoop = null;
 }
 
+/** Just past the top-right corner, by the menu bar icon: where a summoned Mote comes in from. */
+const ARRIVE_FROM = { x: 1.04, y: -0.3 };
 function summon(): void {
   clearTimeout(hideTimer);
   if (world.snapshot().state === 'stopped') world.dispatch({ type: 'privacy.resume' });
+  if (!summoned) world.body.placeAt(ARRIVE_FROM);
   summoned = true;
   recallUntil = performance.now() + 2500;
   document.body.classList.remove('dismissed');
@@ -433,12 +472,16 @@ function explainStayingHome(toggled = false): void {
 }
 explainStayingHome();
 
-// The surface a desktop shell talks to (a preload bridge, later).
-const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander };
+// The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
+const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, voice: world.voiceEnabled, captions: captionsOn });
+const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander, status };
 Object.assign(window, { swarmCompanion: api });
+connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setVoice: (on) => void setVoice(on), setCaptions });
+if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
 if (import.meta.env.DEV) Object.assign(window, { swarm: world });
 
 if (summoned) {
+  world.body.placeAt(ARRIVE_FROM);
   run();
   setTimeout(() => world.dispatch({ type: 'command.wake' }), 500);
 } else {

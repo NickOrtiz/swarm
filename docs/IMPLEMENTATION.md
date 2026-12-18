@@ -1610,3 +1610,52 @@ Step 1 of the revised order in `COMPANIONSHIP.md` (item 55): get the browser bui
 - Top lane only. Screen edges and windows wait for the desktop spike.
 - Frequency and speeds are first guesses: stroll speed 70 px/s, approach 55 px/s, home for 2 minutes then about a 1-in-90-per-second chance. They should become Laboratory sliders with M9.3.
 - In a browser tab the "top of the screen" is the top of the page.
+
+## The menu bar app (2026-12-17, branch `desktop-app`, M9.1 first build)
+
+The first desktop wrapper. M9.1 calls for it, and the director chose Tauri from the spike (`docs/spikes/DESKTOP.md`, PR #14). How to use and run it: `docs/DESKTOP.md`.
+
+**Built**
+- **`desktop/src-tauri/`** (Rust, Tauri 2): a menu bar app (Mote's mark in the menu bar, no Dock icon) in summoned mode.
+  - **Overlay:** the companion view in a transparent, always-on-top window over the primary display's work area, on every Space. It is hidden until summoned and hidden again when dismissed or stopped.
+  - **Menu:** summon/dismiss (⌘⇧M), privacy stop (⌥⌘⇧M), wander, voice, ears (disabled until native ears), open the Habitat (its own window), quit.
+- **`src/hosts/desktop/bridge.ts`:** the page side, active only when Tauri's IPC is present.
+  - **Shell → page:** cursor positions and commands from a fixed list.
+  - **Page → shell:** "over Mote" and the menu status, through the only two commands the page is granted.
+  - **Click-through:** the cursor workaround from the spike (about 30 reports a second, only while Mote is out).
+- **Companion page:**
+  - `?desktop` hides the summon pill (the menu bar icon stands in for it).
+  - It exposes `status()` and connects the bridge.
+  - Its CSP allows Tauri's `ipc:` address (no effect in a browser; without it, Tauri falls back to a slower route).
+- **Release builds** load the bundled pages (`tauri://localhost/companion.html`); development loads the dev server. `pnpm desktop` and `pnpm desktop:build` (adds `@tauri-apps/cli` as a dev dependency).
+- **`MOTE_SELFTEST=1`** runs summon → dismiss → summon → privacy stop → summon by itself, printing the page's status and whether the overlay shows. It also checks whether sound can start without a click.
+- **Director's first-look changes (same day):**
+  - **Arrival:** a summoned Mote comes in from just past the top-right corner, by the menu bar icon (`MoteBody.placeAt`, then it travels home).
+  - **Placement:** the companion forms words and symbols right-aligned under Mote's home instead of the middle of the screen (`MoteBody.setSignPlacement('rest-right')`, kept on screen). The Habitat is unchanged.
+  - **Voice:** on by default in the app and remembered. The setting changes at once; a browser that holds audio until the first click starts it on that click. In the app sound starts without a click (self-test: `running`).
+  - **Captions:** the running narration of what Mote shows is off by default in the app, with a Captions switch in the menu, and on in a browser tab. Off, the narration still goes to screen readers (a visually hidden live region), and answers to questions you Ask always show. This keeps AGENTS.md's readable text alternative.
+  - **Buttons:** Ask, Hide, Wander and Stop sit above Mote's home at the top right; the panel (indicators, replies, Ask) stays below it.
+  - **Icons:** the app icon and the menu bar icon are Mote's mark (`public/favicon.svg`), rendered by `desktop/render-icons.mjs`. The menu bar icon is a template image: just the ring and dot, which macOS tints for the menu bar.
+
+**Verified**
+- `tests/desktop-bridge.test.ts` (4 tests):
+  - clicks are taken only over Mote, and the shell is told only on changes;
+  - everything passes through once dismissed or stopped, even with the pointer on Mote;
+  - commands from the fixed list run, and anything else is ignored;
+  - the menu status is sent only when it changes;
+  - Tauri is detected only when present.
+- `tests/companion-placement.test.ts` (4 tests):
+  - signs form in the middle by default, and right-aligned under Mote (on screen) in the companion;
+  - a sign stays on screen with Mote at the very edge;
+  - a placed body travels in from the top-right corner and settles home;
+  - a non-number placement is ignored.
+- Chrome look (headless, the companion page with `?desktop`): the arrival from the corner, the buttons above Mote, a question mark under Mote's home, no caption box, narration in the hidden live region.
+- The self-test (debug build): hidden at start, shown when summoned, hidden when dismissed, shown again, hidden at once by privacy stop, shown when summoned after the stop. The page's status matches every step.
+
+**Not verified / limitations**
+- The director's hands-on checks: click-through feel, transparency, shortcuts with other apps focused, permission prompts.
+- 8-hour stability.
+- One display, sized at launch.
+- No native ears or notes folder yet.
+- Unsigned.
+- CPU is about half a core while summoned (Mote's page, not the shell).
