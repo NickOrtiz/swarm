@@ -98,6 +98,22 @@ fn habitat_url() -> WebviewUrl {
     }
 }
 
+/// Mote's mark for the menu bar or tray. On macOS it is a template image (black, tinted by the system);
+/// Linux trays don't tint, so there it is drawn light, for dark bars like Waybar's.
+fn tray_icon() -> tauri::image::Image<'static> {
+    let icon = tauri::include_image!("icons/tray.png");
+    if cfg!(target_os = "macos") {
+        return icon;
+    }
+    let mut rgba = icon.rgba().to_vec();
+    for px in rgba.chunks_exact_mut(4) {
+        px[0] = 0xF2;
+        px[1] = 0xF4;
+        px[2] = 0xFF;
+    }
+    tauri::image::Image::new_owned(rgba, icon.width(), icon.height())
+}
+
 fn mote(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(MOTE)
 }
@@ -333,10 +349,11 @@ fn main() {
                 captions: captions_item,
                 ears: ears_item.clone(),
             });
-            // Mote's mark (the ring and dot) as a template image: macOS tints it for light and dark menu bars.
-            TrayIconBuilder::with_id("mote")
-                .icon_templated(tauri::include_image!("icons/tray.png"))
-                .tooltip("Mote")
+            // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
+            // drawn light elsewhere (tray_icon).
+            let tray = TrayIconBuilder::with_id("mote");
+            let tray = if cfg!(target_os = "macos") { tray.icon_templated(tray_icon()) } else { tray.icon(tray_icon()) };
+            tray.tooltip("Mote")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| {

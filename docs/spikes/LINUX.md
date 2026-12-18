@@ -227,8 +227,8 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Transparent, no blur or shadow | ✅ (screenshot while summoned) |
 | Self-test: summon → dismiss → summon → privacy stop → summon | ✅ |
 | Input-region click-through: Mote and its controls take clicks, nothing else does | ✅ by hand (director) |
-| Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand*, to be checked by hand |
-| Tray in Waybar | ⏳ |
+| Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand* |
+| Tray in Waybar | ✅ menu works; the icon was invisible at first (a black macOS template image on a black bar), now drawn light on Linux |
 | Over fullscreen windows and Hyprlock | ⏳ |
 | WebGL works | ⏳ (Mote draws, renderer not yet confirmed) |
 | Sound | ⏳ needs `gst-plugins-good` |
@@ -238,6 +238,7 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 **Learned:**
 - The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
 - A fixed window size from the builder overrides the anchors (the surface hung 16 px off the screen), so on Linux the builder sets none.
+- Linux trays don't tint template images, so the tray icon is recoloured light there.
 - Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
 
 ## Decisions (all approved, 2026-12-17)

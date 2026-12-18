@@ -1798,16 +1798,17 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - `main.rs`:
   - chooses region mode when layer shell is there (`?clicks=region`), and doesn't poll the cursor then;
   - falls back to any monitor when there is no primary one;
-  - treats failed global shortcut registration as non-fatal on Wayland.
+  - treats failed global shortcut registration as non-fatal on Wayland;
+  - draws the tray icon light on Linux (the template image is black, and Linux trays don't tint it).
   
   The macOS path is meant to be unchanged.
 
-**Verified:** the build, the self-test cycle, the surface geometry and layer, transparency (a screenshot), and click-through by hand.
+**Verified:** the build, the self-test cycle, the surface geometry and layer, transparency (a screenshot), click-through by hand, the tray menu, and the tray icon showing in Waybar (a screenshot). By hand it behaves close to how it does on macOS.
 
 **Not verified:**
 - Typing into Ask since the keyboard-mode change.
-- The tray, fullscreen and Hyprlock, WebGL, sound, CPU and battery.
+- Fullscreen and Hyprlock, WebGL, sound, CPU and battery.
 - The macOS build after this change (no Mac here).
 
-**Next smallest step:** check Ask by hand, then the tray in Waybar and a CPU measurement summoned and dismissed.
+**Next smallest step:** check Ask by hand, then a CPU measurement summoned and dismissed.
 
