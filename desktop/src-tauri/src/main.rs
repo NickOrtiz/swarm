@@ -81,7 +81,7 @@ static LAST_REGION: Mutex<Vec<wayland::InputRect>> = Mutex::new(Vec::new());
 /// The companion page, see-through, told it is in the desktop shell, starting tucked away.
 fn companion_url() -> WebviewUrl {
     let query = if REGION_CLICKS.load(Ordering::Relaxed) {
-        "companion.html?transparent&desktop&dismissed&clicks=region&surface=box"
+        "companion.html?transparent&desktop&dismissed&clicks=region"
     } else {
         "companion.html?transparent&desktop&dismissed"
     };
@@ -250,26 +250,6 @@ fn set_input_region(window: WebviewWindow, rects: Vec<wayland::InputRect>) {
 #[tauri::command]
 fn set_input_region() {}
 
-/// Box mode (Linux layer shell): the overlay only as wide as Mote and its controls need, anchored top
-/// right. The page asks as Mote moves (`src/hosts/desktop/bridge.ts`, `boxWidthFor`).
-#[cfg(target_os = "linux")]
-#[tauri::command]
-fn set_surface_width(window: WebviewWindow, width: f64) {
-    if window.label() != MOTE || !REGION_CLICKS.load(Ordering::Relaxed) || !width.is_finite() {
-        return;
-    }
-    let width = (width.round() as i32).clamp(64, 16384);
-    if std::env::var("MOTE_SELFTEST").is_ok() {
-        println!("WIDTH {width}");
-    }
-    wayland::set_width(&window, width);
-}
-
-/// Elsewhere the page never sends it; declared so the handler list is the same.
-#[cfg(not(target_os = "linux"))]
-#[tauri::command]
-fn set_surface_width() {}
-
 #[tauri::command]
 fn companion_status(app: AppHandle, status: Status) {
     if std::env::var("MOTE_SELFTEST").is_ok() {
@@ -330,7 +310,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, set_surface_width, companion_status, ears::ears_start, ears::ears_stop])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon

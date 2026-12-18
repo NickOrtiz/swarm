@@ -1868,7 +1868,7 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 **Options:**
 - wander at a lower frame rate (COMPANIONSHIP item 53 says full rate whenever something is happening): not taken;
 - rest the audio between sounds while Mote is out: approved and built, below;
-- a surface that follows Mote, to make every frame cheaper: approved, built as a right-anchored box, below.
+- a surface that follows Mote, to make every frame cheaper: approved, next.
 
 **Audio dozes between sounds (desktop app only)** (director-approved, 2026-12-17):
 - `SoundPlayer.setDoze(ms)` suspends the context that long after each sound has finished, and the next sound wakes it. Time stands still while suspended, so nothing scheduled is lost.
@@ -1876,23 +1876,5 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 - **Verified:**
   - 4 new tests (9 in `tests/sound-player-rest.test.ts`); `pnpm check` (55 files, 658 tests);
   - an audio trace through the self-test cycle: while Mote is out, the stream closes about 1.5–2 s after each sound, and sounds reach the speakers as before;
-  - CPU while out (app and web process): idle ≈60% → 43%, wandering ≈116% → 98%.
-
-**The overlay as a box at the top right** (director-approved, 2026-12-17):
-- **Shell:**
-  - The layer surface is anchored top and right only (`wayland.rs`), 640 px wide until the page asks for a width.
-  - `set_surface_width` (granted to the companion page) sets the width, using both `set_size_request` and `resize`, so it can shrink. The URL adds `&surface=box`.
-- **Page:**
-  - In box mode the canvas is the screen's width (`--strip-w` = `screen.width`), anchored right (`companion.css`). Everything else is already right-anchored, so nothing moves as the box changes.
-  - The bridge sizes the box from the rectangles that take clicks: the leftmost one, plus 160 px of lead, on a 64 px grid, between 320 px and the screen's width (`boxWidthFor`). It grows at once and shrinks after 1 s.
-  - A box that follows Mote both ways was not built: it would leave the toolbar and panel behind.
-- **Verified:**
-  - 4 new bridge tests; `pnpm check`;
-  - the self-test (summon, dismiss, privacy stop, lock and unlock);
-  - Mote wandering for 50 s: 448 px wide at home, growing step by step to 1024 px, then back. Screenshots show Mote whole inside the box and the toolbar in place;
-  - CPU (release, two rounds): idle ≈50% → 43%, wandering ≈108% → 83%, counting Hyprland.
-- **Not verified:**
-  - by hand: how it feels, and clicks at the box's edge while it resizes. The input region can lag a resize by a frame or so;
-  - battery with the box.
-- **Limits:** the web process still draws the full-width canvas. Shrinking the canvas would need an offset in the renderer. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
+  - CPU while out (app and web process): idle ≈60% → 43%, wandering ≈116% → 98%. Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 

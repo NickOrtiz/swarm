@@ -8,7 +8,6 @@ fn main() {
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "set_over_mote",
             "set_input_region",
-            "set_surface_width",
             "companion_status",
             "ears_start",
             "ears_stop",

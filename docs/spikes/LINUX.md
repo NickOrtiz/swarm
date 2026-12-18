@@ -280,11 +280,7 @@ Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samp
 - **Simplest, now built:** a strip along the top, where Mote lives and wanders (full width, 420 px tall). The page is unchanged.
   - The app's main thread fell from 32% to 19%. The total fell from ≈68% to ≈54%, counting Hyprland.
   - The web process and Hyprland stayed the same: Mote's canvas is 1280×260 either way. In the 640×400 test the canvas itself was smaller too.
-- **Built (director-approved): a box anchored top right that widens as Mote wanders,** instead of one that follows Mote both ways. A box that followed Mote would leave the toolbar and panel behind when it wandered left.
-  - The page keeps laying out the whole strip, with the canvas right-anchored at the screen's width, so nothing moves; only the surface's width changes.
-  - Measured (release, summoned, two rounds, with the audio dozing): idle ≈50% → 43% of a core, wandering ≈108% → 83%.
-  - The web process barely changes, because the canvas is still drawn full width. Making the canvas itself smaller would need an offset in the renderer.
-- **Not built either:** a box that follows Mote (about 640×400, moved by margins as it wanders). That needs the page to report where it wants the box, and to translate between screen and surface coordinates. It touches the L0 bridge contract and M9.2's perches.
+- **Biggest saving, not built:** a box that follows Mote (about 640×400, moved by margins as it wanders). That needs the page to report where it wants the box, and to translate between screen and surface coordinates. It touches the L0 bridge contract and M9.2's perches.
 - Either way, the fixed ~19% in the web process stays. Lowering it is a separate question: frame rate while idle, and the simulation's cost.
 
 ## Decisions (all approved, 2026-12-17)

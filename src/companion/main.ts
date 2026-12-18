@@ -65,11 +65,6 @@ if (params.has('transparent')) document.documentElement.classList.add('transpare
 // Inside the desktop shell (?desktop): the menu bar item stands in for the summon pill.
 const inDesktop = params.has('desktop');
 if (inDesktop) document.documentElement.classList.add('desktop');
-// Box mode (the Linux shell): the window is narrower than the strip Mote lives in (companion.css).
-if (params.get('surface') === 'box') {
-  document.documentElement.classList.add('box');
-  document.documentElement.style.setProperty('--strip-w', `${screen.width}px`);
-}
 // Words and symbols form under Mote's home at the top right, not in the middle of the screen.
 world.body.setSignPlacement('rest-right');
 
