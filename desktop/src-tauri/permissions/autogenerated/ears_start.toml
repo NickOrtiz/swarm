@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ears-start"
+description = "Enables the ears_start command without any pre-configured scope."
+commands.allow = ["ears_start"]
+
+[[permission]]
+identifier = "deny-ears-start"
+description = "Denies the ears_start command without any pre-configured scope."
+commands.deny = ["ears_start"]

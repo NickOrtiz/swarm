@@ -2,7 +2,8 @@
  * The page side of the desktop shell (the Tauri menu bar app in `desktop/`). Only the companion page
  * uses it, and only when the shell is there; in a browser it does nothing. Mote never knows it is in a
  * window: the shell sees a few plain facts (is the pointer over Mote, is it summoned) and sends a few
- * plain commands (summon, dismiss, privacy stop, wander, voice, captions).
+ * plain commands (summon, dismiss, privacy stop, wander, voice, captions, ears). Ears themselves are
+ * `./ears.ts`.
  *
  * The native side owns everything native (windows, the menu bar item, shortcuts, the cursor).
  * Click-through has two methods; the shell declares which with `?clicks=` (docs/spikes/LINUX.md, L0):
@@ -50,6 +51,9 @@ export interface DesktopStatus {
   voice: boolean;
   /** The running narration shows on screen (answers to questions always do). */
   captions: boolean;
+  /** Ears: the owner's setting (answer to the name), and whether the microphone is listening now. */
+  ears: boolean;
+  listening: boolean;
 }
 
 /** The companion page's own controls, as the bridge uses them. */
@@ -62,6 +66,7 @@ export interface CompanionControls {
   setWander(on: boolean): void;
   setVoice(on: boolean): void;
   setCaptions(on: boolean): void;
+  setEars(on: boolean): void;
   /** What should take clicks now (region mode): Mote's padded bounds and visible controls. */
   inputRects(): InputRect[];
 }
@@ -76,7 +81,9 @@ export type DesktopCommand =
   | 'voice-on'
   | 'voice-off'
   | 'captions-on'
-  | 'captions-off';
+  | 'captions-off'
+  | 'ears-on'
+  | 'ears-off';
 export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'summon',
   'dismiss',
@@ -88,6 +95,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'voice-off',
   'captions-on',
   'captions-off',
+  'ears-on',
+  'ears-off',
 ];
 
 export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -164,6 +173,10 @@ export class DesktopBridge {
       case 'captions-on':
       case 'captions-off':
         c.setCaptions(name === 'captions-on');
+        break;
+      case 'ears-on':
+      case 'ears-off':
+        c.setEars(name === 'ears-on');
         break;
       default:
         return;
