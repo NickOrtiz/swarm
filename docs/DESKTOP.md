@@ -15,15 +15,41 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 | Let it wander along the top, or keep it home | menu → Wander along the top |
 | Voice on or off (on to start) | menu → Voice |
 | Show the running captions ("Mote wakes up and stretches.") | menu → Captions (off to start). Answers to what you Ask always show |
+| Answer to its name (ears; off to start) | menu → Answer to its name. Listens only while Mote is out; say "Mote, …" |
 | Open the Habitat | menu → Open the Habitat (its own window) |
 | Quit | menu → Quit Mote |
 
-Ears are listed in the menu but disabled. The desktop needs a native on-device speech adapter, coming next; the system web view has no on-device speech.
+## Ears
+
+Mote can answer to its name in the desktop app, through a small native helper (`desktop/src-tauri/ears/main.swift`, bundled as `mote-ears`). The system web view has no on-device speech of its own.
+
+- **Opt-in:** off until you turn on menu → Answer to its name (the same setting as the Habitat's ears switch, saved in the app).
+- **First use:** macOS asks once for Speech Recognition and once for the Microphone, in Mote's words.
+- **When it listens:** only while Mote is out. Dismissing it, putting it to sleep, a privacy stop (⌥⌘⇧M), turning the setting off, saying "Mote, stop listening" and quitting each stop the microphone at once. A privacy stop kills the helper from the native side, without waiting for the page.
+- **Indicators:**
+  - the "listening" chip by Mote (click it to stop);
+  - the menu item reading "Answer to its name: listening";
+  - macOS's own orange microphone dot in the menu bar.
+- **On-device only:** the helper requires on-device recognition. If this Mac can't recognize the language on-device, it refuses and says why. It never falls back to Apple's servers.
+- **Nothing leaves or is kept:**
+  - Audio goes from the microphone to the recognizer and nowhere else. Nothing is written to disk.
+  - Only text reaches the app. The app rebuilds each event from known fields, cuts text to 300 characters, and hands it to the page as data.
+  - The page (`World`) drops every phrase without Mote's name unread, as in the browser.
+- **How the pieces fit:**
+  - `src/hosts/desktop/ears.ts` fills the same `OpenListener` slot as the browser's on-device listener; `src/app/world.ts` is unchanged.
+  - The helper ends a phrase after a 0.9 s pause, and starts the next recognition before ending the last, so there is no deaf gap.
+  - `mote-ears --check` reports availability and permissions without asking for any.
+- **Linux:** not yet. The menu item says so; a local recognizer is future work.
 
 ## Running it
 
 - **Development:** run `pnpm dev`, then in another terminal `pnpm desktop`. This loads the companion page from the dev server, so page changes reload live. Use a terminal opened after Rust was installed, or run `source ~/.cargo/env` first.
 - **The app:** `pnpm desktop:build` builds the web app and then `desktop/src-tauri/target/release/bundle/macos/Mote.app`. Drag it to Applications if you like. It's unsigned, so the first time, right-click → Open.
+- **Soak test (8 hours, M9.1's stability check):** build the app, close Safari and Mail, then run `caffeinate -dimsu node desktop/soak.mjs`.
+  - The release app runs summoned and wandering. Every 20 minutes it dismisses, summons, privacy-stops and summons again, and checks the page answers (the app's `MOTE_SOAK` mode).
+  - CPU, memory and processes are sampled every minute.
+  - It writes a CSV and a pass/fail summary to `desktop/soak-results/` (git-ignored): the app stayed up, every cycle worked, memory didn't keep growing (after the first hour), CPU didn't drift up, the web process didn't restart, and Mote kept wandering.
+  - `SOAK_HOURS=0.1` does a 6-minute trial.
 - **Self-test:** `MOTE_SELFTEST=1 desktop/src-tauri/target/debug/mote-desktop` (or the binary inside `Mote.app/Contents/MacOS/`). It runs summon → dismiss → summon → privacy stop → summon by itself, prints the page's status and whether the overlay shows, then quits.
 
 ## How it's built
@@ -35,9 +61,9 @@ Ears are listed in the menu but disabled. The desktop needs a native on-device s
   The app has no Dock icon (`LSUIElement`).
 - **`src/hosts/desktop/bridge.ts`** is the page side. It runs only when the shell is there; in a browser it does nothing. Mote's code never knows it's in a window.
 - **They exchange plain facts and fixed commands only:**
-  - Shell → page: the cursor position, and commands from a fixed list (summon, dismiss, toggle, privacy stop, wander on/off, voice on/off).
-  - Page → shell: "the pointer is over Mote" (true/false) and the menu status (summoned, stopped, wander, voice).
-  The page may call only these two commands (`desktop/src-tauri/capabilities/default.json`).
+  - Shell → page: the cursor position, commands from a fixed list (summon, dismiss, toggle, privacy stop, wander, voice, captions and ears on/off), and what the ears heard (see Ears).
+  - Page → shell: "the pointer is over Mote" (true/false), the menu status (summoned, stopped, wander, voice, captions, ears, listening), and start or stop the ears.
+  The page may call only these commands (`desktop/src-tauri/capabilities/default.json`).
 - **Two click-through methods,** declared by the shell with `?clicks=`. The page doesn't care which:
   - `cursor`: the default, used on macOS (described next);
   - `region`: for Wayland. The page reports the rectangles that should take clicks (Mote and its visible controls), rounded outward to an 8 px grid, sent only on change and at most 20 times a second. The shell makes them the surface's input region, with no cursor polling (`docs/spikes/LINUX.md`).
@@ -49,11 +75,9 @@ Ears are listed in the menu but disabled. The desktop needs a native on-device s
 ## Limits (first build)
 
 - **One display:** the overlay covers the primary display only, sized at launch. Changing displays or resolution needs a relaunch.
-- **No native ears or notes folder yet:**
-  - The system web view has no on-device speech, so the menu's Ears item is disabled.
-  - The notes folder picker isn't available in the system web view either, so the Habitat window can't open a notes folder from the desktop app; it works in the browser.
-  Native adapters for both come next.
-- **Not tested by hand yet:** click-through feel, transparency, the shortcuts with other apps focused, permission prompts and 8-hour stability. The self-test covers summon, dismiss and privacy stop.
+- **No notes folder yet:** the notes folder picker isn't available in the system web view, so the Habitat window can't open a notes folder from the desktop app; it works in the browser.
+- **Ears:** macOS only. The helper is unsigned (fine for a personal build).
+- **Not tested by hand yet:** click-through feel, transparency, the shortcuts with other apps focused, ears with a real microphone (the permission prompts, recognition, the orange dot), and the full 8-hour soak. The self-test covers summon, dismiss and privacy stop.
 - **CPU:** about 30% of one core while summoned on the 2020 Intel MacBook, idle or wandering (it was about 46% before Mote drew with WebGL; see below). Dismissed: about 0.2%, the window hidden and nothing drawn.
 - **Unsigned:** macOS asks the first time you open it.
 

@@ -5,5 +5,10 @@
   <!-- A menu bar app: no Dock icon, no app menu. -->
   <key>LSUIElement</key>
   <true/>
+  <!-- Ears (opt-in, ears/main.swift): macOS asks with these words. On-device recognition only. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Mote listens for its name when you turn on its ears. Speech is recognized on this Mac; audio is never sent anywhere or kept.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Mote recognizes speech on this Mac only, to answer to its name. Nothing is sent anywhere or kept.</string>
 </dict>
 </plist>

@@ -1785,3 +1785,37 @@ Ready to run on the director's Hyprland laptop (`spikes/linux/README.md`). Nothi
 - **Transparency and keyboard focus for Ask.**
 - **The tray under Waybar.**
 - **Performance on Broadwell graphics.**
+## Soak test and native ears on macOS (2026-12-17, branch `soak-and-ears`)
+
+**Soak test (M9.1's 8-hour stability check)**
+- `desktop/soak.mjs` plus the app's `MOTE_SOAK=<minutes>` mode:
+  - the release app summoned and wandering, with a dismiss → summon → privacy stop → summon cycle every 20 minutes, each checked against the page's status;
+  - CPU, footprint and processes sampled every minute;
+  - a CSV and pass/fail summary in `desktop/soak-results/` (git-ignored).
+- `?wander=quick` now wanders for that session even if the saved setting is off, without changing it. The first trial found the release app's saved setting was off, so the soak wasn't wandering.
+- **Verified:** two 6-minute trials (`SOAK_HOURS=0.1`). The second, after both fixes: 5/5 cycles, still wandering every time, CPU 22.8% → 22.8%, memory 160 → 160 MB, no web-process restarts.
+- **Not verified:** the 8-hour run itself, which is for tonight.
+
+**Native ears (macOS)**
+- **`desktop/src-tauri/ears/main.swift` → `mote-ears`:**
+  - `SFSpeechRecognizer` with `requiresOnDeviceRecognition`; it refuses if on-device recognition isn't supported, never using the server.
+  - One `AVAudioEngine` tap. A phrase ends at a 0.9 s pause; the next recognition starts before the last one's audio ends.
+  - JSON lines on stdout. It exits when stdin closes. `--check` reports availability and permissions without prompting.
+  - `build.rs` compiles it with `xcrun swiftc`, embedding an Info.plist that carries the usage strings. `tauri.macos.conf.json` bundles it as a sidecar.
+- **`src/ears.rs`:**
+  - `ears_start(session, interim)` and `ears_stop`; one helper at a time.
+  - Each line is rebuilt from known kinds and fields (text cut to 300 characters) and passed to `window.__swarmEars` as JSON data. A Rust test covers it.
+  - Privacy stop and quit kill it natively.
+  - `MOTE_EARS_HELPER` (development builds only) swaps in a stand-in.
+- **Page:** `src/hosts/desktop/ears.ts` (`desktopListener`) is an `OpenListener` over the shell, with sessions so stale events are ignored. The bridge adds `ears-on`/`ears-off` and status `ears`/`listening`. The menu item is now a real switch, whose text shows when it is listening. `World` is unchanged: opt-in, the name filter, stop phrases, and only while awake.
+- The app's Info.plist carries the microphone and speech usage strings.
+- **Verified:**
+  - Tests: the page adapter (4), the bridge, and the Rust sanitizer. `pnpm check` 649 passed; `pnpm measure` 10/10; the release self-test unchanged.
+  - `mote-ears --check` on this Mac: en-US on-device available.
+  - End to end in the app with a stand-in helper:
+    - ears on → listening;
+    - "what time is it" ignored (no name);
+    - an unknown event kind dropped;
+    - "Mote stop listening" turned ears off and the helper exited.
+  - Dismiss and the page's privacy stop each ended the helper within seconds.
+- **Not verified:** a real microphone. That needs the director: the permission prompts (shown for Mote.app, from an unsigned helper), recognition quality, the orange dot, and how quickly Mote turns on hearing its name.

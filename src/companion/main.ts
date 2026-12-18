@@ -11,6 +11,7 @@ import { h } from '../hosts/browser/dom';
 import { bindPointer, bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
 import { connectDesktop } from '../hosts/desktop/bridge';
+import { desktopListener } from '../hosts/desktop/ears';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
 import { MicrophoneSource } from '../hosts/browser/microphone';
@@ -51,7 +52,8 @@ const world = new World({
   voiceOutput: voicePlayer,
   speechOutput: new BrowserSpeech(),
   openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
-  openListener: onDeviceListener(),
+  // In the desktop app, its native on-device ears; in a browser, the browser's (if on-device).
+  openListener: desktopListener() ?? onDeviceListener(),
   brandMarks: localMarks(),
   knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
 });
@@ -78,7 +80,8 @@ const VOICE_KEY = 'swarm.companion.voice';
 
 // ── wandering (COMPANIONSHIP.md, "Wandering"): along the top for now ─────────
 const WANDER_KEY = 'swarm.companion.wander';
-let wanderOn = storage.getItem(WANDER_KEY) !== 'off' && params.get('wander') !== '0';
+// ?wander=quick (trying it out, and desktop/soak.mjs) wanders this session even if the saved setting is off; it doesn't change it.
+let wanderOn = params.get('wander') === 'quick' || (storage.getItem(WANDER_KEY) !== 'off' && params.get('wander') !== '0');
 let wanderButton: HTMLButtonElement;
 function setWander(on: boolean, explain = false): void {
   wanderOn = on;
@@ -520,7 +523,7 @@ function explainStayingHome(toggled = false): void {
 explainStayingHome();
 
 // The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
-const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, voice: world.voiceEnabled, captions: captionsOn });
+const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
 const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander, status };
 Object.assign(window, { swarmCompanion: api });
 /** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
@@ -536,7 +539,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setVoice: (on) => void setVoice(on), setCaptions, inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
 if (import.meta.env.DEV) Object.assign(window, { swarm: world });
 
