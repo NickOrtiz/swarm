@@ -349,15 +349,17 @@ fn main() {
             let window = builder.build()?;
             if REGION_CLICKS.load(Ordering::Relaxed) {
                 #[cfg(target_os = "linux")]
-                wayland::make_overlay(&window)?;
-                // Stop drawing while the screen is locked.
-                let handle = app.handle().clone();
-                let watching = lock::watch(move |locked| {
-                    let h = handle.clone();
-                    let _ = handle.run_on_main_thread(move || screen_locked(&h, locked));
-                });
-                if !watching {
-                    eprintln!("mote: no lock notifications from this compositor; Mote keeps drawing while locked");
+                {
+                    wayland::make_overlay(&window)?;
+                    // Stop drawing while the screen is locked.
+                    let handle = app.handle().clone();
+                    let watching = lock::watch(move |locked| {
+                        let h = handle.clone();
+                        let _ = handle.run_on_main_thread(move || screen_locked(&h, locked));
+                    });
+                    if !watching {
+                        eprintln!("mote: no lock notifications from this compositor; Mote keeps drawing while locked");
+                    }
                 }
             } else {
                 window.set_ignore_cursor_events(true)?;
