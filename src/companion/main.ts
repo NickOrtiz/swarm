@@ -5,8 +5,8 @@ import { World } from '../app/world';
 import { pickFrameRate } from '../app/frame-rate';
 import { createRng, type RuntimeState } from '../core';
 import { DEFAULT_ROAM, Roam, type RoamOutput } from '../spatial/roam';
-import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
-import { CanvasSurface } from '../hosts/browser/canvas';
+import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, MoteGlRenderer, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
+import { CanvasSurface, GlCanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer, bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
@@ -90,7 +90,7 @@ function setWander(on: boolean, explain = false): void {
 
 // ── layout ──────────────────────────────────────────────────────────────────
 const root = document.getElementById('companion')!;
-const canvas = h('canvas', { id: 'mote', role: 'img', 'aria-label': `${world.characterName}, your companion` });
+let canvas = h('canvas', { id: 'mote', role: 'img', 'aria-label': `${world.characterName}, your companion` });
 const who = h('span', { class: 'who' });
 const replyText = h('span');
 const reply = h('div', { class: 'reply solid', role: 'status', 'aria-live': 'polite', hidden: true }, who, replyText);
@@ -119,19 +119,59 @@ setWander(wanderOn);
 
 // ── drawing ─────────────────────────────────────────────────────────────────
 // Resizing a canvas clears it: draw again at once (once the surface exists), so no frame is ever empty.
+// WebGL2 draws a frame in a few calls. Canvas 2D needs several per dot, and in WebKit (the desktop app)
+// each is recorded and replayed in another process: that was about half the app's CPU. Canvas 2D stays
+// the fallback (no WebGL2, or a lost context) and can be chosen with ?renderer=canvas. Same plan, same look.
 let ready = false;
-const surface = new CanvasSurface(canvas, (w, hgt) => {
+const onResize = (w: number, hgt: number) => {
   world.setViewport(w, hgt);
   if (ready) draw();
-});
+};
+let surface: { width: number; height: number; dispose(): void };
+let ctx2d: CanvasRenderingContext2D | null = null;
+let gl: { surface: GlCanvasSurface; mote: MoteGlRenderer } | null = null;
+function useCanvas2d(): void {
+  const s = new CanvasSurface(canvas, onResize);
+  surface = s;
+  ctx2d = s.ctx;
+}
+if (params.get('renderer') !== 'canvas') {
+  try {
+    const s = new GlCanvasSurface(canvas, onResize);
+    gl = { surface: s, mote: new MoteGlRenderer(s.gl) };
+    surface = s;
+    canvas.addEventListener('webglcontextlost', () => {
+      // Canvas 2D at once, on a fresh canvas, for the rest of this session (a reload tries WebGL again).
+      gl = null;
+      surface.dispose();
+      const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+      rebindPointer();
+      useCanvas2d();
+    });
+  } catch {
+    gl = null;
+  }
+}
+if (!gl) {
+  // A canvas that failed to give WebGL2 may still give 2D; a fresh one is certain to.
+  const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+  useCanvas2d();
+}
 ready = true;
 let lastPlan: MotePlan | null = null;
 let drawMs = 0;
 function draw(): void {
   const t0 = performance.now();
   const plan = planMote(world.body, surface.width, surface.height, DEFAULT_PALETTE, { shadow: false });
-  surface.ctx.clearRect(0, 0, surface.width, surface.height);
-  drawPlan(surface.ctx, plan);
+  if (gl) gl.mote.draw(plan, gl.surface.begin());
+  else if (ctx2d) {
+    ctx2d.clearRect(0, 0, surface.width, surface.height);
+    drawPlan(ctx2d, plan);
+  }
   lastPlan = plan;
   drawMs += (performance.now() - t0 - drawMs) * 0.1;
 }
@@ -170,17 +210,23 @@ window.addEventListener('keydown', touched);
 // The canvas is a strip across the top of the screen; only movement near Mote itself counts
 // as the pointer coming over (so crossing the menu bar doesn't keep making it curious).
 const NEAR_PX = 170;
-bindPointer(
-  canvas,
-  (p) => {
-    if (p.kind === 'move') {
-      const c = world.body.surfaceCenter;
-      if (Math.hypot((p.x - c.x) * surface.width, (p.y - c.y) * surface.height) > NEAR_PX && !overMote) return;
-    }
-    world.pointer(p);
-  },
-  (x, y) => hitTest(x, y),
-);
+let unbindPointer = () => {};
+/** (Re)bind the pointer to the current canvas (it's replaced if the WebGL context is lost). */
+function rebindPointer(): void {
+  unbindPointer();
+  unbindPointer = bindPointer(
+    canvas,
+    (p) => {
+      if (p.kind === 'move') {
+        const c = world.body.surfaceCenter;
+        if (Math.hypot((p.x - c.x) * surface.width, (p.y - c.y) * surface.height) > NEAR_PX && !overMote) return;
+      }
+      world.pointer(p);
+    },
+    (x, y) => hitTest(x, y),
+  );
+}
+rebindPointer();
 let cursor: { x: number; y: number } | null = null;
 /** The cursor is on Mote's own panel or buttons: that's the owner using the companion, not something to investigate. */
 let cursorOnUi = false;
@@ -444,7 +490,7 @@ setInterval(() => {
   stats.textContent = [
     `state   ${world.snapshot().state}${summoned ? '' : ' (dismissed)'}`,
     `fps     ${fpsShown.toFixed(0)} (target ${stopLoop ? target : 0})`,
-    `draw    ${drawMs.toFixed(2)} ms`,
+    `draw    ${drawMs.toFixed(2)} ms (${gl ? 'WebGL' : 'Canvas 2D'})`,
     `heap    ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : 'n/a'}`,
     `on mote ${overMote ? 'yes' : 'no'}`,
     `wander  ${!wanderOn ? 'off' : world.getTuning().reducedMotion ? `stays home: reduced motion${prefersReduced ? ' (browser setting)' : ' (M)'}` : lastRoam?.goal ?? '-'}`,

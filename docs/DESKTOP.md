@@ -51,8 +51,34 @@ Ears are listed in the menu but disabled. The desktop needs a native on-device s
   - The notes folder picker isn't available in the system web view either, so the Habitat window can't open a notes folder from the desktop app; it works in the browser.
   Native adapters for both come next.
 - **Not tested by hand yet:** click-through feel, transparency, the shortcuts with other apps focused, permission prompts and 8-hour stability. The self-test covers summon, dismiss and privacy stop.
-- **CPU:** about half a core while summoned on the 2020 Intel MacBook (the spike's measurement; the cost is Mote's page, not the shell). Dismissed, the window is hidden and the page stops drawing.
+- **CPU:** about 30% of one core while summoned on the 2020 Intel MacBook, idle or wandering (it was about 46% before Mote drew with WebGL; see below). Dismissed: about 0.2%, the window hidden and nothing drawn.
 - **Unsigned:** macOS asks the first time you open it.
+
+## CPU and how to measure it
+
+`node desktop/measure.mjs [binary] [runs]` launches the app summoned (`MOTE_SUMMON=1`), idle and wandering, with WebGL and with Canvas 2D (`MOTE_QUERY` passes page options such as `&renderer=canvas`). It alternates runs and prints medians: CPU time of the app and its WebKit processes, and memory. By default it measures the release `Mote.app`.
+
+Release app, 3 runs each (2026-12-17):
+
+| Summoned | WebGL (now) | Canvas 2D (before) |
+|---|---|---|
+| Idle | 30.4% CPU, 164 MB | 46.5%, 130 MB |
+| Wandering | 30.6%, 167 MB | 45.4%, 129 MB |
+
+**Where it went (debug build, per process):**
+- **Canvas 2D:** WebKit's GPU process took about 20% and the page about 17%. Every Canvas 2D call (several per dot, thousands per frame) is recorded in the page and replayed in the GPU process.
+- **WebGL:** the GPU process fell to about 7%.
+
+**What's left:**
+- **Mote's simulation:** about 4% (timed inside the page).
+- **Planning and drawing:** about 2–3%.
+- **WebKit's per-frame work:** the rest of the page's ~16%.
+- **The app process:** about 8%.
+
+**Tried and dropped (measured, no gain):**
+- **A canvas only as big as Mote:** no gain, because cost follows draw calls, not pixels.
+- **Sleeping on a timer between slow frames:** clearly worse (≈43% against ≈30%). WebKit pays more to stop and restart its display timer than to wake every frame.
+- **Fewer cursor reports while the pointer is still:** no difference.
 
 ## Icons
 

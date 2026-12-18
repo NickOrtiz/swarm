@@ -41,14 +41,18 @@ const metrics = async () => Object.fromEntries((await send('Performance.getMetri
 await send('Runtime.enable');
 await send('Performance.enable', { timeDomain: 'timeTicks' });
 
-/** Count frames actually drawn: every canvas draw call in a frame marks it. */
+/** Count frames actually drawn: every canvas draw call in a frame marks it (Canvas 2D or WebGL2). */
 const COUNT_FRAMES = `(() => {
   window.__drawn = 0; let marked = false;
   const mark = () => { if (!marked) { marked = true; window.__drawn++; requestAnimationFrame(() => (marked = false)); } };
-  for (const fn of ['clearRect', 'drawImage', 'fillRect']) {
-    const orig = CanvasRenderingContext2D.prototype[fn];
-    CanvasRenderingContext2D.prototype[fn] = function (...a) { mark(); return orig.apply(this, a); };
-  }
+  const hook = (proto, fns) => {
+    for (const fn of fns) {
+      const orig = proto[fn];
+      proto[fn] = function (...a) { mark(); return orig.apply(this, a); };
+    }
+  };
+  hook(CanvasRenderingContext2D.prototype, ['clearRect', 'drawImage', 'fillRect']);
+  hook(WebGL2RenderingContext.prototype, ['clear', 'drawArrays', 'drawArraysInstanced']);
 })()`;
 
 async function measure(label, path, settleMs = 9000) {
@@ -113,6 +117,19 @@ await ev('swarmCompanion.summon()');
 await sleep(800);
 const st2 = await ev('swarm.snapshot().state');
 check('summon after privacy stop resumes', STATES.has(st2), st2);
+
+// Renderer: WebGL2 (far cheaper in the desktop app's WebKit), Canvas 2D if the GPU context is lost.
+check('draws with WebGL', (await ev(`document.getElementById('mote').getContext('webgl2') !== null`)) === true);
+await ev(`document.getElementById('mote').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()`);
+await sleep(1500);
+const lostA = await ev('window.__drawn');
+await sleep(1500);
+const after = await ev(`(() => {
+  const c = document.getElementById('mote');
+  const b = swarmCompanion.bounds();
+  return { twoD: c.getContext('2d') !== null, hit: b ? swarmCompanion.hitTest(b.x + b.w / 2, b.y + b.h / 2) : false };
+})()`);
+check('lost GPU context: keeps drawing with Canvas 2D and still takes clicks', after.twoD && after.hit && (await ev('window.__drawn')) > lostA, JSON.stringify(after));
 
 console.log(`\nIdle cost, ${WINDOW_S} s window after settling (headless Chrome: compare pages, not absolute CPU)\n`);
 console.log('page                       state      fps   main thread busy   of which script   JS heap');
