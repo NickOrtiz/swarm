@@ -1,0 +1,76 @@
+/*
+ * Companion view: Mote alone, for the menu bar app's overlay (COMPANIONSHIP.md, item 55).
+ * The page is see-through with ?transparent (what the desktop shell and OBS load);
+ * otherwise a dark stand-in for the desktop, so it can be tried in a normal tab.
+ */
+:root {
+  --midnight: #080d19;
+  --soft: #e1eefc;
+  --halo: #9bc9ff;
+  --mint: #73eac5;
+  --muted: #8d9db6;
+  --stop: #f08a9a;
+  --panel: rgba(8, 13, 25, 0.82);
+  --line: rgba(155, 201, 255, 0.22);
+  --sans: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body.companion-page {
+  margin: 0; height: 100%; overflow: hidden; color: var(--soft); font: 13px/1.45 var(--sans);
+  background: radial-gradient(ellipse at 30% 20%, #1b2436, var(--midnight) 70%);
+}
+html.transparent, html.transparent body.companion-page { background: transparent; }
+
+/* Mote sits top right, under the menu bar icon it comes from; its things hang below it. */
+.dock {
+  position: fixed; right: 16px; top: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+.dismissed .dock { opacity: 0; transform: translateY(-12px); pointer-events: none; }
+.reduced .dock { transition: none; }
+
+#mote { width: 260px; height: 260px; display: block; touch-action: none; cursor: default; }
+#mote.over { cursor: pointer; }
+
+/* Solid things (anything with .solid) take clicks; everything else lets them through. */
+.solid {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.reply { max-width: 320px; max-height: 9.5em; overflow: auto; padding: 8px 11px; white-space: pre-wrap; }
+.reply .who { color: var(--muted); font-size: 11px; display: block; margin-bottom: 2px; }
+.reply[hidden], .ask[hidden], .chips[hidden], .stats[hidden], .tools[hidden] { display: none; }
+
+.ask { width: 320px; padding: 4px; display: flex; }
+.ask input {
+  flex: 1; font: inherit; color: inherit; background: transparent; border: 0; outline: none; padding: 5px 7px;
+}
+
+.chips { display: flex; gap: 6px; }
+.chip { padding: 2px 9px; border-radius: 999px; font-size: 11px; }
+.chip.listening { color: var(--mint); border-color: var(--mint); }
+.chip.mic { color: var(--stop); border-color: var(--stop); }
+.chip.stopped { color: var(--stop); }
+
+.tools { display: flex; gap: 4px; padding: 4px; }
+.tools button {
+  font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px;
+  padding: 3px 8px; cursor: pointer;
+}
+.tools button:hover { border-color: var(--line); }
+button:focus-visible, .ask input:focus-visible { outline: 2px solid var(--halo); outline-offset: 1px; }
+
+.stats {
+  position: fixed; left: 12px; bottom: 12px; padding: 6px 9px; font: 11px/1.4 var(--mono); white-space: pre; color: var(--muted);
+}
+.bounds { position: fixed; border: 1px dashed var(--mint); pointer-events: none; border-radius: 6px; }
+.bounds[hidden] { display: none; }
+
+/* A dismissed companion can be summoned from this pill (the menu bar icon stands in for it in a tab). */
+.summon {
+  position: fixed; right: 16px; top: 8px; padding: 6px 12px; border-radius: 999px; font: inherit; color: inherit;
+  cursor: pointer; display: none;
+}
+.dismissed .summon { display: block; }

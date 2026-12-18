@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Swarm — embodied intelligence platform. Mote is the first reference character.",
+  "description": "Swarm \u2014 embodied intelligence platform. Mote is the first reference character.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "check": "tsc --noEmit && vitest run",
     "smoke": "node scripts/browser-smoke.mjs",
-    "vision:setup": "node scripts/vision-setup.mjs"
+    "vision:setup": "node scripts/vision-setup.mjs",
+    "measure": "node scripts/companion-measure.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
