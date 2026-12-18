@@ -136,9 +136,12 @@ rustup default stable
 
 **How it differs from macOS**
 - **The overlay:** a layer surface on the `overlay` layer, namespace `mote` (for `layerrule`s), on the focused monitor below Waybar. Nothing sizes it from a "primary display" (Wayland has none).
-  - It's a strip along the top, 420 px tall, not the whole screen. Mote and everything it shows live there: its canvas is 260 px tall, and its panel ends by about 360 px at its tallest.
-  - The strip is for CPU: on Linux the overlay's cost grows with its area (`docs/spikes/LINUX.md`, "Where the CPU goes").
+  - It's a box at the top right, 420 px tall, and only as wide as Mote and its controls need: about 450 px while Mote is home, growing leftward as it wanders and shrinking a second after it's back.
+    - The page lays out the whole strip as before; its canvas is the screen's width, anchored right. So nothing moves on screen as the box changes.
+    - The page asks for widths (`set_surface_width`; `boxWidthFor` in `src/hosts/desktop/bridge.ts`), with 160 px of room ahead of Mote.
+  - Why: on Linux the overlay's cost grows with its area (`docs/spikes/LINUX.md`, "Where the CPU goes"). Mote and everything it shows fit: its canvas is 260 px tall, and its panel ends by about 360 px at its tallest.
 - **Click-through:** by input region (`?clicks=region`). Only Mote and its visible controls take clicks; the shell never polls the cursor.
+- **Sound:** while Mote is out, the audio dozes 1.5 s after each sound and the next sound wakes it. While Mote is away it rests. A running audio context streams silence, which cost about 11–15% of a core.
 - **The screen lock:** while the session is locked (Hyprlock, or any lock screen), the overlay is hidden and Mote draws nothing: 0% CPU, against about 50% summoned. It comes back as it was on unlock. The app learns of locks from Hyprland's `hyprland_lock_notify_v1` protocol (`desktop/src-tauri/src/lock.rs`); on other compositors Mote keeps drawing while locked.
 - **The keyboard:** *on demand*. The surface takes the keyboard when you click into it (Ask's text box) and gives it back when you click elsewhere.
 - **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Use the tray menu for now. Hyprland bindings come with L2's control socket.

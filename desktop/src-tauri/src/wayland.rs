@@ -30,6 +30,9 @@ const KEYBOARD_ON_DEMAND: c_int = 2;
 /// in it: Mote's canvas is 260 px tall, and the panel below Mote ends by about 405 px at its tallest
 /// (chips, a full reply and Ask; src/companion/companion.css). Logical px.
 pub const STRIP_HEIGHT: i32 = 420;
+/// The surface is also only as wide as Mote and its controls need, anchored to the top right (box mode,
+/// `?surface=box`): the page asks for a width (`set_surface_width`) as Mote moves. Until it does, this.
+pub const BOX_START_WIDTH: i32 = 640;
 
 #[link(name = "gtk-layer-shell")]
 extern "C" {
@@ -57,7 +60,8 @@ pub fn supported() -> bool {
 }
 
 /// Make the (hidden, not yet shown) overlay a layer surface: the `overlay` layer of the focused
-/// monitor, a strip anchored to the top and both sides, STRIP_HEIGHT tall, inside other surfaces'
+/// monitor, a box anchored to the top right (BOX_START_WIDTH wide until the page asks for a width,
+/// STRIP_HEIGHT tall), inside other surfaces'
 /// exclusive zones (below Waybar, as on macOS it sits below the menu bar), taking the keyboard only when clicked (so Ask can be typed into).
 /// Clicks pass through until the page says otherwise. The layer namespace is `mote`, for Hyprland
 /// `layerrule`s.
@@ -73,18 +77,29 @@ pub fn make_overlay(window: &WebviewWindow) -> tauri::Result<()> {
     unsafe {
         gtk_layer_init_for_window(ptr);
         gtk_layer_set_layer(ptr, LAYER_OVERLAY);
-        for edge in [EDGE_LEFT, EDGE_RIGHT, EDGE_TOP] {
-            gtk_layer_set_anchor(ptr, edge, 1);
-        }
+        gtk_layer_set_anchor(ptr, EDGE_TOP, 1);
+        gtk_layer_set_anchor(ptr, EDGE_RIGHT, 1);
+        gtk_layer_set_anchor(ptr, EDGE_LEFT, 0);
         gtk_layer_set_anchor(ptr, EDGE_BOTTOM, 0);
         gtk_layer_set_exclusive_zone(ptr, 0);
         gtk_layer_set_keyboard_mode(ptr, KEYBOARD_ON_DEMAND);
         gtk_layer_set_namespace(ptr, name_space.as_ptr());
     }
-    // Width comes from the left and right anchors; the height is ours.
-    gtk_window.set_size_request(-1, STRIP_HEIGHT);
+    gtk_window.set_size_request(BOX_START_WIDTH, STRIP_HEIGHT);
     apply_region(&gtk_window, &[]);
     Ok(())
+}
+
+/// Box mode: make the surface this wide (logical px), keeping it anchored to the top right. Safe from any
+/// thread. `set_size_request` alone is only a minimum, so `resize` lets it shrink too.
+pub fn set_width(window: &WebviewWindow, width: i32) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(gtk_window) = w.gtk_window() {
+            gtk_window.set_size_request(width, STRIP_HEIGHT);
+            gtk_window.resize(width, STRIP_HEIGHT);
+        }
+    });
 }
 
 /// Only these rectangles take clicks; an empty list lets every click through. Safe from any thread:

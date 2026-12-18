@@ -29,6 +29,35 @@ export const REGION_GRID = 8;
 /** At most one input-region update per this many ms; a trailing one always follows a burst. */
 export const REGION_MIN_MS = 50;
 
+/**
+ * Box mode (Linux layer shell, `?surface=box`): the overlay is anchored to the top right, and only as
+ * wide as Mote and its controls need, because on Linux most of the overlay's cost grows with its area
+ * (docs/spikes/LINUX.md, "Where the CPU goes"). The page still lays out the whole strip (its canvas is
+ * the screen's width, anchored right), so nothing moves on screen; the box is a narrower window on it.
+ */
+export interface SurfaceBox {
+  /** The overlay's width now (the page's viewport). */
+  viewW(): number;
+  /** The whole strip's width (the screen's). */
+  screenW(): number;
+}
+/** Widths snap up to this grid, so small movements don't resize the surface. */
+export const BOX_GRID = 64;
+/** Room to the left of the leftmost thing that takes clicks, so Mote never reaches the edge mid-stride. */
+export const BOX_LEAD = 160;
+/** Never narrower than this. */
+export const BOX_MIN = 320;
+/** Shrink only after the box has been too wide for this long (growing is immediate). */
+export const BOX_SHRINK_MS = 1000;
+
+/** The width a right-anchored box needs to hold these rectangles (viewport coordinates), with lead room. */
+export function boxWidthFor(rects: InputRect[], viewW: number, screenW: number): number {
+  const lefts = rects.filter((r) => Number.isFinite(r.x) && r.w > 0 && r.h > 0).map((r) => r.x);
+  if (lefts.length === 0) return Math.min(BOX_MIN, screenW);
+  const need = viewW - Math.min(...lefts) + BOX_LEAD;
+  return Math.max(Math.min(BOX_MIN, screenW), Math.min(screenW, Math.ceil(need / BOX_GRID) * BOX_GRID));
+}
+
 /** Round outward to the grid and drop empty or non-finite rectangles. */
 export function snapRects(rects: InputRect[], grid = REGION_GRID): InputRect[] {
   return rects
@@ -107,11 +136,14 @@ export class DesktopBridge {
   private regionSent = '';
   private regionAt = -Infinity;
   private regionTrailing: ReturnType<typeof setTimeout> | null = null;
+  private boxSent: number | null = null;
+  private shrinkSince: number | null = null;
 
   constructor(
     private readonly invoke: Invoke,
     private readonly controls: CompanionControls,
     readonly clicks: ClickThrough = 'cursor',
+    private readonly box: SurfaceBox | null = null,
   ) {}
 
   /**
@@ -120,7 +152,10 @@ export class DesktopBridge {
    */
   frame(now = performance.now()): void {
     if (this.clicks !== 'region') return;
-    const rects = this.controls.status().summoned ? snapRects(this.controls.inputRects()) : [];
+    const summoned = this.controls.status().summoned;
+    const raw = summoned ? this.controls.inputRects() : [];
+    if (summoned) this.sizeBox(raw, now);
+    const rects = snapRects(raw);
     const key = JSON.stringify(rects);
     if (key === this.regionSent) return;
     const wait = this.regionAt + REGION_MIN_MS - now;
@@ -134,6 +169,32 @@ export class DesktopBridge {
     this.regionSent = key;
     this.regionAt = now;
     void this.invoke('set_input_region', { rects }).catch(() => undefined);
+  }
+
+  /** Box mode: grow the surface at once when Mote or its controls need room, shrink it once they've settled. */
+  private sizeBox(rects: InputRect[], now: number): void {
+    if (!this.box) return;
+    const current = this.boxSent ?? this.box.viewW();
+    const want = boxWidthFor(rects, this.box.viewW(), this.box.screenW());
+    if (want > current || this.boxSent === null) {
+      this.shrinkSince = null;
+      if (want !== this.boxSent) this.sendBox(want);
+      return;
+    }
+    if (want >= current) {
+      this.shrinkSince = null;
+      return;
+    }
+    this.shrinkSince ??= now;
+    if (now - this.shrinkSince >= BOX_SHRINK_MS) {
+      this.shrinkSince = null;
+      this.sendBox(want);
+    }
+  }
+
+  private sendBox(width: number): void {
+    this.boxSent = width;
+    void this.invoke('set_surface_width', { width }).catch(() => undefined);
   }
 
   /** The shell's cursor report (page coordinates): take clicks only while the pointer is over Mote. */
@@ -212,8 +273,10 @@ export function tauriInvoke(w: unknown = globalThis): Invoke | null {
 export function connectDesktop(controls: CompanionControls, w: Window & typeof globalThis = window): DesktopBridge | null {
   const invoke = tauriInvoke(w);
   if (!invoke) return null;
-  const clicks: ClickThrough = new URLSearchParams(w.location.search).get('clicks') === 'region' ? 'region' : 'cursor';
-  const bridge = new DesktopBridge(invoke, controls, clicks);
+  const params = new URLSearchParams(w.location.search);
+  const clicks: ClickThrough = params.get('clicks') === 'region' ? 'region' : 'cursor';
+  const box: SurfaceBox | null = params.get('surface') === 'box' ? { viewW: () => w.innerWidth, screenW: () => w.screen.width } : null;
+  const bridge = new DesktopBridge(invoke, controls, clicks, box);
   Object.assign(w, {
     __swarmDesktop: { cursor: (x: number, y: number) => bridge.cursor(x, y), command: (name: string) => bridge.command(name) },
   });

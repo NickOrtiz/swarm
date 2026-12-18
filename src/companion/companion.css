@@ -26,6 +26,9 @@ html.transparent, html.transparent body.companion-page { background: transparent
 /* Mote lives in a strip along the top of the screen (it wanders there); home is top right,
    under the menu bar icon it comes from. Its things hang below home. */
 #mote { position: fixed; left: 0; top: 0; width: 100vw; height: 260px; display: block; touch-action: none; cursor: default; }
+/* Box mode (Linux, ?surface=box): the overlay is only as wide as Mote needs, anchored top right, so the
+   canvas keeps the whole strip's width, anchored right too; nothing moves on screen as the box changes. */
+html.box #mote { left: auto; right: 0; width: var(--strip-w, 100vw); }
 #mote.over { cursor: pointer; }
 .dismissed #mote { opacity: 0; }
 .dock {
