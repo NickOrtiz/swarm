@@ -86,7 +86,26 @@ rustup default stable
 - A Wayland compositor with the layer-shell protocol is required: Hyprland, another wlroots compositor or KDE. Not GNOME, not X11.
 - For the menu, the bar needs a system tray (Waybar's `tray` module).
 
-**Running it:** the same as on macOS: `pnpm dev`, then `pnpm desktop` (or `desktop/src-tauri/target/debug/mote-desktop`). Add `MOTE_SUMMON=1` to summon Mote 5 s after it starts. `MOTE_SELFTEST=1` works too.
+**Running it:**
+- **Development:** the same as on macOS: `pnpm dev`, then `pnpm desktop` (or `desktop/src-tauri/target/debug/mote-desktop`).
+  - `MOTE_SUMMON=1` summons Mote 5 s after it starts.
+  - `MOTE_SELFTEST=1` works too. It also prints whether the page loaded.
+- **The app:** `pnpm desktop:build --no-bundle` builds `desktop/src-tauri/target/release/mote-desktop`. The bundle target, `app`, is macOS-only.
+  - Build it through the Tauri CLI like this, not with a plain `cargo build --release`. Without the CLI the web pages aren't embedded: the overlay shows up empty, and the page says `asset not found: companion.html`.
+
+**CPU and memory** (release build, `node desktop/measure.mjs "" 3`, medians of 3, on AC power, 2026-12-17):
+
+| | WebGL | Canvas 2D |
+|---|---|---|
+| Summoned, idle | 53.9% CPU, 312 MB | 80.7%, 337 MB |
+| Summoned, wandering | 56.7%, 325 MB | 79.7%, 336 MB |
+| Dismissed | 0.3%, 253 MB | 0.3%, 239 MB |
+
+- **What's counted:** CPU is a percentage of one core for the app and every process it started (WebKitGTK's web and network processes). Memory is their PSS.
+- **WebGL runs on the GPU:** the web process has the Iris 6100's render node open. WebKit reports the renderer only as "Apple GPU".
+- **Not counted:** Hyprland's own cost of compositing a full-screen transparent surface every frame.
+- **Compared with macOS:** the 2020 Intel MacBook used about 30% with WebGL. This 2015 machine uses about 55% while summoned. Dismissed, it is as cheap as on the Mac.
+
 
 **How it differs from macOS**
 - **The overlay:** a layer surface on the `overlay` layer, namespace `mote` (for `layerrule`s), anchored to the edges of the focused monitor, below Waybar. Nothing sizes it from a "primary display" (Wayland has none).

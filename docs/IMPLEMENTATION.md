@@ -1799,16 +1799,17 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
   - chooses region mode when layer shell is there (`?clicks=region`), and doesn't poll the cursor then;
   - falls back to any monitor when there is no primary one;
   - treats failed global shortcut registration as non-fatal on Wayland;
-  - draws the tray icon light on Linux (the template image is black, and Linux trays don't tint it).
+  - draws the tray icon light on Linux (the template image is black, and Linux trays don't tint it);
+  - the self-test also prints whether the page loaded (its URL, ready state, bridge and IPC).
+- `desktop/measure.mjs` also runs on Linux: the app and its descendants from `/proc` (CPU time, PSS), plus a "dismissed" scenario.
   
   The macOS path is meant to be unchanged.
 
-**Verified:** the build, the self-test cycle, the surface geometry and layer, transparency (a screenshot), click-through by hand, the tray menu, and the tray icon showing in Waybar (a screenshot). By hand it behaves close to how it does on macOS.
+**Verified:** the build, the self-test cycle, the surface geometry and layer, transparency (a screenshot), click-through by hand, the tray menu, and the tray icon showing in Waybar (a screenshot). By hand it behaves close to how it does on macOS, and typing into Ask works. WebGL2 runs on the GPU. CPU and memory were measured (`docs/DESKTOP.md`): about 54% of a core summoned with WebGL, 0.3% dismissed.
 
 **Not verified:**
-- Typing into Ask since the keyboard-mode change.
-- Fullscreen and Hyprlock, WebGL, sound, CPU and battery.
+- Fullscreen and Hyprlock, sound, battery, and Hyprland's own compositing cost.
 - The macOS build after this change (no Mac here).
 
-**Next smallest step:** check Ask by hand, then a CPU measurement summoned and dismissed.
+**Next smallest step:** find where the 54% goes on this machine (per process, and Hyprland's share) before choosing between Tauri plus layer shell and the dedicated GTK host.
 

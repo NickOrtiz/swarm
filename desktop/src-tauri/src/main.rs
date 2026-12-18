@@ -454,6 +454,13 @@ fn main() {
                     let wait = |s| std::thread::sleep(Duration::from_secs(s));
                     wait(6);
                     println!("CHECK start shown={}", shown(&handle));
+                    // Did the page load, and is the bridge there? (A blank page still runs the sound check.)
+                    if let Some(w) = mote(&handle) {
+                        let _ = w.eval_with_callback(
+                            "JSON.stringify([location.href, document.readyState, !!window.__swarmDesktop, !!window.__TAURI_INTERNALS__])",
+                            |page| println!("CHECK page [url, ready, bridge, ipc]: {page}"),
+                        );
+                    }
                     // Can sound start without a click? (A fresh audio context reports "running" if so.)
                     if let Some(w) = mote(&handle) {
                         let _ = w.eval("window.__soundCheck = new AudioContext(); window.__soundCheck.resume()");

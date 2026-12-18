@@ -230,15 +230,17 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Typing into Ask | ❌ at first (keyboard mode *none*); changed to *on demand* |
 | Tray in Waybar | ✅ menu works; the icon was invisible at first (a black macOS template image on a black bar), now drawn light on Linux |
 | Over fullscreen windows and Hyprlock | ⏳ |
-| WebGL works | ⏳ (Mote draws, renderer not yet confirmed) |
+| WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
 | Sound | ⏳ needs `gst-plugins-good` |
-| CPU, memory, battery: summoned, wandering, dismissed, asleep | ⏳ |
-| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up |
+| CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC: WebGL about 54% of a core idle and 57% wandering, 0.3% dismissed; Canvas 2D about 80% (table in `docs/DESKTOP.md`) |
+| Battery; asleep; Hyprland's own compositing cost | ⏳ |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: 54% is high for a companion on 2015 hardware |
 
 **Learned:**
 - The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
 - A fixed window size from the builder overrides the anchors (the surface hung 16 px off the screen), so on Linux the builder sets none.
 - Linux trays don't tint template images, so the tray icon is recoloured light there.
+- A release build needs the Tauri CLI (`pnpm desktop:build --no-bundle`). A plain `cargo build --release` doesn't embed the pages, and its overlay is empty (an early measurement of 0.1% CPU summoned was this).
 - Global shortcuts fail on Wayland, as expected; L2's control socket replaces them.
 
 ## Decisions (all approved, 2026-12-17)
