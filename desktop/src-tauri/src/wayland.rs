@@ -24,6 +24,12 @@ const EDGE_TOP: c_int = 2;
 const EDGE_BOTTOM: c_int = 3;
 /// The surface gets the keyboard when clicked (Ask's text box) and gives it back when you click elsewhere.
 const KEYBOARD_ON_DEMAND: c_int = 2;
+/// The surface is a strip along the top, not the whole screen: on Linux most of the overlay's CPU
+/// (WebKitGTK presenting each frame into the GTK 3 window, and Hyprland compositing it) grows with
+/// its area (docs/spikes/LINUX.md, "Where the CPU goes"). Everything the companion page shows lives
+/// in it: Mote's canvas is 260 px tall, and the panel below Mote ends by about 405 px at its tallest
+/// (chips, a full reply and Ask; src/companion/companion.css). Logical px.
+pub const STRIP_HEIGHT: i32 = 420;
 
 #[link(name = "gtk-layer-shell")]
 extern "C" {
@@ -51,8 +57,8 @@ pub fn supported() -> bool {
 }
 
 /// Make the (hidden, not yet shown) overlay a layer surface: the `overlay` layer of the focused
-/// monitor, anchored to every edge, inside other surfaces' exclusive zones (below Waybar, as on macOS
-/// it sits below the menu bar), taking the keyboard only when clicked (so Ask can be typed into).
+/// monitor, a strip anchored to the top and both sides, STRIP_HEIGHT tall, inside other surfaces'
+/// exclusive zones (below Waybar, as on macOS it sits below the menu bar), taking the keyboard only when clicked (so Ask can be typed into).
 /// Clicks pass through until the page says otherwise. The layer namespace is `mote`, for Hyprland
 /// `layerrule`s.
 pub fn make_overlay(window: &WebviewWindow) -> tauri::Result<()> {
@@ -67,13 +73,16 @@ pub fn make_overlay(window: &WebviewWindow) -> tauri::Result<()> {
     unsafe {
         gtk_layer_init_for_window(ptr);
         gtk_layer_set_layer(ptr, LAYER_OVERLAY);
-        for edge in [EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_BOTTOM] {
+        for edge in [EDGE_LEFT, EDGE_RIGHT, EDGE_TOP] {
             gtk_layer_set_anchor(ptr, edge, 1);
         }
+        gtk_layer_set_anchor(ptr, EDGE_BOTTOM, 0);
         gtk_layer_set_exclusive_zone(ptr, 0);
         gtk_layer_set_keyboard_mode(ptr, KEYBOARD_ON_DEMAND);
         gtk_layer_set_namespace(ptr, name_space.as_ptr());
     }
+    // Width comes from the left and right anchors; the height is ours.
+    gtk_window.set_size_request(-1, STRIP_HEIGHT);
     apply_region(&gtk_window, &[]);
     Ok(())
 }

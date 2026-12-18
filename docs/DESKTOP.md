@@ -93,22 +93,27 @@ rustup default stable
 - **The app:** `pnpm desktop:build --no-bundle` builds `desktop/src-tauri/target/release/mote-desktop`. The bundle target, `app`, is macOS-only.
   - Build it through the Tauri CLI like this, not with a plain `cargo build --release`. Without the CLI the web pages aren't embedded: the overlay shows up empty, and the page says `asset not found: companion.html`.
 
-**CPU and memory** (release build, `node desktop/measure.mjs "" 3`, medians of 3, on AC power, 2026-12-17):
+**CPU and memory** (release build, `node desktop/measure.mjs "" 3`, medians of 3, on AC power, 2026-12-17). With the 420 px top strip (now), and the full-screen overlay it replaced:
 
-| | WebGL | Canvas 2D |
-|---|---|---|
-| Summoned, idle | 53.9% CPU, 312 MB | 80.7%, 337 MB |
-| Summoned, wandering | 56.7%, 325 MB | 79.7%, 336 MB |
-| Dismissed | 0.3%, 253 MB | 0.3%, 239 MB |
+| | WebGL, strip (now) | Canvas 2D, strip | WebGL, full screen (before) | Canvas 2D, full screen |
+|---|---|---|---|---|
+| Summoned, idle | 45.4% CPU, 311 MB | 71.2%, 331 MB | 53.9%, 312 MB | 80.7%, 337 MB |
+| Summoned, wandering | 39.2%, 303 MB | 70.5%, 327 MB | 56.7%, 325 MB | 79.7%, 336 MB |
+| Dismissed | 0.3%, 254 MB | 0.3%, 238 MB | 0.3%, 253 MB | 0.3%, 239 MB |
+
+- **Spread between runs:** wandering with WebGL ranged 38–45% across runs.
+- **A lost run:** one strip run measured 0.2% "summoned", because Mote never came out. `MOTE_SUMMON` summons at a fixed 5 s after launch, and when the page hasn't loaded by then, the command is lost. The median excludes it. This affects measuring only: summoning from the tray happens long after the page has loaded.
 
 - **What's counted:** CPU is a percentage of one core for the app and every process it started (WebKitGTK's web and network processes). Memory is their PSS.
 - **WebGL runs on the GPU:** the web process has the Iris 6100's render node open. WebKit reports the renderer only as "Apple GPU".
 - **Not counted:** Hyprland's own cost of compositing a full-screen transparent surface every frame.
-- **Compared with macOS:** the 2020 Intel MacBook used about 30% with WebGL. This 2015 machine uses about 55% while summoned. Dismissed, it is as cheap as on the Mac.
+- **Compared with macOS:** the 2020 Intel MacBook used about 30% with WebGL. This 2015 machine uses about 40–45% while summoned with the strip, plus about 5.5% in Hyprland. Dismissed, it is as cheap as on the Mac.
 
 
 **How it differs from macOS**
-- **The overlay:** a layer surface on the `overlay` layer, namespace `mote` (for `layerrule`s), anchored to the edges of the focused monitor, below Waybar. Nothing sizes it from a "primary display" (Wayland has none).
+- **The overlay:** a layer surface on the `overlay` layer, namespace `mote` (for `layerrule`s), on the focused monitor below Waybar. Nothing sizes it from a "primary display" (Wayland has none).
+  - It's a strip along the top, 420 px tall, not the whole screen. Mote and everything it shows live there: its canvas is 260 px tall, and its panel ends by about 360 px at its tallest.
+  - The strip is for CPU: on Linux the overlay's cost grows with its area (`docs/spikes/LINUX.md`, "Where the CPU goes").
 - **Click-through:** by input region (`?clicks=region`). Only Mote and its visible controls take clicks; the shell never polls the cursor.
 - **The keyboard:** *on demand*. The surface takes the keyboard when you click into it (Ask's text box) and gives it back when you click elsewhere.
 - **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Use the tray menu for now. Hyprland bindings come with L2's control socket.

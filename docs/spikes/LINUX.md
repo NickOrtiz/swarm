@@ -232,9 +232,9 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Over fullscreen windows and Hyprlock | ⏳ |
 | WebGL works | ✅ WebGL2, on the GPU (the web process has the Iris 6100's render node open) |
 | Sound | ⏳ needs `gst-plugins-good` |
-| CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC: WebGL about 54% of a core idle and 57% wandering, 0.3% dismissed; Canvas 2D about 80% (table in `docs/DESKTOP.md`) |
+| CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
 | Battery; asleep; Hyprland's own compositing cost | ⏳ |
-| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: about 68% including Hyprland, and most of it scales with the surface's area (see "Where the CPU goes") |
+| **Decision:** Tauri plus layer shell, or the dedicated GTK host | so far Tauri plus layer shell holds up. CPU while summoned is the open question: about 54% of a core including Hyprland with the top strip (68% full screen). The rest is mostly the web process's fixed ~20% and the canvas's size (see "Where the CPU goes") |
 
 **Learned:**
 - The `gtk-layer-shell` crate (gtk 0.18) can't link alongside Tauri's gtk 0.19, so the shell declares the few C functions it uses.
@@ -249,7 +249,8 @@ Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samp
 
 | Overlay surface (logical px) | App main thread (WebKitGTK UI side) | Web process | Hyprland | Total |
 |---|---|---|---|---|
-| Full screen, 1280×784 (now) | 32% | 27% | 8.5% | ≈68% |
+| Full screen, 1280×784 (before) | 32% | 27% | 8.5% | ≈68% |
+| **Top strip, 1280×420 (now)** | 19% | 26% | 8.7% | **≈54%** |
 | 640×400, top right (experiment) | 11% | 20% | 7% | ≈38% |
 | 320×200, top right (experiment) | 8% | 19% | 6.4% | ≈34% |
 
@@ -265,10 +266,12 @@ Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samp
 - **Dismissed:** 0.1% for the app, and Hyprland back to its baseline.
 - **Not yet profiled at the function level:** `perf` isn't installed. The cause inside the UI thread (most likely the GTK 3 path copying each frame through the CPU) is inferred from the size experiment.
 
-**Proposal (not built; it changes the overlay's shape, so it needs the director's approval):**
+**Proposal** (the director approved the top strip, 2026-12-17; it's built):
 - Make the layer surface only as big as Mote needs, not the whole screen. Layer-shell margins can move it cheaply.
-- **Simplest:** a strip along the top, where Mote lives and wanders (full width, about 400 px tall). That's about half the area: roughly a 25% saving, with no change to how the page places Mote.
-- **Biggest saving:** a box that follows Mote (about 640×400, moved by margins as it wanders). That needs the page to report where it wants the box, and to translate between screen and surface coordinates. It touches the L0 bridge contract and M9.2's perches.
+- **Simplest, now built:** a strip along the top, where Mote lives and wanders (full width, 420 px tall). The page is unchanged.
+  - The app's main thread fell from 32% to 19%. The total fell from ≈68% to ≈54%, counting Hyprland.
+  - The web process and Hyprland stayed the same: Mote's canvas is 1280×260 either way. In the 640×400 test the canvas itself was smaller too.
+- **Biggest saving, not built:** a box that follows Mote (about 640×400, moved by margins as it wanders). That needs the page to report where it wants the box, and to translate between screen and surface coordinates. It touches the L0 bridge contract and M9.2's perches.
 - Either way, the fixed ~19% in the web process stays. Lowering it is a separate question: frame rate while idle, and the simulation's cost.
 
 ## Decisions (all approved, 2026-12-17)

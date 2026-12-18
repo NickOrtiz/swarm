@@ -1813,5 +1813,11 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 
 **Where the CPU goes:** about 68% of a core summoned, counting Hyprland, and most of it scales with the overlay's area. A 640×400 surface measured ≈38% (an experiment, not kept). Details: `docs/spikes/LINUX.md`, "Where the CPU goes".
 
-**Next smallest step:** the director's decision on the surface-size proposal there.
+**The top strip** (director-approved, 2026-12-17):
+- The layer surface is a 420 px strip anchored to the top and both sides (`STRIP_HEIGHT` in `wayland.rs`), no longer the whole screen. The page is unchanged.
+- Its tallest panel (every chip, a full reply and Ask, forced on screen in the debug build) ends at 358 px, and a screenshot shows nothing clipped.
+- CPU summoned with WebGL went from 54% to 45% idle, and from 57% to 39–45% wandering (`measure.mjs`). Counting Hyprland, the total went from ≈68% to ≈54%.
+- Known: `MOTE_SUMMON` can be lost if the page hasn't loaded 5 s after launch (seen once in 9 runs). This affects measuring only.
+
+**Next smallest step:** behaviour over fullscreen windows and Hyprlock, and sound (needs `gst-plugins-good`). Then the L1 decision, or L2 (the control socket for Hyprland bindings).
 
