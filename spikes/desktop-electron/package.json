@@ -1,0 +1,15 @@
+{
+  "name": "swarm-desktop-spike-electron",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Throwaway M9.1 spike: the companion view in an Electron menu bar shell (docs/spikes/DESKTOP.md).",
+  "main": "main.cjs",
+  "scripts": {
+    "helper": "xcrun swiftc -O native/windows.swift -o bin/windows",
+    "start": "electron .",
+    "probe": "electron . --probe"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1"
+  }
+}

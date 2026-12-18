@@ -1,0 +1,18 @@
+{
+  "identifier": "default",
+  "description": "The companion page (served by the dev server) may call the spike's two commands.",
+  "windows": [
+    "mote"
+  ],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:5173/*",
+      "http://localhost:5173/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "allow-over-mote",
+    "allow-probe-result"
+  ]
+}
