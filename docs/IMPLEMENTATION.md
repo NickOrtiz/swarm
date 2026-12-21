@@ -1889,3 +1889,36 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
 
 **L1 decision (director, 2026-12-17): Tauri plus layer shell.** Reasons and costs: `docs/spikes/LINUX.md`, "L1 decision". Suspend and resume carry into L2. Before merging: the macOS check in `docs/DESKTOP.md`.
 
+
+## M9.3 artificial life, slice 1: drives and scored habits (2026-12-21, branch `m9.3-artificial-life`)
+
+`COMPANIONSHIP.md` §B, items 5–11 and 14 (director-approved 2026-12-16). The Laboratory display (item 13) is slice 2.
+
+- **`src/core/autonomy.ts`** (shared core, pure, no character code): three drives, novelty memory, scoring, and the plain "why this habit" line.
+  - **Energy:** by daypart (morning 0.6, day 0.55, evening 0.45, night 0.3, none 0.5), minus fatigue from habits in the last hour (0.004 per second performed, halving every 10 minutes). Scales the habit rate from 0.6× (energy 0) to 1.4× (energy 1), so 0.5 keeps the old rate.
+  - **Boredom:** half time with nothing happening (full at 5 minutes), half repetition among the last 6 habits. Raises the weight of novelty.
+  - **Social:** time since the owner's last interaction (full at 10 minutes). A habit's social weight is clamped to attention-seeking / 100 (Mote: ±0.2), the bible's cap.
+  - **Score** = context fit (0.5 if the habit has a `when` that matches) + drive influence (weights × centred drives) + novelty (1 − e^(−time since played / 10 min), × (1 + boredom)) − interruption cost (only habits marked `interruptible: false`, none yet).
+  - **Selection:** one roll decides *whether* (as before, the eligible habits' chances, scaled by energy). A second roll on its own seeded stream decides *which*, by chance × e^(1.5 × score). No back-to-back repeats, and at most 12 plays of a habit in any hour (rare habits: 2).
+- **Habit fields added** (item 11, only these): `drives`, `noveltyDecayMs`, `interruptible`.
+- **Mote's drive weights** (first guesses, `definition.ts`): zoomies energy +0.8 and boredom +0.4; stray particle boredom +0.3; escape boredom +0.5 and energy +0.3; juggle boredom +0.6 and social +0.2; doze energy −0.8; constellation energy −0.3; sunbathe energy −0.4.
+- **Runtime:** `snapshot().autonomy` gives the drives and the last choice (every habit's score parts, any block, and the why line), for the Laboratory. Requested habits (`habit.trigger`) count toward novelty and caps too. Arbitration is unchanged: habits still play only while idle, which is the "autonomous play" layer below music in `BEHAVIORS.md`.
+
+**What changes on screen** (8 awake hours in winter, seeds 7 and 8, `setStayAwake`):
+
+| | Before | After |
+|---|---|---|
+| Habits per awake hour | 83 | about 50 |
+| Back-to-back repeats | about 230 | 0 |
+| Stray particle + zoomies | about 80% | about 45% |
+| Snowman + snowflake | about 11% | about 38% |
+
+Calmer and more varied. Most of the drop comes from the hourly cap: stray particle and zoomies used to win the roll most of the time. With them capped, the roll lands more often on habits with smaller chances. In a browser tab Mote still dozes after 3 minutes without you, so there you'll notice the variety more than the rate. If it now feels too quiet, raise `maxPerHour` or the energy range.
+
+**Verified:** `tests/autonomy.test.ts` (9 tests): energy, boredom and novelty behave as described; the social cap; the same seed gives an identical 8-hour sequence and another seed doesn't; no back-to-back repeats, the hourly caps hold, and at least 3 different habits in any run of 8; every eligible habit plays during the day; focus, sleep and privacy stop allow no habits for an hour; a poke interrupts a habit at once. `pnpm check`: 56 files, 667 tests.
+
+**Not done / limits:**
+- **Quiet mode doesn't exist yet** in the runtime or the companion, though the gate names it. When it's built it has to block autonomous habits like focus does.
+- Social has no habit that uses it much yet. Its real job, drifting nearer or keeping away, belongs to wandering (`src/spatial/roam.ts`), which doesn't read drives yet.
+- The weights, rates and caps are guesses until the Laboratory sliders (slice 2) and the 7-day log tune them.
+- The four proposed gags (item 17) aren't built.

@@ -1,6 +1,7 @@
 import type { HabitWhen } from './context';
 import type { SymbolId } from './requests';
 import type { HumorFrequency } from './events';
+import type { DriveId } from './autonomy';
 
 /**
  * Data a character supplies to the shared runtime. It is versioned,
@@ -82,6 +83,15 @@ export interface AmbientHabit {
   rare?: boolean;
   /** Only eligible in matching ambient context (season, holiday, weather, time of day). */
   when?: HabitWhen;
+  /**
+   * How each drive sways this habit (-1..1, M9.3). Positive: more likely when the drive is high.
+   * Social is capped by the attention-seeking trait.
+   */
+  drives?: Partial<Record<DriveId, number>>;
+  /** How long until it feels fresh again after playing (default in `DEFAULT_AUTONOMY`). */
+  noveltyDecayMs?: number;
+  /** False: costs more to start right after the owner interacted. Interaction still interrupts it. */
+  interruptible?: boolean;
 }
 
 export interface GagDefinition {
