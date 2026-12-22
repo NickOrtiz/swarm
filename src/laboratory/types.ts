@@ -1,4 +1,4 @@
-import type { HumorFrequency, InputEvent, RuntimeSnapshot, Scenario, TimedEvent, TraceEntry } from '../core';
+import type { AutonomyReport, HumorFrequency, InputEvent, RuntimeSnapshot, Scenario, SimulationReport, TimedEvent, TraceEntry } from '../core';
 
 /**
  * What the Laboratory needs from the running world. The composition root
@@ -74,6 +74,10 @@ export interface LabWorld {
   readonly controls: ReadonlyArray<LabControl>;
 
   snapshot(): RuntimeSnapshot;
+  /** Artificial life (M9.3): drives, every habit's standing and the last choice. */
+  autonomy(): AutonomyReport;
+  /** Fast-forward a headless copy for some hours with the current tuning; the live world is untouched. */
+  simulateAutonomy(hours: number): SimulationReport;
   fps(): number;
   dispatch(event: InputEvent): void;
   setHumor(f: HumorFrequency): void;

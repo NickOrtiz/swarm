@@ -182,3 +182,15 @@ button.link { background: none; border: none; color: var(--accent); padding: 0 4
 .convo-list li.guest .text { border-left: 2px solid rgba(232, 34, 30, 0.6); padding-left: 6px; }
 .convo-list li.guest-void .who { color: #f2c48a; }
 .convo-list li.guest-void .text { border-left-color: rgba(242, 196, 138, 0.6); }
+
+/* Artificial life (M9.3) */
+.drive-name { display: inline-block; min-width: 5.5em; color: var(--muted); }
+.lab-section meter { width: 10em; }
+.life-scroll { overflow-x: auto; }
+.life-table { width: 100%; border-collapse: collapse; font-size: 11px; white-space: nowrap; }
+.life-table caption { text-align: left; white-space: normal; }
+.life-table th, .life-table td { text-align: left; padding: 1px 5px 1px 0; }
+.life-table td.mono { text-align: right; }
+.lab-section pre.trace { overflow-x: auto; }
+.life-table thead th { color: var(--muted); font-weight: normal; }
+.life-table tr:not(.life-ready) { opacity: 0.55; }

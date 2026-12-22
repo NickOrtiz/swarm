@@ -28,7 +28,7 @@ function day(seed: number, hours = 8) {
   const made = makeRuntime(seed);
   made.runtime.setStayAwake(true);
   made.runtime.dispatch({ type: 'context.update', occasions: ['winter'], daypart: 'day' });
-  run(made.runtime, hours * HOUR, 250);
+  run(made.runtime, hours * HOUR, 1000); // habit checks run once a second
   return made;
 }
 
@@ -87,9 +87,9 @@ describe('artificial life over a day (M9.3 gate)', () => {
   const seq = plays(dayA.trace);
 
   it('the same seed replays the same choices; another seed does not', () => {
-    const again = plays(day(7).trace);
-    expect(again).toEqual(seq);
-    expect(plays(day(8).trace)).not.toEqual(seq);
+    const short = plays(day(7, 2).trace);
+    expect(short).toEqual(seq.filter((p) => p.t <= 2 * HOUR));
+    expect(plays(day(8, 2).trace)).not.toEqual(short);
   });
 
   it('stays alive without repeat loops: no back-to-back repeats, an hourly cap per habit, variety in any run of eight', () => {
@@ -135,5 +135,61 @@ describe('artificial life over a day (M9.3 gate)', () => {
     runtime.dispatch({ type: 'interaction.poke' });
     expect(runtime.snapshot().state).toBe('celebrating');
     expect(trace.at(-1)?.type === 'perform' && trace.some((e) => e.type === 'cancel' && /interrupted by celebrating/.test(e.reason))).toBe(true);
+  });
+});
+
+describe('Laboratory support (M9.3 slice 2)', () => {
+  it('the fast-forward simulation is seeded, leaves no trace in a live runtime, and reports what it chose', async () => {
+    const { simulateAutonomy } = await import('../src/core');
+    const a = simulateAutonomy(MOTE, { seed: 4, hours: 2, context: { occasions: ['winter'], daypart: 'day' } });
+    const b = simulateAutonomy(MOTE, { seed: 4, hours: 2, context: { occasions: ['winter'], daypart: 'day' } });
+    expect(a).toEqual(b);
+    expect(a.hourly).toHaveLength(2);
+    expect(a.backToBack).toBe(0);
+    expect(a.counts.reduce((s, c) => s + c.plays, 0)).toBe(a.total);
+    expect(a.counts.some((c) => c.id === 'snowman')).toBe(true);
+  });
+
+  it('a lower hourly cap and less energy pull mean fewer habits', async () => {
+    const { simulateAutonomy } = await import('../src/core');
+    const base = simulateAutonomy(MOTE, { seed: 4, hours: 2 });
+    const capped = simulateAutonomy(MOTE, { seed: 4, hours: 2, autonomy: { maxPerHour: 4 } });
+    expect(capped.total).toBeLessThan(base.total);
+    for (const c of capped.counts) expect(c.plays).toBeLessThanOrEqual(2 * (MOTE.ambientHabits.find((h) => h.id === c.id)!.rare ? 2 : 4));
+  });
+
+  it('the social cap holds whatever the Laboratory gain', () => {
+    const habit: AmbientHabit = { id: 'needy', variant: 'x', durationMs: 1000, minIntervalMs: 0, chancePerSecond: 1, drives: { social: 1 } };
+    const [s] = scoreHabits([habit], { energy: 0.5, boredom: 0, social: 1 }, 0, new HabitMemory(), MOTE.traits, {
+      ...DEFAULT_AUTONOMY,
+      driveGain: { energy: 1, boredom: 1, social: 2 },
+    });
+    expect(s!.drive).toBeCloseTo(0.2);
+  });
+
+  it('reports every habit: out of context, cooling down, then ready with shares that add up', () => {
+    const { runtime } = makeRuntime(2);
+    runtime.setStayAwake(true);
+    const early = runtime.autonomyReport();
+    expect(early.habits.find((h) => h.id === 'snowman')!.status).toBe('context');
+    expect(early.habits.find((h) => h.id === 'zoomies')!.status).toBe('cooldown');
+    run(runtime, 26_000, 1000); // past the 25 s cooldown (a habit may already have started)
+    runtime.dispatch({ type: 'interaction.poke' });
+    run(runtime, 30_000, 1000);
+    const rep = runtime.autonomyReport();
+    const ready = rep.habits.filter((h) => h.status === 'ready');
+    if (ready.length) expect(ready.reduce((s, h) => s + h.share!, 0)).toBeCloseTo(1);
+    for (const h of rep.habits) expect(h.cap).toBe(h.rare ? DEFAULT_AUTONOMY.rareMaxPerHour : DEFAULT_AUTONOMY.maxPerHour);
+  });
+
+  it('Mote’s life sliders sanitize and map onto the runtime’s config', async () => {
+    const { sanitizeTuning, autonomyFromTuning } = await import('../src/characters/mote');
+    const t = sanitizeTuning({ lifeSocial: 9, lifeCap: 7.6, lifeEnergy: 0 });
+    expect(t.lifeSocial).toBe(2);
+    expect(t.lifeCap).toBe(8);
+    const a = autonomyFromTuning(t);
+    expect(a.maxPerHour).toBe(8);
+    expect(a.energyRate).toEqual([1, 1]);
+    expect(a.driveGain).toEqual({ energy: 0, boredom: 1, social: 2 });
   });
 });

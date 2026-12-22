@@ -41,6 +41,8 @@ export interface AutonomyConfig {
   noveltyWeight: number;
   /** Cost of starting an uninterruptible habit right after the owner interacted. */
   interruptCost: number;
+  /** Laboratory gain on each drive's influence (1 = as the habits define it). Social stays capped. */
+  driveGain: Record<DriveId, number>;
   /** How strongly the score sways the draw. */
   sharpness: number;
   /** No habit plays more often than this in any hour. */
@@ -60,6 +62,7 @@ export const DEFAULT_AUTONOMY: AutonomyConfig = {
   fitWeight: 0.5,
   noveltyWeight: 1,
   interruptCost: 1,
+  driveGain: { energy: 1, boredom: 1, social: 1 },
   sharpness: 1.5,
   maxPerHour: 12,
   rareMaxPerHour: 2,
@@ -178,8 +181,9 @@ export function scoreHabits(
       const w = h.drives?.[d];
       if (!w) continue;
       const limit = driveWeightLimit(d, traits);
-      // Centred: a neutral drive (0.5) adds nothing.
-      drive += Math.max(-limit, Math.min(limit, w)) * (drives[d] - 0.5) * 2;
+      // Energy is centred (lively and sleepy both pull); boredom and social only pull when present.
+      const level = d === 'energy' ? (drives[d] - 0.5) * 2 : drives[d];
+      drive += Math.max(-limit, Math.min(limit, w * config.driveGain[d])) * level;
     }
     const lastAt = memory.lastPlayedAt(h.id);
     const decay = h.noveltyDecayMs ?? config.noveltyDecayMs;
@@ -232,4 +236,39 @@ function moodWords(d: Drives): string {
   if (d.boredom >= 0.6) words.push('restless');
   if (d.social >= 0.8) words.push('on its own a while');
   return words.join(', ');
+}
+
+/** One habit's standing right now, for the Laboratory. */
+export interface HabitStanding {
+  id: string;
+  rare: boolean;
+  /** Why it can't happen now: wrong season/weather, still cooling down, or a score block. */
+  status: 'ready' | 'context' | 'cooldown' | 'repeat' | 'hourly cap';
+  /** Until the cooldown ends. */
+  readyInMs?: number;
+  playsThisHour: number;
+  cap: number;
+  /** Only for habits past their cooldown and in context. */
+  score?: HabitScore;
+  /** Share of the next pick among ready habits (0..1). */
+  share?: number;
+}
+
+export interface AutonomyReport {
+  drives: Drives;
+  /** Habit-rate multiplier from energy. */
+  rate: number;
+  habits: HabitStanding[];
+  lastChoice: AutonomyChoice | null;
+}
+
+export interface SimulationReport {
+  hours: number;
+  total: number;
+  perHour: number;
+  backToBack: number;
+  /** Plays per habit, most first. */
+  counts: Array<{ id: string; plays: number }>;
+  /** Drives at the end of each simulated hour. */
+  hourly: Drives[];
 }

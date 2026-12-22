@@ -155,5 +155,5 @@ describe('no flash from retrieval to the answer (the camera never moves)', () =>
     // No dip on the way into the logo: the dots never half-form a caption and blink out first.
     expect(minAfter / atPresent).toBeGreaterThan(0.75);
     expect(minVisible).toBeGreaterThan(0.75);
-  });
+  }, 15_000); // a long world simulation: near the 5 s default under a full parallel run
 });

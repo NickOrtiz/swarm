@@ -138,6 +138,99 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     h('div', { class: 'row' }, h('span', {}, 'Speed'), speed, btn('Step frame', () => world.stepFrame())),
   );
 
+  // ── artificial life (M9.3) ───────────────────────────────────────────────
+  const driveRows = (['energy', 'boredom', 'social'] as const).map((d) => {
+    const meter = h('meter', { min: 0, max: 1, low: 0.35, high: 0.6, optimum: 0.5, 'aria-label': `${d} drive` });
+    const out = h('output', { class: 'mono' });
+    return { d, meter, out, row: h('div', { class: 'row' }, h('span', { class: 'drive-name' }, d), meter, out) };
+  });
+  const lifeRate = h('p', { class: 'sub mono' });
+  const lifeWhy = h('p', { class: 'msg', role: 'status' });
+  const lifeBody = h('tbody', {});
+  const lifeHidden = h('p', { class: 'sub' });
+  const simOut = h('pre', { class: 'trace', 'aria-live': 'polite' });
+  const simulate = (hours: number) => () => {
+    const r = world.simulateAutonomy(hours);
+    const end = r.hourly.at(-1);
+    simOut.textContent = [
+      `${hours} h awake and alone (seed ${world.seed}, current tuning and context; the live world is untouched)`,
+      `${r.total} habits · ${r.perHour.toFixed(1)} an hour · back-to-back repeats: ${r.backToBack}`,
+      ...r.counts.map((c) => `  ${c.id.padEnd(16)} ${String(c.plays).padStart(4)}  ${((100 * c.plays) / Math.max(1, r.total)).toFixed(0).padStart(3)}%`),
+      end ? `drives at the end: energy ${end.energy.toFixed(2)} · boredom ${end.boredom.toFixed(2)} · social ${end.social.toFixed(2)}` : '',
+    ].join('\n');
+  };
+  const life = section(
+    'Artificial life (M9.3)',
+    h('p', { class: 'sub' }, 'Drives are short-lived moods that nudge which habit comes next; they never change the traits. Tune the pulls with the “Life ·” sliders under Tuning; presets save them.'),
+    ...driveRows.map((x) => x.row),
+    lifeRate,
+    lifeWhy,
+    h(
+      'div',
+      { class: 'life-scroll' },
+      h(
+      'table',
+      { class: 'life-table' },
+      h('caption', { class: 'sub' }, 'Habits in context now: status, share of the next pick, score parts'),
+      h(
+        'thead',
+        {},
+        h(
+          'tr',
+          {},
+          ...[
+            ['habit', 'habit (* rare)'],
+            ['now', 'status'],
+            ['pick', 'share of the next pick'],
+            ['fit', 'context fit'],
+            ['mood', 'drive influence'],
+            ['new', 'novelty'],
+            ['cost', 'interruption cost'],
+            ['/h', 'plays this hour / cap'],
+          ].map(([c, title]) => h('th', { scope: 'col', title }, c)),
+        ),
+      ),
+      lifeBody,
+      ),
+    ),
+    lifeHidden,
+    h('div', { class: 'grid-buttons' }, btn('Fast-forward 1 h', simulate(1)), btn('Fast-forward 8 h', simulate(8))),
+    simOut,
+  );
+  const moodWord = (d: string, v: number) =>
+    d === 'energy' ? (v >= 0.6 ? 'lively' : v <= 0.35 ? 'sleepy' : 'steady') : d === 'boredom' ? (v >= 0.6 ? 'restless' : v <= 0.2 ? 'content' : 'mild') : v >= 0.8 ? 'alone a while' : v <= 0.2 ? 'just saw you' : 'some time';
+  const refreshLife = () => {
+    const rep = world.autonomy();
+    for (const { d, meter, out } of driveRows) {
+      meter.value = rep.drives[d];
+      out.value = `${rep.drives[d].toFixed(2)} ${moodWord(d, rep.drives[d])}`;
+    }
+    lifeRate.textContent = `habit rate ×${rep.rate.toFixed(2)} (from energy)`;
+    const c = rep.lastChoice;
+    lifeWhy.textContent = c ? `Last: ${c.habitId} at ${(c.at / 1000).toFixed(0)} s — ${c.why}.` : 'No habit chosen on its own yet.';
+    const order = { ready: 0, cooldown: 1, repeat: 2, 'hourly cap': 3, context: 4 } as const;
+    const shown = rep.habits.filter((x) => x.status !== 'context').sort((a, b) => order[a.status] - order[b.status] || (b.share ?? 0) - (a.share ?? 0) || (b.score?.score ?? 0) - (a.score?.score ?? 0));
+    const n2 = (v: number | undefined) => (v === undefined ? '—' : v.toFixed(1));
+    lifeBody.replaceChildren(
+      ...shown.map((x) =>
+        h(
+          'tr',
+          { class: `life-${x.status.replace(' ', '-')}` },
+          h('th', { scope: 'row' }, `${x.id}${x.rare ? '*' : ''}`),
+          h('td', {}, x.status === 'cooldown' ? `wait ${Math.ceil((x.readyInMs ?? 0) / 1000)}s` : x.status === 'hourly cap' ? 'capped' : x.status),
+          h('td', { class: 'mono' }, x.share === undefined ? '—' : `${(x.share * 100).toFixed(0)}%`),
+          h('td', { class: 'mono' }, n2(x.score?.fit)),
+          h('td', { class: 'mono' }, n2(x.score?.drive)),
+          h('td', { class: 'mono' }, n2(x.score?.novelty)),
+          h('td', { class: 'mono' }, n2(x.score?.cost)),
+          h('td', { class: 'mono' }, `${x.playsThisHour}/${x.cap}`),
+        ),
+      ),
+    );
+    const hidden = rep.habits.length - shown.length;
+    lifeHidden.textContent = hidden ? `${hidden} more wait for another season, weather or time of day.` : '';
+  };
+
   // ── presets ──────────────────────────────────────────────────────────────
   const presetSel = h('select', { 'aria-label': 'Preset' });
   const presetName = h('input', { type: 'text', placeholder: 'New preset name', maxlength: 48, 'aria-label': 'New preset name' });
@@ -569,6 +662,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     status,
     triggers,
     tuning,
+    life,
     knowledge,
     stage,
     iris,
@@ -585,6 +679,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
 
   const refresh = () => {
     refreshKnowledge();
+    refreshLife();
     refreshGallery();
     const s = world.snapshot();
     stState.value = s.state;

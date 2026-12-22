@@ -1,6 +1,6 @@
 import type { AmbientHabit, CharacterDefinition, GagDefinition, GuestDefinition } from './character';
 import type { RequestVia } from './events';
-import { computeDrives, DEFAULT_AUTONOMY, energyRate, explainChoice, HabitMemory, pickWeighted, scoreHabits, type AutonomyChoice, type AutonomyConfig, type Drives } from './autonomy';
+import { computeDrives, DEFAULT_AUTONOMY, energyRate, explainChoice, HabitMemory, pickWeighted, scoreHabits, type AutonomyChoice, type AutonomyConfig, type AutonomyReport, type Drives, type HabitStanding } from './autonomy';
 import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } from './context';
 import type { IntentSink } from './embodiment';
 import type { GameId, GameMoment, HumorFrequency, InputEvent } from './events';
@@ -149,7 +149,7 @@ export class CharacterRuntime {
   private stayAwake = false;
   private lastAmbientAt = 0;
   private nextAmbientCheckAt = AMBIENT_CHECK_MS;
-  private readonly autonomy: AutonomyConfig;
+  private autonomy: AutonomyConfig;
   private readonly habitMemory = new HabitMemory();
   /** Separate stream for which habit, so the "whether" rolls replay as before. */
   private readonly choiceRng: Rng;
@@ -618,6 +618,43 @@ export class CharacterRuntime {
       this.gagCooldownUntil.set(gag.id, this.now + gag.cooldownMs * mult);
     }
     if (this.state === 'playing' && this.current?.referenceId) this.settle('gag dismissed');
+  }
+
+  /** Laboratory tuning of artificial life; unspecified fields keep their current values. */
+  setAutonomy(config: Partial<AutonomyConfig>): void {
+    this.autonomy = { ...this.autonomy, ...config, driveGain: { ...this.autonomy.driveGain, ...config.driveGain } };
+  }
+
+  getAutonomy(): AutonomyConfig {
+    return { ...this.autonomy, driveGain: { ...this.autonomy.driveGain } };
+  }
+
+  /**
+   * Every habit's standing right now (M9.3 Laboratory): out of context, cooling down, blocked,
+   * or ready with its score and share of the next pick. Read-only: no rolls are used.
+   */
+  autonomyReport(): AutonomyReport {
+    const drives = this.drives();
+    const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
+    const recent = this.habitMemory.recent(this.now);
+    const inContext = this.character.ambientHabits.filter((h) => contextMatches(h.when, this.context));
+    const scores = new Map(scoreHabits(inContext, drives, this.now, this.habitMemory, this.character.traits, this.autonomy).map((s) => [s.id, s]));
+    const ready = (id: string) => since >= this.character.ambientHabits.find((h) => h.id === id)!.minIntervalMs;
+    const total = [...scores.values()].filter((s) => ready(s.id)).reduce((sum, s) => sum + s.weight, 0);
+    const habits: HabitStanding[] = this.character.ambientHabits.map((h) => {
+      const base = {
+        id: h.id,
+        rare: h.rare ?? false,
+        playsThisHour: recent.filter((p) => p.id === h.id).length,
+        cap: h.rare ? this.autonomy.rareMaxPerHour : this.autonomy.maxPerHour,
+      };
+      const score = scores.get(h.id);
+      if (!score) return { ...base, status: 'context' };
+      if (since < h.minIntervalMs) return { ...base, status: 'cooldown', readyInMs: h.minIntervalMs - since, score };
+      if (score.blocked) return { ...base, status: score.blocked, score };
+      return { ...base, status: 'ready', score, share: total > 0 ? score.weight / total : 0 };
+    });
+    return { drives, rate: energyRate(drives.energy, this.autonomy), habits, lastChoice: this.lastChoice };
   }
 
   private drives(): Drives {
