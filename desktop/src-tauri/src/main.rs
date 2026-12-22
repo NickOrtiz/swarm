@@ -19,6 +19,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ears;
+mod environment;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -49,6 +50,9 @@ struct Status {
     /// Quiet mode: company without initiative or sound.
     #[serde(default)]
     quiet: bool,
+    /// Perching on window edges (M9.2).
+    #[serde(default)]
+    perch: bool,
     voice: bool,
     captions: bool,
     /// Ears are turned on (the owner's setting) and whether they are listening right now.
@@ -63,6 +67,7 @@ struct Shell {
     toggle: MenuItem<Wry>,
     wander: CheckMenuItem<Wry>,
     quiet: CheckMenuItem<Wry>,
+    perch: CheckMenuItem<Wry>,
     voice: CheckMenuItem<Wry>,
     captions: CheckMenuItem<Wry>,
     ears: CheckMenuItem<Wry>,
@@ -174,6 +179,7 @@ fn screen_locked(app: &AppHandle, locked: bool) {
 
 fn hide(app: &AppHandle) {
     SHOWN.store(false, Ordering::Relaxed);
+    environment::stop(); // no window rectangles while Mote is away
     if let Some(w) = mote(app) {
         TAKING_CLICKS.store(false, Ordering::Relaxed);
         if REGION_CLICKS.load(Ordering::Relaxed) {
@@ -203,6 +209,7 @@ fn toggle(app: &AppHandle) {
 /// Everything stops at once, and the overlay goes away without waiting for the page.
 fn privacy_stop(app: &AppHandle) {
     ears::stop(); // the microphone closes now, not when the page gets round to it
+    environment::stop();
     command(app, "privacy-stop");
     hide(app);
 }
@@ -270,6 +277,7 @@ fn companion_status(app: AppHandle, status: Status) {
     });
     let _ = shell.wander.set_checked(status.wander);
     let _ = shell.quiet.set_checked(status.quiet);
+    let _ = shell.perch.set_checked(status.perch);
     let _ = shell.voice.set_checked(status.voice);
     let _ = shell.captions.set_checked(status.captions);
     let _ = shell.ears.set_checked(status.ears);
@@ -315,7 +323,7 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -375,6 +383,8 @@ fn main() {
             let stop_item = MenuItem::with_id(app, "stop", "Privacy stop", true, Some("Alt+Cmd+Shift+M"))?;
             let wander_item = CheckMenuItem::with_id(app, "wander", "Wander along the top", true, true, None::<&str>)?;
             let quiet_item = CheckMenuItem::with_id(app, "quiet", "Quiet", true, false, None::<&str>)?;
+            let perch_label = if environment::AVAILABLE { "Perch on window edges" } else { "Perch on window edges (needs macOS for now)" };
+            let perch_item = CheckMenuItem::with_id(app, "perch", perch_label, environment::AVAILABLE, false, None::<&str>)?;
             let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
             let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
             // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
@@ -389,6 +399,7 @@ fn main() {
                     &PredefinedMenuItem::separator(app)?,
                     &wander_item,
                     &quiet_item,
+                    &perch_item,
                     &voice_item,
                     &captions_item,
                     &ears_item,
@@ -403,6 +414,7 @@ fn main() {
                 toggle: toggle_item,
                 wander: wander_item,
                 quiet: quiet_item,
+                perch: perch_item,
                 voice: voice_item,
                 captions: captions_item,
                 ears: ears_item.clone(),
@@ -422,12 +434,14 @@ fn main() {
                         // Check items flip themselves when clicked; the page's status is the truth.
                         "wander" => command(app, if state(|s| s.wander) { "wander-off" } else { "wander-on" }),
                         "quiet" => command(app, if state(|s| s.quiet) { "quiet-off" } else { "quiet-on" }),
+                        "perch" => command(app, if state(|s| s.perch) { "perch-off" } else { "perch-on" }),
                         "voice" => command(app, if state(|s| s.voice) { "voice-off" } else { "voice-on" }),
                         "captions" => command(app, if state(|s| s.captions) { "captions-off" } else { "captions-on" }),
                         "ears" => command(app, if state(|s| s.ears) { "ears-off" } else { "ears-on" }),
                         "habitat" => open_habitat(app),
                         "quit" => {
                             ears::stop();
+                            environment::stop();
                             app.exit(0)
                         }
                         _ => {}
@@ -536,6 +550,29 @@ fn main() {
                         }
                         wait(3);
                         println!("CHECK {step} shown={}", shown(&handle));
+                    }
+                    // Perching (macOS): turn it on, check window rectangles reach the page and the canvas goes tall,
+                    // turn it off. (Whether Mote then hops is a hand check: it needs the page drawing.)
+                    if environment::AVAILABLE {
+                        command(&handle, "perch-on");
+                        wait(3);
+                        if let Some(w) = mote(&handle) {
+                            let _ = w.eval_with_callback(
+                                "JSON.stringify([document.documentElement.classList.contains('tall'), window.swarmCompanion.environment() && window.swarmCompanion.environment().occluders.length])",
+                                |v| println!("CHECK perch on [tall canvas, windows seen]: {v}"),
+                            );
+                        }
+                        wait(1);
+                        command(&handle, "perch-off");
+                        wait(2);
+                        if let Some(w) = mote(&handle) {
+                            let _ = w.eval_with_callback(
+                                "JSON.stringify([document.documentElement.classList.contains('tall'), window.swarmCompanion.environment()])",
+                                |v| println!("CHECK perch off [tall canvas, environment]: {v}"),
+                            );
+                        }
+                        println!("CHECK perch off helper running={}", environment::running());
+                        wait(1);
                     }
                     // Linux: a lock pauses drawing and an unlock brings Mote back. The lock itself is
                     // simulated here; the real signal (Hyprland's lock notifier) needs a person to unlock.

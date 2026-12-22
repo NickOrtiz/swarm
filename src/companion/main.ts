@@ -5,6 +5,9 @@ import { World } from '../app/world';
 import { pickFrameRate } from '../app/frame-rate';
 import { createRng, type RuntimeState } from '../core';
 import { DEFAULT_ROAM, Roam, type RoamOutput } from '../spatial/roam';
+import { DEFAULT_PERCH, PerchControl, type PerchOutput } from '../spatial/perch';
+import type { DesktopEnvironment } from '../spatial/environment';
+import { mountEnvDemo } from './env-demo';
 import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, MoteGlRenderer, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
 import { CanvasSurface, GlCanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
@@ -134,6 +137,39 @@ root.append(canvas, tools, dock, summonPill, stats, boundsBox, narration);
 setWander(wanderOn);
 setQuiet(storage.getItem(QUIET_KEY) === 'on');
 
+// ── perching (M9.2): on the top edges of things on screen, when the host gives a desktop ────────
+// The canvas is the top strip; while perching it covers the whole screen, Mote kept the same size.
+const STRIP_H = 260;
+const LANE_Y = STRIP_H / 2;
+const PERCH_KEY = 'swarm.companion.perch';
+const envDemo = params.get('env') === 'demo';
+// ?perch=quick: perching on, with fast timings for trying it out.
+const perchQuick = params.get('perch') === 'quick';
+let perchOn = envDemo || perchQuick || params.get('perch') === 'on' || storage.getItem(PERCH_KEY) === 'on';
+let environment: DesktopEnvironment | null = null;
+/** Tall canvas: perching is on and there is a desktop to perch on. */
+const tall = () => perchOn && environment !== null;
+function applyTall(): void {
+  document.documentElement.classList.toggle('tall', tall());
+}
+function setPerch(on: boolean, explain = false): void {
+  perchOn = on;
+  storage.setItem(PERCH_KEY, on ? 'on' : 'off');
+  applyTall();
+  if (explain) {
+    showReply(
+      'Perch',
+      // In the app the window list arrives a moment after perching turns on, so don't say "no desktop" there.
+      !on ? 'Perching is off: Mote stays along the top.' : environment || inDesktop ? 'Perching: now and then Mote hops onto the top edge of a window, rides along if it moves, and comes back. E to turn off.' : 'Perching is on, but this page has no desktop to perch on (the menu bar app gives it one; ?env=demo tries it here).',
+    );
+  }
+}
+/** The desktop as plain rectangles, from the desktop shell (or the demo); null when there is none. */
+function setEnvironment(env: DesktopEnvironment | null): void {
+  environment = env;
+  applyTall();
+}
+
 // ── drawing ─────────────────────────────────────────────────────────────────
 // Resizing a canvas clears it: draw again at once (once the surface exists), so no frame is ever empty.
 // WebGL2 draws a frame in a few calls. Canvas 2D needs several per dot, and in WebKit (the desktop app)
@@ -141,7 +177,8 @@ setQuiet(storage.getItem(QUIET_KEY) === 'on');
 // the fallback (no WebGL2, or a lost context) and can be chosen with ?renderer=canvas. Same plan, same look.
 let ready = false;
 const onResize = (w: number, hgt: number) => {
-  world.setViewport(w, hgt);
+  // Taller than the strip (perching): keep Mote the size it is in the strip.
+  world.setViewport(w, hgt, hgt > STRIP_H + 1 ? unitPx(w, STRIP_H) : undefined);
   if (ready) draw();
 };
 let surface: { width: number; height: number; dispose(): void };
@@ -194,7 +231,8 @@ function draw(): void {
 }
 
 // ── is this point on Mote? ──────────────────────────────────────────────────
-const hitPad = () => Math.max(10, unitPx(surface.width, surface.height) * 0.3);
+const moteUnit = () => world.body.fixedUnitPx ?? unitPx(surface.width, surface.height);
+const hitPad = () => Math.max(10, moteUnit() * 0.3);
 /** Client coordinates. True over Mote's dots or any solid control; false means "let it through". */
 function hitTest(x: number, y: number): boolean {
   if (summoned === false) return document.elementFromPoint(x, y)?.closest('.summon') != null;
@@ -296,6 +334,7 @@ bindShortcuts({
   i: { label: 'stats', down: () => (stats.hidden = !stats.hidden) },
   r: { label: 'wander on / off', down: () => setWander(!wanderOn, true) },
   q: { label: 'quiet on / off', down: () => setQuiet(!world.quiet, true) },
+  e: { label: 'perch on window edges on / off', down: () => setPerch(!perchOn, true) },
   b: { label: 'hit bounds', down: () => (boundsBox.hidden = !boundsBox.hidden) },
   g: { label: 'travel style: varied, then each in turn', down: () => cycleGait() },
 });
@@ -390,29 +429,51 @@ const roam = new Roam(
   quick ? { ...DEFAULT_ROAM, minHomeMs: 3000, strollChancePerS: 0.5, cursorCooldownMs: 20_000 } : DEFAULT_ROAM,
 );
 let lastRoam: RoamOutput | null = null;
+const perch = new PerchControl(
+  createRng((Number(params.get('seed') ?? 1) >>> 0) ^ 0x50455243),
+  quick || envDemo || perchQuick ? { ...DEFAULT_PERCH, chancePerS: 0.4, cooldownMs: 6000, sitMs: [6000, 14_000] } : DEFAULT_PERCH,
+);
+let lastPerch: PerchOutput | null = null;
 let lookUntil = 0;
 /** Summoning calls it home in a hurry for a moment. */
 let recallUntil = 0;
 function roamStep(dt: number): void {
   const W = surface.width;
-  const laneY = surface.height / 2;
+  const H = surface.height;
+  const laneY = LANE_Y;
   const state = world.snapshot().state;
   const reduced = Boolean(world.getTuning().reducedMotion);
+  const allowed = wanderOn && !world.quiet && !reduced && summoned && (state === 'idle' || state === 'curious');
+  const recall = RECALL.has(state) || !ask.hidden || performance.now() < recallUntil;
+  // Away on an edge (or hopping, or falling): the lane holds still under it, following its x.
+  const away = lastPerch?.away ?? false;
   const out = roam.update({
     dtMs: dt,
     widthPx: W,
-    allowed: wanderOn && !world.quiet && !reduced && summoned && (state === 'idle' || state === 'curious'),
-    recall: RECALL.has(state) || !ask.hidden || performance.now() < recallUntil,
-    hold: HOLD.has(state),
-    bodyX: world.body.surfaceCenter.x * W,
+    allowed,
+    recall,
+    hold: HOLD.has(state) || away,
+    bodyX: away ? (lastPerch!.goal === 'return' ? undefined : lastPerch!.x) : world.body.surfaceCenter.x * W,
     cursor: cursor && !cursorOnUi ? { x: cursor.x - canvas.getBoundingClientRect().left, y: cursor.y - laneY } : null,
     nearness: world.wanderNearness(),
   });
   lastRoam = out;
-  world.body.setRest({ x: out.x / W, y: 0.5 });
+  const p = perch.update({
+    dtMs: dt,
+    env: tall() ? environment : null,
+    allowed: allowed && perchOn,
+    recall,
+    hold: HOLD.has(state),
+    laneX: out.x,
+    laneY,
+    radiusPx: moteUnit() * 1.2,
+  });
+  lastPerch = p;
+  world.body.setRest({ x: p.x / W, y: p.y / H });
   // Along the top it swims: limbs reach ahead and pull it along (not when it zips home).
-  // (Not while a habit or a touch holds it: the controller only follows the body then.)
-  world.body.setWalking(wanderOn && !HOLD.has(state));
+  // (Not while a habit or a touch holds it: the controller only follows the body then. Not in the air.)
+  world.body.setWalking(wanderOn && !HOLD.has(state) && !p.away);
+  if (p.moment) touched();
   // Looking at the cursor uses the existing curious tilt: the runtime sees the pointer there.
   const now = performance.now();
   if (out.moment === 'noticed') {
@@ -523,6 +584,7 @@ setInterval(() => {
     `draw    ${drawMs.toFixed(2)} ms (${gl ? 'WebGL' : 'Canvas 2D'})`,
     `heap    ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : 'n/a'}`,
     `on mote ${overMote ? 'yes' : 'no'}`,
+    `perch   ${!perchOn ? 'off' : !environment ? 'on, no desktop' : `${lastPerch?.goal ?? '-'}${lastPerch?.on ? ` on ${lastPerch.on}` : ''}`}`,
     `wander  ${!wanderOn ? 'off' : world.quiet ? 'stays home: quiet' : world.getTuning().reducedMotion ? `stays home: reduced motion${prefersReduced ? ' (browser setting)' : ' (M)'}` : lastRoam?.goal ?? '-'}`,
     `nearness ${world.wanderNearness().toFixed(2)} (social ${world.snapshot().autonomy.drives.social.toFixed(2)})`,
     `gait    ${gaitHeld ? `${gaitHeld} (held)` : `varied, now ${world.body.gait.style}`}`,
@@ -550,8 +612,9 @@ function explainStayingHome(toggled = false): void {
 explainStayingHome();
 
 // The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
-const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
-const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander, status };
+const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, perch: perchOn, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
+const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, perch: () => lastPerch, environment: () => environment, setWander, setPerch, setEnvironment, status };
+if (envDemo) mountEnvDemo(root, setEnvironment);
 Object.assign(window, { swarmCompanion: api });
 /** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
 function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
@@ -566,7 +629,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
 if (import.meta.env.DEV) Object.assign(window, { swarm: world });
 

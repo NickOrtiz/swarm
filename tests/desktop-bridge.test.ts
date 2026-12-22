@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DesktopEnvironment } from '../src/spatial/environment';
 import { DesktopBridge, REGION_MIN_MS, snapRects, tauriInvoke, type ClickThrough, type CompanionControls, type DesktopStatus, type InputRect } from '../src/hosts/desktop/bridge';
 
 /** A fake companion page: Mote occupies the square 100..200 on both axes. */
 function setup(clicks: ClickThrough = 'cursor') {
   let rects: InputRect[] = [{ x: 101, y: 99, w: 100, h: 102 }];
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
-  const status: DesktopStatus = { summoned: true, stopped: false, wander: true, quiet: false, voice: false, captions: false, ears: false, listening: false };
+  const status: DesktopStatus = { summoned: true, stopped: false, wander: true, quiet: false, perch: false, voice: false, captions: false, ears: false, listening: false };
   const log: string[] = [];
+  const envs: Array<DesktopEnvironment | null> = [];
   const controls: CompanionControls = {
     hitTest: (x, y) => x >= 100 && x <= 200 && y >= 100 && y <= 200,
     status: () => ({ ...status }),
@@ -26,6 +28,8 @@ function setup(clicks: ClickThrough = 'cursor') {
     },
     setWander: (on) => (status.wander = on),
     setQuiet: (on) => (status.quiet = on),
+    setPerch: (on) => (status.perch = on),
+    setEnvironment: (e) => envs.push(e),
     setVoice: (on) => (status.voice = on),
     setCaptions: (on) => (status.captions = on),
     setEars: (on) => (status.ears = on),
@@ -36,7 +40,7 @@ function setup(clicks: ClickThrough = 'cursor') {
   const statuses = () => calls.filter(([c]) => c === 'companion_status').map(([, a]) => a!.status as DesktopStatus);
   const regions = () => calls.filter(([c]) => c === 'set_input_region').map(([, a]) => a!.rects as InputRect[]);
   const setRects = (r: InputRect[]) => (rects = r);
-  return { bridge, calls, status, log, over, statuses, regions, setRects };
+  return { bridge, calls, status, log, over, statuses, regions, setRects, envs };
 }
 
 describe('desktop bridge (page side of the menu bar app)', () => {
@@ -80,7 +84,7 @@ describe('desktop bridge (page side of the menu bar app)', () => {
     bridge.command('rm -rf /');
     expect(log).toEqual(['dismiss', 'summon', 'stop']);
     const last = statuses().at(-1)!;
-    expect(last).toEqual({ summoned: false, stopped: true, wander: false, quiet: true, voice: true, captions: true, ears: true, listening: false });
+    expect(last).toEqual({ summoned: false, stopped: true, wander: false, quiet: true, perch: false, voice: true, captions: true, ears: true, listening: false });
     expect(statuses()).toHaveLength(9);
   });
 
@@ -145,5 +149,55 @@ describe('desktop bridge (page side of the menu bar app)', () => {
       bridge.frame(0);
       expect(regions()).toEqual([]);
     });
+  });
+});
+
+describe('perching: window rectangles from the shell (M9.2)', () => {
+  const payload = {
+    overlay: { origin: { x: 0, y: 25 }, size: { w: 1440, h: 875 } },
+    displays: [{ x: 0, y: 0, w: 1440, h: 900 }],
+    windows: [
+      { id: 77, layer: 0, rect: { x: 600, y: 300, w: 500, h: 400 } },
+      { id: 12, layer: 25, rect: { x: 0, y: 0, w: 1440, h: 25 } }, // the menu bar: not a normal window
+      { id: 5249, layer: 2147483630, rect: { x: 1499, y: 1, w: 29, h: 28 } }, // a system overlay: a huge layer number, seen on a real Mac
+    ],
+  };
+  const watches = (calls: Array<[string, Record<string, unknown> | undefined]>) => calls.filter(([c]) => c === 'environment_watch').map(([, a]) => a!.on);
+
+  it('asks for rectangles only while perching is on and Mote is out, and drops them when it stops', () => {
+    const { bridge, calls, status, envs } = setup();
+    bridge.sync();
+    expect(watches(calls)).toEqual([]);
+    bridge.command('perch-on');
+    expect(watches(calls)).toEqual([true]);
+    bridge.command('dismiss');
+    expect(watches(calls)).toEqual([true, false]);
+    expect(envs.at(-1)).toBeNull();
+    bridge.command('summon');
+    bridge.command('privacy-stop');
+    expect(watches(calls)).toEqual([true, false, true, false]);
+    expect(status.perch).toBe(true);
+  });
+
+  it('turns a well-formed message into plain rectangles in page coordinates, with opaque ids', () => {
+    const { bridge, envs } = setup();
+    bridge.environment(payload);
+    expect(envs).toEqual([]); // not watching yet
+    bridge.command('perch-on');
+    bridge.environment(payload);
+    const env = envs.at(-1)!;
+    expect(env.occluders).toHaveLength(1);
+    expect(env.occluders[0]!.rect).toEqual({ x: 600, y: 275, w: 500, h: 400 });
+    expect(env.occluders[0]!.id).toBe('w1');
+    expect(JSON.stringify(env)).not.toContain('77');
+  });
+
+  it('drops anything malformed', () => {
+    const { bridge, envs } = setup();
+    bridge.command('perch-on');
+    for (const bad of [null, 'x', { ...payload, overlay: null }, { ...payload, windows: [{ layer: 0, rect: { x: 'a', y: 0, w: 1, h: 1 } }] }, { ...payload, displays: [{ x: Infinity, y: 0, w: 1, h: 1 }] }]) {
+      bridge.environment(bad);
+    }
+    expect(envs).toEqual([]);
   });
 });

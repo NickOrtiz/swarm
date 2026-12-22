@@ -14,6 +14,10 @@
  * Mote's code doesn't care which.
  */
 
+import type { DesktopEnvironment, Rect } from '../../spatial/environment';
+import { fromMacWindowList, type MacOverlay, type MacWindowList } from './environment/macos';
+import { OpaqueIds } from './environment/ids';
+
 export type ClickThrough = 'cursor' | 'region';
 
 /** A rectangle that takes clicks, in page coordinates (CSS px). */
@@ -50,6 +54,8 @@ export interface DesktopStatus {
   wander: boolean;
   /** Quiet mode: company without initiative or sound. */
   quiet: boolean;
+  /** Perching on window edges (M9.2): the page then asks the shell for window rectangles while Mote is out. */
+  perch: boolean;
   voice: boolean;
   /** The running narration shows on screen (answers to questions always do). */
   captions: boolean;
@@ -67,6 +73,9 @@ export interface CompanionControls {
   privacyStop(): void;
   setWander(on: boolean): void;
   setQuiet(on: boolean): void;
+  setPerch(on: boolean): void;
+  /** The desktop as plain rectangles (from the shell's window list), or null when it stops. */
+  setEnvironment(env: DesktopEnvironment | null): void;
   setVoice(on: boolean): void;
   setCaptions(on: boolean): void;
   setEars(on: boolean): void;
@@ -83,6 +92,8 @@ export type DesktopCommand =
   | 'wander-off'
   | 'quiet-on'
   | 'quiet-off'
+  | 'perch-on'
+  | 'perch-off'
   | 'voice-on'
   | 'voice-off'
   | 'captions-on'
@@ -98,6 +109,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'wander-off',
   'quiet-on',
   'quiet-off',
+  'perch-on',
+  'perch-off',
   'voice-on',
   'voice-off',
   'captions-on',
@@ -114,6 +127,8 @@ export class DesktopBridge {
   private regionSent = '';
   private regionAt = -Infinity;
   private regionTrailing: ReturnType<typeof setTimeout> | null = null;
+  private watching = false;
+  private readonly envIds = new OpaqueIds('w');
 
   constructor(
     private readonly invoke: Invoke,
@@ -152,6 +167,16 @@ export class DesktopBridge {
     void this.invoke('set_over_mote', { over }).catch(() => undefined);
   }
 
+  /**
+   * The shell's window list (macOS helper: rectangles and layers only, no titles or app names), with
+   * where the overlay sits. Checked field by field; anything malformed is dropped. Ignored unless watching.
+   */
+  environment(raw: unknown): void {
+    if (!this.watching) return;
+    const parsed = parseMacEnvironment(raw);
+    if (parsed) this.controls.setEnvironment(fromMacWindowList(parsed.list, parsed.overlay, this.envIds));
+  }
+
   /** A command from the menu or a shortcut. Anything unknown is ignored. */
   command(name: string): void {
     const c = this.controls;
@@ -176,6 +201,10 @@ export class DesktopBridge {
       case 'quiet-on':
       case 'quiet-off':
         c.setQuiet(name === 'quiet-on');
+        break;
+      case 'perch-on':
+      case 'perch-off':
+        c.setPerch(name === 'perch-on');
         break;
       case 'voice-on':
       case 'voice-off':
@@ -203,6 +232,13 @@ export class DesktopBridge {
       this.over = false;
       void this.invoke('set_over_mote', { over: false }).catch(() => undefined);
     }
+    // Window rectangles only while they're needed: perching on, Mote out, no privacy stop.
+    const watch = status.perch && status.summoned && !status.stopped;
+    if (watch !== this.watching) {
+      this.watching = watch;
+      void this.invoke('environment_watch', { on: watch }).catch(() => undefined);
+      if (!watch) this.controls.setEnvironment(null);
+    }
     const key = JSON.stringify(status);
     if (key === this.last) return;
     this.last = key;
@@ -226,9 +262,46 @@ export function connectDesktop(controls: CompanionControls, w: Window & typeof g
   const clicks: ClickThrough = new URLSearchParams(w.location.search).get('clicks') === 'region' ? 'region' : 'cursor';
   const bridge = new DesktopBridge(invoke, controls, clicks);
   Object.assign(w, {
-    __swarmDesktop: { cursor: (x: number, y: number) => bridge.cursor(x, y), command: (name: string) => bridge.command(name) },
+    __swarmDesktop: {
+      cursor: (x: number, y: number) => bridge.cursor(x, y),
+      command: (name: string) => bridge.command(name),
+      environment: (raw: unknown) => bridge.environment(raw),
+    },
   });
   w.setInterval(() => bridge.sync(), 250);
   bridge.sync();
   return bridge;
+}
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e6;
+function rect(v: unknown): Rect | null {
+  const r = v as Record<string, unknown> | null;
+  if (!r || !num(r.x) || !num(r.y) || !num(r.w) || !num(r.h) || r.w < 0 || r.h < 0) return null;
+  return { x: r.x, y: r.y, w: r.w, h: r.h };
+}
+
+/** The shell's environment message, rebuilt from known numeric fields only (at most 16 displays, 300 windows). */
+export function parseMacEnvironment(raw: unknown): { list: MacWindowList; overlay: MacOverlay } | null {
+  const m = raw as Record<string, unknown> | null;
+  if (!m || typeof m !== 'object') return null;
+  const o = m.overlay as Record<string, unknown> | undefined;
+  const origin = o?.origin as Record<string, unknown> | undefined;
+  const size = o?.size as Record<string, unknown> | undefined;
+  if (!origin || !size || !num(origin.x) || !num(origin.y) || !num(size.w) || !num(size.h)) return null;
+  if (!Array.isArray(m.displays) || !Array.isArray(m.windows)) return null;
+  const displays = m.displays.slice(0, 16).map(rect);
+  if (displays.some((d) => !d)) return null;
+  const windows: MacWindowList['windows'] = [];
+  for (const w of m.windows.slice(0, 300)) {
+    const v = w as Record<string, unknown> | null;
+    const r = rect(v?.rect);
+    // Layers and window numbers are integers that can be large (macOS uses 2147483630 for some overlays).
+    if (!v || !r || !Number.isSafeInteger(v.layer)) return null;
+    windows.push({ ...(Number.isSafeInteger(v.id) ? { id: v.id as number } : {}), layer: v.layer as number, rect: r });
+  }
+  const workAreas = Array.isArray(o!.workAreas) ? o!.workAreas.slice(0, 16).map(rect) : null;
+  return {
+    list: { displays: displays as Rect[], windows },
+    overlay: { origin: { x: origin.x, y: origin.y }, size: { w: size.w, h: size.h }, ...(workAreas && workAreas.every(Boolean) ? { workAreas: workAreas as Rect[] } : {}) },
+  };
 }

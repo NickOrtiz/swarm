@@ -265,6 +265,7 @@ export class MoteBody implements Embodiment, AudioReactive {
   private ringPhase = 0;
   private ringRank: Float64Array = new Float64Array(0);
   /** Sim time, seconds. */
+  private fixedUnit: number | null = null;
   time = 0;
 
   private tuning: MoteTuning;
@@ -1307,6 +1308,11 @@ export class MoteBody implements Embodiment, AudioReactive {
     return Math.hypot(w.x - this.center.x, w.y - this.center.y) <= r;
   }
 
+  /** Pixels per body unit set by the host, or null for the default (`unitPx` of the surface). */
+  get fixedUnitPx(): number | null {
+    return this.fixedUnit;
+  }
+
   /** The body's centre on the surface (normalized). */
   get surfaceCenter(): SurfacePoint {
     return { x: this.center.x / this.view.w + 0.5, y: this.center.y / this.view.h + 0.5 };
@@ -1371,8 +1377,13 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   // ── configuration ────────────────────────────────────────────────────────
 
-  setViewport(widthPx: number, heightPx: number): void {
-    const u = unitPx(widthPx, heightPx);
+  /**
+   * `fixedUnit` (px per body unit) keeps Mote's size when a host makes its canvas much taller than
+   * usual (the companion while perching: the whole screen instead of the top strip). Renderers use it too.
+   */
+  setViewport(widthPx: number, heightPx: number, fixedUnit?: number): void {
+    this.fixedUnit = fixedUnit && fixedUnit > 0 ? fixedUnit : null;
+    const u = this.fixedUnit ?? unitPx(widthPx, heightPx);
     this.view = { w: widthPx / u, h: heightPx / u };
     this.signCache = null;
   }

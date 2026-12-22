@@ -1,5 +1,5 @@
 {
   "bundle": {
-    "externalBin": ["binaries/mote-ears"]
+    "externalBin": ["binaries/mote-ears", "binaries/mote-windows"]
   }
 }

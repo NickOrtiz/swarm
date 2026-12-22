@@ -211,7 +211,7 @@ export class World implements LabWorld {
   private recordStart = 0;
   private stepOnce = false;
   private frameTimes: number[] = [];
-  private viewport = { w: 1200, h: 800 };
+  private viewport: { w: number; h: number; fixedUnit?: number } = { w: 1200, h: 800 };
   private readonly traceL = new Set<(e: TraceEntry) => void>();
   private readonly textL = new Set<(t: string, k: string) => void>();
   private readonly changeL = new Set<() => void>();
@@ -542,7 +542,7 @@ export class World implements LabWorld {
     this.body.setSearchForm(brainPoints(this.body.particles.length));
     this.brandShown = null;
     this.brandAsk = null;
-    this.body.setViewport(this.viewport.w, this.viewport.h);
+    this.body.setViewport(this.viewport.w, this.viewport.h, this.viewport.fixedUnit);
     this.text = new TextEmbodiment(MOTE.displayName);
     this.text.onLine((l) => this.textL.forEach((f) => f(l.text, l.kind)));
     const runtime = this.runtime;
@@ -616,9 +616,10 @@ export class World implements LabWorld {
     this.build(seed >>> 0);
   }
 
-  setViewport(w: number, h: number): void {
-    this.viewport = { w, h };
-    this.body.setViewport(w, h);
+  /** `fixedUnit`: keep Mote's size on a canvas much taller than usual (see `MoteBody.setViewport`). */
+  setViewport(w: number, h: number, fixedUnit?: number): void {
+    this.viewport = { w, h, fixedUnit };
+    this.body.setViewport(w, h, fixedUnit);
   }
 
   tick(realDtMs: number): void {

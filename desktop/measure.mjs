@@ -77,6 +77,8 @@ const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const SCENARIOS = [
   { name: 'summoned, idle', query: '&wander=0&awake' },
   { name: 'summoned, wandering', query: '&wander=quick' },
+  // Perching (M9.2, macOS): the canvas covers the work area instead of the 260 px strip, and the window helper runs.
+  ...(LINUX ? [] : [{ name: 'summoned, perching', query: '&wander=quick&perch=on' }]),
   ...(LINUX ? [{ name: 'dismissed', query: '&awake', dismissed: true }] : []),
 ];
 const RENDERERS = [

@@ -1990,3 +1990,47 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 - In the browser (`companion.html?wander=quick&awake&stats`): strolls run, the readout shows nearness, no console errors.
 
 **Limits:** the stroll count drifts slightly with nearness, because walking times change when the random draws happen. The Laboratory's social pull above 1 can't push nearness past 0.5 (the roam's cap). Nearness only applies along the top lane; window edges come with M9.2.
+
+## M9.2 window perching (2026-12-21, branch `m9.2-perching`, proposed behaviour)
+
+`COMPANIONSHIP.md` items 34, 35, 38, 39 and the M9.2 row. The docs had perching wait for the 7-day test; the director chose to go ahead first. It is **off by default** and is listed in `BEHAVIORS.md` as proposed.
+
+- **`PerchControl`** (`src/spatial/perch.ts`): a small state machine on the normalised `DesktopEnvironment`: lane → hop → perched → fall → return. Hops are a Bézier arc whose peak is a lift (90 px) above the higher end, never above the screen; the target tracks a moving support. Perched, Mote rides its edge at the same relative x. If the support goes, or its spot is covered (`perches(env, 1)`), it falls (gravity, capped speed), lands on the first free edge it crosses, or reaches the bottom of the work area ("fell home") and floats back up. Recall gives a hurried return. No perching when the environment is null, fullscreen or locked. Spots are picked with the controller's own seeded random source.
+- **Companion** (`src/companion/main.ts`): the Perch setting (key E, `swarm.companion.perch`, status `perch`). While perching is on **and** there is an environment, the canvas covers the whole overlay (`.tall #mote`), and Mote keeps its strip size (`MoteBody.setViewport(w, h, fixedUnit)` with `unitPx(w, 260)`; the render plan and hit pad use the same unit). The lane is a fixed 130 px. The perch runs after the roam each frame; while Mote is away the roam holds still under it. No walking gait in the air. `?stats` shows the perch goal. API: `setPerch`, `setEnvironment`, `perch()`, `environment()`.
+- **`?perch=quick`**: perching on with fast timings (a hop chance of 0.4 a second, a 6 s cooldown, 6–14 s sits), for trying it out. In the app: `open --env "MOTE_QUERY=&perch=quick" Mote.app`.
+- **`?env=demo`**: two labelled stand-in windows in a browser tab (drag, close with ×, they come back after 6 s), giving the same normalised environment a desktop adapter gives. Faster timings with `?env=demo` or `?wander=quick`.
+- **Bridge** (`src/hosts/desktop/bridge.ts`): `perch-on`/`perch-off` commands. While perching is on, Mote is out and there is no privacy stop, it asks the shell to watch (`environment_watch {on}`); otherwise it stops the watch and clears the environment. `parseMacEnvironment` rebuilds the shell's message from numeric fields only (at most 16 displays and 300 windows; layers and ids are safe integers), and `fromMacWindowList` (L0) turns it into opaque-id occluders in page coordinates.
+- **macOS shell** (`desktop/src-tauri`):
+  - `windows/main.swift` is built by `build.rs` into the `mote-windows` sidecar (bundled like the ears). It is the spike's helper made into a stream: one JSON line per poll at 4 Hz, with rectangles, layers and window numbers. It never reads titles or owner names, so there is no Screen Recording prompt. It leaves out Mote's own windows (`--exclude-pid`) and quits when its stdin closes.
+  - `src/environment.rs` runs the helper only while the page asks. It rebuilds each line from numbers and passes it, with the overlay's origin, size and work area in points, to `window.__swarmDesktop.environment(...)` as JSON data. It stops on dismiss, privacy stop and quit.
+  - There is a new "Perch on windows" menu item, plus the `environment_watch` command and permission. On Linux the item is disabled ("needs macOS for now"): the strip overlay stays until L3.
+
+**Verified:**
+- `tests/perch.test.ts` (12): hop and land, ride a moving window, fall when it closes, land on a lower edge, fall home and return, a covered spot, recall, fullscreen, locked, no environment, cooldown, and hop arcs (the peak is a lift above the higher end and the return stays on screen).
+- `tests/desktop-bridge.test.ts` (3 new): the watch runs only while perching is on and Mote is out, and stops on dismiss and privacy stop; a well-formed message becomes page-coordinate rectangles with opaque ids (the window number doesn't reach the page); malformed messages are dropped.
+- Rust: `cargo test environment` (numbers only; a stray `name` field is dropped). `pnpm desktop:build`: no warnings, and `mote-windows` is bundled.
+- `pnpm check`: 58 files, 703 tests passing (2 skipped).
+- In headless Chrome (`companion.html?env=demo&awake&stats`):
+  - Mote hopped onto demo window B.
+  - When I dragged B 200 px left and 80 px down, it rode along, staying on the same spot of the edge.
+  - When I closed B, it fell to the bottom and floated back to the top lane.
+  - No console errors. Screenshots looked right: its size didn't change on the tall canvas.
+- The same check with a real macOS window list (captured from the helper and fed in): the canvas goes tall, and the 4 normal windows become occluders.
+- Self-test (`MOTE_SELFTEST=1`): every earlier CHECK passed, plus:
+  - `perch on [tall canvas, windows seen]: [true,4]`
+  - `perch off helper running=false`
+  - `perch off [tall canvas, environment]: [false,null]`
+  - No helper process was left afterwards.
+
+- **The director tried it in the app (2026-12-21, with `perch=quick`): it perches on real windows.**
+
+**Not verified:**
+- (During the self-test the webview reported `hidden`, because the display was asleep, so the self-test checks the plumbing only.)
+- How it feels.
+- **CPU of the tall canvas:** `node desktop/measure.mjs` now has a "summoned, perching" scenario on macOS, but I didn't run it with the display asleep (WebKit throttles drawing). The tall canvas draws only Mote's bounds, but the compositor still has a full-screen transparent layer; measure before judging cost.
+
+**Limits:**
+- Only the primary display (the overlay covers its work area).
+- Windows are polled at 4 Hz, so riding a fast-dragged window lags by up to a quarter second.
+- Edges are top edges only (no sides or title-bar inset).
+- Linux has no perching yet.
