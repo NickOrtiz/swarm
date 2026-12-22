@@ -793,6 +793,7 @@ export class World implements LabWorld {
   voiceQuietReason(): string | null {
     const s = this.runtime.snapshot().state;
     if (s === 'stopped') return 'privacy stop is on';
+    if (this.runtime.snapshot().quiet) return 'quiet mode is on';
     if (this.audio?.source.kind === 'microphone') return 'the microphone is on, so Mote stays quiet and never hears itself';
     if (s === 'listening') return 'Mote is listening';
     return null;
@@ -2237,6 +2238,17 @@ export class World implements LabWorld {
     this.conversation.push({ id: ++this.entryCounter, ...entry });
     if (this.conversation.length > 50) this.conversation.shift();
     this.conversationL.forEach((f) => f());
+  }
+
+  /** Quiet mode: company without initiative (no habits, gags, curiosity, wandering or sounds). */
+  get quiet(): boolean {
+    return this.runtime.snapshot().quiet;
+  }
+
+  setQuiet(on: boolean): void {
+    if (on) this.silenceVoice();
+    this.dispatch({ type: 'settings.quiet', on });
+    this.changed();
   }
 
   setHumor(frequency: HumorFrequency): void {

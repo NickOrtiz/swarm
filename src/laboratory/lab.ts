@@ -45,6 +45,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     { 'aria-label': 'Humor frequency', onchange: () => world.setHumor(humorSel.value as HumorFrequency) },
     ...(['off', 'low', 'normal'] as const).map((f) => h('option', { value: f }, f)),
   );
+  const quietBox = h('input', { type: 'checkbox', onchange: () => world.setQuiet(quietBox.checked) });
   const triggers = section(
     'Triggers',
     h(
@@ -87,6 +88,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
       ...world.habits.filter((hb) => hb.rare && !hb.when).map((hb) => btn(hb.id, send({ type: 'habit.trigger', habitId: hb.id }))),
     ),
     h('label', { class: 'row' }, 'Humor ', humorSel),
+    h('label', { class: 'row', title: 'Company without initiative: no habits, gags, cursor curiosity, wandering or sounds. Anything you do still gets a response.' }, quietBox, ' Quiet mode'),
   );
 
   // ── tuning ───────────────────────────────────────────────────────────────
@@ -698,6 +700,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
           ? 'paused'
           : 'live';
     humorSel.value = s.humor;
+    quietBox.checked = s.quiet;
     const a = world.ambient;
     stContext.value = [a.occasions.join(' · ') || '—', a.daypart ?? '', a.weather ? `${a.weather.condition}${a.weather.mock ? ' (mock)' : ''}` : '']
       .filter(Boolean)

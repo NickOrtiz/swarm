@@ -193,3 +193,61 @@ describe('Laboratory support (M9.3 slice 2)', () => {
     expect(a.driveGain).toEqual({ energy: 0, boredom: 1, social: 2 });
   });
 });
+
+describe('quiet mode', () => {
+  it('wins over autonomous play: no habits for an hour, and they come back when it ends', () => {
+    const { runtime, trace } = makeRuntime(3);
+    runtime.setStayAwake(true);
+    runtime.dispatch({ type: 'settings.quiet', on: true });
+    run(runtime, HOUR, 1000);
+    expect(plays(trace)).toEqual([]);
+    expect(runtime.snapshot().quiet).toBe(true);
+    runtime.dispatch({ type: 'settings.quiet', on: false });
+    run(runtime, 10 * 60_000, 1000);
+    expect(plays(trace).length).toBeGreaterThan(0);
+  });
+
+  it('going quiet ends a habit in progress; the cursor no longer stirs curiosity; gags are held back', () => {
+    const { runtime, trace } = makeRuntime(5);
+    runtime.setStayAwake(true);
+    for (let t = 0; t < HOUR && runtime.snapshot().state !== 'playing'; t += 1000) run(runtime, 1000, 1000);
+    runtime.dispatch({ type: 'settings.quiet', on: true });
+    expect(runtime.snapshot().state).toBe('idle');
+    expect(trace.some((e) => e.type === 'cancel' && /quiet mode/.test(e.reason))).toBe(true);
+    for (let i = 0; i < 40; i++) runtime.dispatch({ type: 'pointer.move', x: (i % 2) * 0.5, y: 0.3 });
+    expect(runtime.snapshot().state).toBe('idle');
+    runtime.dispatch({ type: 'settings.humor', frequency: 'normal' });
+    runtime.dispatch({ type: 'reference.recognized', referenceId: MOTE.gags[0]!.id, mock: true });
+    expect(trace.at(-1)).toMatchObject({ type: 'drop', reason: 'quiet mode' });
+  });
+
+  it('still answers the owner: pokes, attention and focus work while quiet', () => {
+    const { runtime } = makeRuntime(5);
+    runtime.dispatch({ type: 'settings.quiet', on: true });
+    runtime.dispatch({ type: 'interaction.poke' });
+    expect(runtime.snapshot().state).toBe('celebrating');
+    runtime.dispatch({ type: 'attention.request' });
+    expect(runtime.snapshot().state).toBe('attentive');
+    runtime.dispatch({ type: 'attention.release' });
+    runtime.dispatch({ type: 'focus.start', durationMs: 60_000 });
+    expect(runtime.snapshot().state).toBe('focus');
+  });
+
+  it('privacy stop and sleep leave the quiet setting as it was', () => {
+    const { runtime } = makeRuntime(5);
+    runtime.dispatch({ type: 'settings.quiet', on: true });
+    runtime.dispatch({ type: 'privacy.stop' });
+    runtime.dispatch({ type: 'privacy.resume' });
+    runtime.dispatch({ type: 'command.sleep' });
+    expect(runtime.snapshot().quiet).toBe(true);
+  });
+});
+
+describe('quiet mode event validation', () => {
+  it('accepts on: true/false and rejects anything else', async () => {
+    const { parseInputEvent } = await import('../src/core');
+    expect(parseInputEvent({ type: 'settings.quiet', on: true })).toEqual({ type: 'settings.quiet', on: true });
+    expect(() => parseInputEvent({ type: 'settings.quiet', on: 'yes' })).toThrow();
+    expect(() => parseInputEvent({ type: 'settings.quiet' })).toThrow();
+  });
+});

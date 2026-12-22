@@ -86,6 +86,15 @@ const WANDER_KEY = 'swarm.companion.wander';
 // ?wander=quick (trying it out, and desktop/soak.mjs) wanders this session even if the saved setting is off; it doesn't change it.
 let wanderOn = params.get('wander') === 'quick' || (storage.getItem(WANDER_KEY) !== 'off' && params.get('wander') !== '0');
 let wanderButton: HTMLButtonElement;
+// ── quiet mode: company without initiative (no habits, gags, curiosity, wandering or sounds) ──
+const QUIET_KEY = 'swarm.companion.quiet';
+let quietButton: HTMLButtonElement;
+function setQuiet(on: boolean, explain = false): void {
+  world.setQuiet(on);
+  storage.setItem(QUIET_KEY, on ? 'on' : 'off');
+  quietButton.setAttribute('aria-pressed', String(on));
+  if (explain) showReply('Quiet', on ? 'Quiet: Mote keeps you company without starting anything, and makes no sound. Q to undo.' : 'Quiet is off: Mote is its usual self again.');
+}
 function setWander(on: boolean, explain = false): void {
   wanderOn = on;
   if (on && explain) explainStayingHome();
@@ -112,6 +121,7 @@ const tools = h(
   h('button', { type: 'button', title: 'Ask (/)', onclick: () => openAsk() }, 'Ask'),
   h('button', { type: 'button', title: 'Hide (H)', onclick: () => dismiss() }, 'Hide'),
   (wanderButton = h('button', { type: 'button', title: 'Let it wander along the top, or keep it home (R)', 'aria-pressed': 'true', onclick: () => setWander(!wanderOn, true) }, 'Wander')),
+  (quietButton = h('button', { type: 'button', title: 'Quiet: company without initiative or sound (Q)', 'aria-pressed': 'false', onclick: () => setQuiet(!world.quiet, true) }, 'Quiet')),
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
 // The buttons sit above Mote's home (top right); the panel (indicators, replies, Ask) hangs below it.
@@ -122,6 +132,7 @@ const stats = h('div', { class: 'stats solid', hidden: !params.has('stats') });
 const boundsBox = h('div', { class: 'bounds', hidden: true });
 root.append(canvas, tools, dock, summonPill, stats, boundsBox, narration);
 setWander(wanderOn);
+setQuiet(storage.getItem(QUIET_KEY) === 'on');
 
 // ── drawing ─────────────────────────────────────────────────────────────────
 // Resizing a canvas clears it: draw again at once (once the surface exists), so no frame is ever empty.
@@ -284,6 +295,7 @@ bindShortcuts({
   },
   i: { label: 'stats', down: () => (stats.hidden = !stats.hidden) },
   r: { label: 'wander on / off', down: () => setWander(!wanderOn, true) },
+  q: { label: 'quiet on / off', down: () => setQuiet(!world.quiet, true) },
   b: { label: 'hit bounds', down: () => (boundsBox.hidden = !boundsBox.hidden) },
   g: { label: 'travel style: varied, then each in turn', down: () => cycleGait() },
 });
@@ -389,7 +401,7 @@ function roamStep(dt: number): void {
   const out = roam.update({
     dtMs: dt,
     widthPx: W,
-    allowed: wanderOn && !reduced && summoned && (state === 'idle' || state === 'curious'),
+    allowed: wanderOn && !world.quiet && !reduced && summoned && (state === 'idle' || state === 'curious'),
     recall: RECALL.has(state) || !ask.hidden || performance.now() < recallUntil,
     hold: HOLD.has(state),
     bodyX: world.body.surfaceCenter.x * W,
@@ -510,7 +522,7 @@ setInterval(() => {
     `draw    ${drawMs.toFixed(2)} ms (${gl ? 'WebGL' : 'Canvas 2D'})`,
     `heap    ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : 'n/a'}`,
     `on mote ${overMote ? 'yes' : 'no'}`,
-    `wander  ${!wanderOn ? 'off' : world.getTuning().reducedMotion ? `stays home: reduced motion${prefersReduced ? ' (browser setting)' : ' (M)'}` : lastRoam?.goal ?? '-'}`,
+    `wander  ${!wanderOn ? 'off' : world.quiet ? 'stays home: quiet' : world.getTuning().reducedMotion ? `stays home: reduced motion${prefersReduced ? ' (browser setting)' : ' (M)'}` : lastRoam?.goal ?? '-'}`,
     `gait    ${gaitHeld ? `${gaitHeld} (held)` : `varied, now ${world.body.gait.style}`}`,
   ].join('\n');
 }, 500);
@@ -536,7 +548,7 @@ function explainStayingHome(toggled = false): void {
 explainStayingHome();
 
 // The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
-const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
+const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
 const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, setWander, status };
 Object.assign(window, { swarmCompanion: api });
 /** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
@@ -552,7 +564,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
 if (import.meta.env.DEV) Object.assign(window, { swarm: world });
 

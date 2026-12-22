@@ -173,6 +173,9 @@ export function parseInputEvent(raw: unknown): InputEvent {
     case 'settings.humor':
       if (!HUMOR.includes(raw.frequency as HumorFrequency)) throw new ValidationError('invalid humor frequency');
       return { type, frequency: raw.frequency as HumorFrequency };
+    case 'settings.quiet':
+      if (typeof raw.on !== 'boolean') throw new ValidationError('settings.quiet needs on: true or false');
+      return { type, on: raw.on };
     default:
       throw new ValidationError(`unknown event type "${type}"`);
   }

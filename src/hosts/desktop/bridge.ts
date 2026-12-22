@@ -48,6 +48,8 @@ export interface DesktopStatus {
   /** Privacy stop is on. */
   stopped: boolean;
   wander: boolean;
+  /** Quiet mode: company without initiative or sound. */
+  quiet: boolean;
   voice: boolean;
   /** The running narration shows on screen (answers to questions always do). */
   captions: boolean;
@@ -64,6 +66,7 @@ export interface CompanionControls {
   dismiss(): void;
   privacyStop(): void;
   setWander(on: boolean): void;
+  setQuiet(on: boolean): void;
   setVoice(on: boolean): void;
   setCaptions(on: boolean): void;
   setEars(on: boolean): void;
@@ -78,6 +81,8 @@ export type DesktopCommand =
   | 'privacy-stop'
   | 'wander-on'
   | 'wander-off'
+  | 'quiet-on'
+  | 'quiet-off'
   | 'voice-on'
   | 'voice-off'
   | 'captions-on'
@@ -91,6 +96,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'privacy-stop',
   'wander-on',
   'wander-off',
+  'quiet-on',
+  'quiet-off',
   'voice-on',
   'voice-off',
   'captions-on',
@@ -165,6 +172,10 @@ export class DesktopBridge {
       case 'wander-on':
       case 'wander-off':
         c.setWander(name === 'wander-on');
+        break;
+      case 'quiet-on':
+      case 'quiet-off':
+        c.setQuiet(name === 'quiet-on');
         break;
       case 'voice-on':
       case 'voice-off':
