@@ -86,6 +86,10 @@ Approved to build as proposed habits; feel and timing still need director review
 | Daydreaming | While resting, dots drift into a recognizable shape and dissolve | Slows and drifts off; a cloud, heart, star, note, sun or light bulb forms (chosen per performance), hangs, dissolves; a small jolt back. Energy −0.6, boredom +0.3 |
 | Shadow boxing | Splits into two small opponents, then rejoins | Divides into two small boxers (odd and even dots) that trade six jabs, lunge at once, bonk back together, shake it off. Lunges are smaller with reduced motion. Energy +0.5, boredom +0.4 |
 
+### Coming out for a reminder (2026-12-21, pending director review)
+
+A dismissed Mote stays away, with one exception: a reminder the owner set. When it's due, Mote comes out, shows REMINDER with a readable line, and offers Snooze. It never comes out during privacy stop or behind the lock screen. Quiet mode keeps it silent but doesn't hold it back, since the owner asked for it.
+
 ### Wandering (approved 2026-12-17, `COMPANIONSHIP.md`)
 
 | Behaviour | Description | Status |

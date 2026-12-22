@@ -200,11 +200,19 @@ pub fn root() -> Option<PathBuf> {
 }
 
 fn config(app: &AppHandle) -> Option<PathBuf> {
-    // MOTE_VAULT_CONFIG: a stand-in for the self-test and development, so they never touch the real one.
-    if let Some(p) = std::env::var_os("MOTE_VAULT_CONFIG") {
-        return Some(p.into());
+    match std::env::var_os("MOTE_VAULT_CONFIG") {
+        Some(p) => Some(p.into()),
+        None => config_file(app, "notes-folder"),
     }
-    Some(app.path().app_config_dir().ok()?.join("notes-folder"))
+}
+
+/// A file in the app's config folder. MOTE_VAULT_CONFIG (the self-test, development) moves them all beside
+/// that stand-in, so a test never touches the owner's.
+pub fn config_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    match std::env::var_os("MOTE_VAULT_CONFIG") {
+        Some(p) => Some(Path::new(&p).parent()?.join(name)),
+        None => Some(app.path().app_config_dir().ok()?.join(name)),
+    }
 }
 
 /// Remember the folder from last time, if it is still there.

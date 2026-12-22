@@ -8,6 +8,7 @@ import { playReply } from './play-talk';
 import { guestReply } from './guest-talk';
 import { faceReply } from './face-talk';
 import { noteCall } from './note-talk';
+import { deskCall } from './desk-talk';
 
 /**
  * Deterministic, local, honest stand-in until knowledge and models arrive.
@@ -61,8 +62,8 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
     });
   }
 
-  // The owner's notes: save this, open that, undo. Before anything that might match words inside a note.
-  const call = noteCall(prompt);
+  // The owner's notes and everyday actions: save this, open that, remind me. Before anything that might match words inside a note.
+  const call = noteCall(prompt) ?? deskCall(prompt, ctx.now);
   if (call) return { ...say({ tone: 'uncertain', symbol: 'question', message: "I can't do that here." }), capability: call };
 
   // Faces: a mirrored emoji, or "make a sad face".
@@ -173,6 +174,7 @@ export function respondTo(prompt: string, ctx: ResponderContext = EMPTY, seq = 0
         'play catch, or start a focus session (“focus 25 minutes”), a break or a timer. Stroke me, tickle me, pick me up and throw me. ' +
         "build a snowman, go to sleep or wake up. I can tell you the time. Ask a question (or “search my notes for …”) and I'll look in the notes I can read, cite them, and say “next result” for more. I won't guess beyond them. " +
         'Say “Note: …” or “Idea: …” to save something, “undo that” to take it back, and “open it” to see a note in Obsidian. ' +
+        'In the desktop app: “remind me to stretch in 20 minutes”, “open …” for things on your list, or “save my clipboard”. ' +
         'Ask for a “status report” and Iris, the swarm’s status voice, will tell you what is on and what the last search found. Say “talk to Void” to meet Void.',
     });
   }

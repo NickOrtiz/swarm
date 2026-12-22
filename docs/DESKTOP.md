@@ -31,6 +31,15 @@ Menu → **Choose notes folder…**, once. Mote then answers from that folder in
 - **What did you do today?** shows the action log. "Clear the action log" empties it.
 - **Limits:** see the table in `ASSISTANT.md`. Edits show up within a second or so while Mote is out, and on the next summon otherwise.
 
+## Everyday actions
+
+- **Open things:** "Open GitHub". Mote opens only what's on your list: menu → **Edit what Mote can open…**. One line each, `name = target`: an app, a website, or a folder (optionally `with` an app, for a project in your editor). Saving the file is enough. "What can you open?" lists the names.
+- **Reminders:** "Remind me to stretch in 20 minutes", "Remind me tomorrow at 9 to call the shop". Mote repeats the time it understood; **Cancel** takes it back. "My reminders" lists them; "cancel the reminder about …" removes one.
+  - When one is due you get a system notification, and Mote comes out and shows it, with **Snooze 10 min**. It doesn't take the keyboard.
+  - During privacy stop or behind the lock screen it waits. If the app was closed or the Mac asleep, it shows late and says when it was due.
+  - "Remind me in 10 minutes", with nothing to remember, is still the plain timer.
+- **Clipboard:** "Save my clipboard" makes an Inbox note of the copied text.
+
 ## Ears
 
 Mote can answer to its name in the desktop app, through a small native helper (`desktop/src-tauri/ears/main.swift`, bundled as `mote-ears`). The system web view has no on-device speech of its own.

@@ -2064,3 +2064,20 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 - Undo covers only the last saved note since the app started.
 - Search thresholds are still tuned on the sample notes.
 - Linux builds the same code but hasn't been tried.
+
+## U2: everyday actions, on macOS (2026-12-21, branch `u2-everyday`)
+
+`ASSISTANT.md`, U2. Linux (the control socket and `mote` command, L2) is a separate piece and isn't in this branch.
+
+- **`launch.rs`**: the owner's list (`can-open.txt` in the app's config folder). The page sees names and kinds, and opens by exact name. No shell is involved. Files, scripts and `.app` paths are refused.
+- **`reminders.rs`**: scheduled and saved natively, since a hidden page's timers slow down. It waits on the next one due, looking again at least every 30 s because the clock can jump; with none set it doesn't wake at all. One is dropped only once the page says it showed it.
+- **`clipboard.rs`**: one read per request; refuses text marked with the nspasteboard.org secret types.
+- **Page:** `src/cognition/when.ts` (times in plain words), `desk-talk.ts` (phrases), `src/app/desk-capabilities.ts` (the registry entries), `src/hosts/desktop/desk.ts` (the shell adapter).
+- Saved notes are now named from their own words; U1 used search stems ("copi" for "copied").
+- **New dependencies:** `tauri-plugin-notification`; `objc2-app-kit` directly (it was already there through Tauri).
+
+**Verified:** Rust tests for the list, folder checks, waiting and damaged files; `tests/desk.test.ts` (times, phrases, each action through `World`); the app self-test with throwaway settings: the list read, an unlisted app refused, the clipboard readable, and a reminder set while Mote was away brought it out and was then cleared.
+
+**Not verified (needs a person):** the system notification actually appearing, really opening an app, site or project, a password manager's copy being refused, and a reminder after sleep or a restart.
+
+**Limits:** no repeating reminders; times and phrases are English only; "open" needs the name close to how it's written in the list; opening a folder in a certain app is macOS only.

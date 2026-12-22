@@ -21,7 +21,7 @@
 
 `src/capabilities/` is a small registry, not a plugin system. Each entry has an id, example phrases, validated input, what it touches, and a result reported only after the work is done. It knows nothing about Mote, who only reacts to the outcome. There is no general "run a command" capability. Ambiguous requests ask rather than guess.
 
-**Action log.** Each run leaves a line: when, which capability, whether it worked. The last 200 are kept locally; the owner can see and clear them. No note text. It is separate from familiarity memory (`COMPANIONSHIP.md` item 27), which still never holds app names.
+**Action log.** Each run leaves a line: when, which capability, whether it worked. The last 200 are kept locally; the owner can see and clear them. No note text. It doesn't say which note, app or reminder either. It is separate from familiarity memory (`COMPANIONSHIP.md` item 27).
 
 ## What Mote can access
 
@@ -31,6 +31,9 @@
 |---|---|---|
 | Notes folder | Once you choose one (menu → Choose notes folder…) | Reads `.md` files in that folder only. Never reads a folder named `Private`, hidden folders, or symlinks. Creates new files in `Inbox/` only; never edits. Deletes only a note it wrote, on undo, if unchanged. Watched only while Mote is out |
 | Obsidian | When you ask it to open a note | Opens a note inside the notes folder |
+| Apps, websites and folders | When you say "open …" | Only what's on the list you write (menu → Edit what Mote can open…). Never files, scripts or commands |
+| Reminders | When you set one | Kept on this computer until shown or cancelled. The text also appears in a system notification |
+| Clipboard | Once, when you say "save my clipboard" | Never watched. Anything a password manager marked as secret is refused |
 | Microphone and speech | Only with "Answer to its name" on, while Mote is out | On-device; nothing kept |
 | Window rectangles | Only with perching on, while Mote is out | Positions only, no titles or app names |
 | Cursor position | While Mote is out | For click-through; not kept |

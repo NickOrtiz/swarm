@@ -15,6 +15,7 @@ import { bindPointer, bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
 import { connectDesktop, tauriInvoke } from '../hosts/desktop/bridge';
 import { DesktopNotes } from '../hosts/desktop/notes';
+import { desktopDesk, parseReminders } from '../hosts/desktop/desk';
 import { desktopListener } from '../hosts/desktop/ears';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
@@ -56,6 +57,7 @@ if (params.has('desktop')) voicePlayer.setDoze(1500);
 // the labelled sample notes, as in a browser tab.
 const invoke = tauriInvoke();
 const localInbox = new LocalInbox(storage);
+const desk = invoke ? desktopDesk(invoke) : undefined;
 const notes: DesktopNotes | null = invoke
   ? new DesktopNotes(invoke, (vault, sameFolder) => {
       if (vault && sameFolder) world.refreshKnowledge(vault);
@@ -72,6 +74,7 @@ const world: World = new World({
   // In the desktop app, its native on-device ears; in a browser, the browser's (if on-device).
   openListener: desktopListener() ?? onDeviceListener(),
   brandMarks: localMarks(),
+  ...(desk ? { desk } : {}),
   knowledge: { vault: loadFixtureVault(), inbox: localInbox, research: wikipedia, topical: fetchReleases, ...(notes ? { openNote: (path: string) => notes.open(path) } : {}) },
 });
 
@@ -374,7 +377,7 @@ window.addEventListener('keydown', wakeAudio, { capture: true });
 
 // ── readable text: the newest answer, or the caption of what the dots show ──
 let replyTimer = 0;
-function showReply(speaker: string, text: string, actions: ReadonlyArray<{ label: string; prompt: string }> = []): void {
+function showReply(speaker: string, text: string, actions: ReadonlyArray<{ label: string; prompt: string }> = [], forMs = 30_000): void {
   who.textContent = speaker;
   replyText.textContent = text;
   replyActions.replaceChildren(
@@ -389,7 +392,7 @@ function showReply(speaker: string, text: string, actions: ReadonlyArray<{ label
   replyActions.hidden = !actions.length;
   reply.hidden = false;
   clearTimeout(replyTimer);
-  replyTimer = window.setTimeout(() => (reply.hidden = true), 30_000);
+  replyTimer = window.setTimeout(() => (reply.hidden = true), forMs);
 }
 let shownEntry = -1;
 world.onConversation(() => {
@@ -413,6 +416,19 @@ world.onText((text, kind) => {
   narration.textContent = text;
   if (captionsOn && reply.hidden) showReply(world.characterName, text);
 });
+
+/** Shown reminders, so one the shell sends again (it retries until told) isn't shown twice. */
+const remindersShown = new Set<number>();
+function remindersDue(raw: unknown): void {
+  const due = parseReminders(raw);
+  const fresh = due.filter((r) => !remindersShown.has(r.id));
+  if (fresh.length) {
+    const line = world.remind(fresh);
+    showReply(world.characterName, line.text, line.followUps, 10 * 60_000); // stays a while: you may be away
+    for (const r of fresh) remindersShown.add(r.id);
+  }
+  void desk?.removeReminders(due.map((r) => r.id)).catch(() => undefined);
+}
 
 // ── indicators ──────────────────────────────────────────────────────────────
 function refresh(): void {
@@ -656,7 +672,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
