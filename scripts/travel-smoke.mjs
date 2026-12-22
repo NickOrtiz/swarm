@@ -66,6 +66,9 @@ try {
   await ev(`${D('mac')}.say('tell the phone: buy milk')`);
   check('a message for a locked phone waits', await until(`${D('mac')}.traveler.waiting.length === 1`) && (await ev(here)) === 'mac');
   await shot('6-waiting');
+  await ev(`${D('mac')}.restart()`);
+  check('after a restart it still waits, and what was brought is still on show', await ev(`${D('mac')}.traveler.waiting.length === 1 && document.querySelector('.card:not([hidden]) .text')?.textContent === 'back up the photos'`));
+  await ev(`${D('mac')}.summon()`); await until(`${here} === 'mac'`);
   await ev(`${D('phone')}.flip('locked', false)`);
   check('and goes once it can', await until(`${here} === 'phone'`, 20000));
   await sleep(1500);

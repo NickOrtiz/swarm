@@ -46,6 +46,12 @@ export function cleanNote(raw: unknown): string | null {
   return text && text.length <= MAX_NOTE ? text : null;
 }
 
+export function parseNote(raw: unknown): Note | null {
+  const { id, text } = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const clean = cleanNote(text);
+  return isId(id) && clean !== null ? { id, text: clean } : null;
+}
+
 export function parseTravelMessage(raw: unknown): TravelMessage | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const m = raw as Record<string, unknown>;
@@ -71,10 +77,9 @@ export function parseTravelMessage(raw: unknown): TravelMessage | null {
       if (!isTime(m.at) || !Array.isArray(m.notes) || m.notes.length > MAX_CARRY) return null;
       const notes: Note[] = [];
       for (const n of m.notes as unknown[]) {
-        const { id, text } = (typeof n === 'object' && n !== null ? n : {}) as Record<string, unknown>;
-        const clean = cleanNote(text);
-        if (!isId(id) || clean === null) return null;
-        notes.push({ id, text: clean });
+        const note = parseNote(n);
+        if (!note) return null;
+        notes.push(note);
       }
       return { v: 1, t: 'depart', trip, at: m.at, notes };
     }

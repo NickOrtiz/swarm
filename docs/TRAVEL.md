@@ -51,7 +51,7 @@ It leaves only once the other device has agreed, and reappears if the arrival is
 
 - Checked 2026-12-22: the Personal plan is free for non-commercial use, with unlimited user devices ([pricing](https://tailscale.com/pricing)).
 - The app listens on this computer only. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) passes along requests from your other devices and says who sent them.
-- **Pairing as well:** devices are paired once with a code, and every message is signed and used only once. Being on the network isn't enough, and the same signature works over sound.
+- **Pairing as well:** devices are paired once with a code, and every message is signed and used only once. Being on the network isn't enough, and the same signature works over sound. One device shows a 20-letter code (good for 10 minutes, once); the owner types it on the other. Each pair of devices has its own key, so one can be forgotten without touching the rest. Keys stay in the app's own file, readable by the owner only, and never reach the page.
 - **Separate from `CHANNEL.md`:** the local socket stays local and its commands can't be reached from another device.
 - Off by default. While on, it's listed in "What Mote can access…", and privacy stop closes it on that device.
 - The connection sits behind a small interface, so sound can be a second way to carry the same message.

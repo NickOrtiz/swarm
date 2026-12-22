@@ -20,6 +20,9 @@
 
 mod channel;
 mod clipboard;
+// Nothing calls it until the devices are connected (T2, docs/TRAVEL.md).
+#[allow(dead_code)]
+mod devices;
 mod ears;
 mod environment;
 mod events;

@@ -2211,6 +2211,26 @@ The Claude Code hook and L2 were built at the same time, each with a socket and 
 - `node scripts/travel-smoke.mjs` (with the dev server running): the page in headless Chrome.
 
 **Limits:**
-- Messages waiting to be delivered are lost on a restart (T2 has to keep them).
 - Deciding who used Mote last compares the devices' clocks. A summons works even if one is wrong, but after losing touch the device with the fast clock can win.
 - When two devices that both show Mote reconnect, both are briefly visible while one leaves.
+
+## Travel T2, part 1: pairing, signing and surviving a restart (2026-12-22, branch `t2-pairing`)
+
+The parts of T2 that need no network. The app doesn't use them yet.
+
+- **`desktop/src-tauri/src/devices.rs`**: this device's identity, its paired devices, and signed messages. It makes and checks text; the connection will carry it.
+  - Pairing: a 20-letter code (100 random bits) shown on one device and typed on the other. Both sides prove they know it, and derive a fresh key tied to both devices. A code works once, for 10 minutes. It never crosses the network.
+  - Messages: HMAC-SHA256 over sender, receiver, a number and the text. Each number is taken once, in any order within 64. No clocks are involved. Numbers are claimed on disk 1,000 at a time, so a crash can't reuse one.
+  - `devices.json` (mode 0600) is replaced in one step. A damaged file is an error, never overwritten.
+  - New dependency: `hmac` (`sha2` was already in the lock file).
+- **`Traveler`** saves waiting messages, messages brought here that the owner hasn't acknowledged, and which ones it has already shown. A receiver saves before it confirms, so neither side can lose a message to a restart.
+- **`travel.html`** has a Restart button per device.
+
+**Verified:** 9 Rust tests (wrong, late and reused codes; changed, forged, misdirected and repeated messages; restart and crash), 4 new travel tests, restarts added to the random runs, and the browser check.
+
+**Limits:**
+- Signing doesn't hide anything: privacy on the way is Tailscale's job.
+- Regular hellos aren't written down, so one recorded just before a restart could be replayed. It would only repeat old news about where Mote was.
+- Waiting messages are kept as plain text in the app's local storage, like the rest of its state.
+
+**Next:** the connection itself (needs Tailscale on both machines), the pairing windows and menu, "What Mote can access…", and the companion using all this.

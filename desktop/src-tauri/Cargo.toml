@@ -18,6 +18,9 @@ serde_json = "1"
 tauri-plugin-dialog = "2"
 notify = "9.0.1"
 tauri-plugin-notification = "2"
+# Pairing and signing between the owner's devices (src/devices.rs).
+hmac = "0.13"
+sha2 = "0.11"
 
 # Linux overlay (L1): GTK for the layer surface and its input region; must match Tauri's gtk.
 [target.'cfg(target_os = "linux")'.dependencies]
