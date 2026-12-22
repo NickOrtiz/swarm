@@ -2111,6 +2111,6 @@ Design in `NEST.md`; behaviour in `BEHAVIORS.md`.
 - The companion page in a headless browser, with the nap and stroll timings shortened: it dozed off mid-stroll, drifted home and slept in the nest, with no errors.
 - Cost asleep: 1.38 ms a frame against 1.25 ms without the nest, about 0.2% of a core at 15 frames a second (simulation and draw plan only).
 
-**Not verified:** the desktop app; how it feels.
+**The director tried it and reports it works (2026-12-21).** Detailed feedback on the feel is still welcome.
 
 **Limits:** always at home; the owner can't move it until M9.5. From the far side of a wide screen the drift home takes about 15 seconds.
