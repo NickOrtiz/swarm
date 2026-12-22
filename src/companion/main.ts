@@ -143,7 +143,9 @@ const STRIP_H = 260;
 const LANE_Y = STRIP_H / 2;
 const PERCH_KEY = 'swarm.companion.perch';
 const envDemo = params.get('env') === 'demo';
-let perchOn = envDemo || params.get('perch') === 'on' || storage.getItem(PERCH_KEY) === 'on';
+// ?perch=quick: perching on, with fast timings for trying it out.
+const perchQuick = params.get('perch') === 'quick';
+let perchOn = envDemo || perchQuick || params.get('perch') === 'on' || storage.getItem(PERCH_KEY) === 'on';
 let environment: DesktopEnvironment | null = null;
 /** Tall canvas: perching is on and there is a desktop to perch on. */
 const tall = () => perchOn && environment !== null;
@@ -429,7 +431,7 @@ const roam = new Roam(
 let lastRoam: RoamOutput | null = null;
 const perch = new PerchControl(
   createRng((Number(params.get('seed') ?? 1) >>> 0) ^ 0x50455243),
-  quick || envDemo ? { ...DEFAULT_PERCH, chancePerS: 0.4, cooldownMs: 6000, sitMs: [6000, 14_000] } : DEFAULT_PERCH,
+  quick || envDemo || perchQuick ? { ...DEFAULT_PERCH, chancePerS: 0.4, cooldownMs: 6000, sitMs: [6000, 14_000] } : DEFAULT_PERCH,
 );
 let lastPerch: PerchOutput | null = null;
 let lookUntil = 0;
