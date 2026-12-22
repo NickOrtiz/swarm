@@ -164,7 +164,7 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 
 ### Wandering (director decisions, 2026-12-17)
 
-- **Home is top right,** under the menu bar icon Mote comes from. Its answer panel and buttons hang below home.
+- **Home is top right,** under the menu bar icon Mote comes from. Its answer panel hangs below home. Its buttons and the captions start hidden, every time, and open when asked for (director, 2026-12-22): only Mote is there when it starts.
 - **It wanders along the top only, for now.** Later, in the spirit of sheep.exe, it walks the screen edges and interacts with windows: perching on title bars, riding a window you drag, falling when one closes. That needs window positions, so it comes after the desktop spike (items 32, 38, 39).
 - **Strolling is an approved habit:** now and then it ambles along the top, lingers, maybe ambles on, and goes home. It stays calm: a couple of minutes at home first, and roughly one stroll every few minutes. The 7-day test tunes this.
 - **The cursor story is approved (item 12).** A cursor resting near the top gets noticed: Mote turns curious, walks over cautiously, stops short and looks. If the cursor moves away, it follows briefly, gives up and goes back. A long cooldown keeps this a moment, not a chase.

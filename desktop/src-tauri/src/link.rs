@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::devices::{on_tailnet, write_private, Devices, MAX_SEALED, PORT, PORTS};
-use super::{vault, DEVICES as DEVICES_WINDOW, LOCKED, MOTE};
+use super::{idle, vault, DEVICES as DEVICES_WINDOW, LOCKED, MOTE};
 
 /// A connection has this long to say its line.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -36,6 +36,8 @@ const RECENT: Duration = Duration::from_secs(13);
 
 /// The owner's setting.
 static ON: AtomicBool = AtomicBool::new(false);
+/// Also the owner's setting: Mote may move to and from here by itself.
+static OWN: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static TICKING: AtomicBool = AtomicBool::new(false);
 static PAIRED: Mutex<Option<Devices>> = Mutex::new(None);
@@ -186,6 +188,8 @@ fn page_state() -> Value {
     json!({
         "on": open && d.is_some(),
         "locked": LOCKED.load(Ordering::Relaxed) || screen_locked(),
+        "own": OWN.load(Ordering::Relaxed),
+        "idle": if open && OWN.load(Ordering::Relaxed) { idle::seconds() } else { None },
         "me": d.map(|d| d.me().id.clone()),
         "devices": d.map(|d| d.paired().map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>()).unwrap_or_default(),
     })
@@ -220,6 +224,8 @@ fn start_ticking(app: &AppHandle) {
     });
 }
 
+const OWN_MARK: &str = "devices-own";
+
 /// Turn it on or off, and remember that.
 fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     let mark = vault::config_file(app, "devices-on").ok_or("no config folder")?;
@@ -248,6 +254,7 @@ fn load(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn restore(app: &AppHandle) {
+    OWN.store(vault::config_file(app, OWN_MARK).is_some_and(|p| p.exists()), Ordering::Relaxed);
     if vault::config_file(app, "devices-on").is_some_and(|p| p.exists()) {
         if let Err(e) = set(app, true) {
             eprintln!("mote: travelling between devices is off: {e}");
@@ -284,6 +291,11 @@ pub fn follow(app: &AppHandle, stopped: bool) {
             refresh(&app);
         });
     }
+}
+
+/// Whether how long ago this computer was used is being looked at.
+pub fn report_idle() -> &'static str {
+    if ON.load(Ordering::Relaxed) && OWN.load(Ordering::Relaxed) { "looked at" } else { "off" }
 }
 
 pub fn report() -> String {
@@ -376,6 +388,7 @@ pub fn devices_state(window: WebviewWindow) -> Result<Value, String> {
     let recent = |id: &str| connected && heard.as_ref().and_then(|h| h.get(id)).is_some_and(|t| t.elapsed() < RECENT);
     Ok(json!({
         "on": ON.load(Ordering::Relaxed),
+        "own": OWN.load(Ordering::Relaxed),
         "stopped": STOPPED.load(Ordering::Relaxed),
         "connected": connected,
         "offering": offering,
@@ -388,6 +401,27 @@ pub fn devices_state(window: WebviewWindow) -> Result<Value, String> {
 pub fn devices_on(window: WebviewWindow, on: bool) -> Result<(), String> {
     devices_window(&window)?;
     set(window.app_handle(), on)
+}
+
+/// May Mote move to and from this device by itself?
+#[tauri::command(async)]
+pub fn devices_own(window: WebviewWindow, on: bool) -> Result<(), String> {
+    devices_window(&window)?;
+    let mark = vault::config_file(window.app_handle(), OWN_MARK).ok_or("no config folder")?;
+    OWN.store(false, Ordering::Relaxed);
+    if on {
+        if let Some(folder) = mark.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(mark, "").map_err(|e| e.to_string())?;
+        OWN.store(true, Ordering::Relaxed);
+    } else if let Err(e) = std::fs::remove_file(mark) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e.to_string());
+        }
+    }
+    refresh(window.app_handle());
+    Ok(())
 }
 
 /// A code to type on the other device.

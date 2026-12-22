@@ -57,6 +57,7 @@ fn parse(line: &str) -> Option<Request> {
         "quiet" => on_off("quiet-on", "quiet-off"),
         "voice" => on_off("voice-on", "voice-off"),
         "captions" => on_off("captions-on", "captions-off"),
+        "buttons" => on_off("buttons-on", "buttons-off"),
         "status" => match words.get(1..) {
             Some([]) => Some(Request::Status),
             Some(["--follow"]) => Some(Request::Follow),

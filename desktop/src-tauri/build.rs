@@ -29,6 +29,7 @@ fn main() {
             "travel_saved",
             "devices_state",
             "devices_on",
+            "devices_own",
             "devices_code",
             "devices_ask",
             "devices_rename",

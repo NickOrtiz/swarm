@@ -6,6 +6,8 @@ import { parseTravelRequest, placesFrom, Traveler, WHY, type Block, type Note, t
  * connection or a paired device there is none, and Mote behaves as it always has.
  */
 const HELLO_MS = 4000;
+/** ?travel=quick: it feels like going within seconds, whoever is using what (for trying it out). */
+const QUICK = { recentMs: Infinity, awayMs: 0, stayMs: 3000, moodMs: 2000 };
 
 export interface TravelHostOptions {
   /** Hand a message to the shell, which signs and sends it. */
@@ -20,6 +22,10 @@ export interface TravelHostOptions {
   /** Mote is out on this screen. */
   here(): boolean;
   on(event: TravelEvent): void;
+  /** Something keeps it here for now (a running timer). */
+  tied?(): boolean;
+  /** Travelling on its own at once rather than now and then. */
+  quick?: boolean;
 }
 
 interface Device {
@@ -28,18 +34,21 @@ interface Device {
 }
 
 /** The shell's message, rebuilt from known fields. */
-export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; devices: Device[] } | null {
+export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; devices: Device[]; idleMs: number | null } | null {
   const m = raw as Record<string, unknown> | null;
   if (typeof m !== 'object' || m === null || !Array.isArray(m.devices)) return null;
   const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x);
   const devices = (m.devices as Array<Record<string, unknown> | null>).slice(0, 16).flatMap((d) => (d && id(d.id) && typeof d.name === 'string' && d.name && d.name.length <= 80 ? [{ id: d.id, name: d.name }] : []));
-  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, devices };
+  // Only with travelling on its own on; how long since this computer was used.
+  const idleMs = m.own === true && typeof m.idle === 'number' && m.idle >= 0 ? m.idle * 1000 : null;
+  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, devices, idleMs };
 }
 
 export class TravelHost {
   private traveler: Traveler | null = null;
   private devices: Device[] = [];
   private locked = false;
+  private idleMs: number | null = null;
   private key = '';
   private dismissed = false;
   private wasBlocked: Block | null = null;
@@ -82,6 +91,7 @@ export class TravelHost {
     const s = parseTravelState(raw);
     if (!s || this.saved === undefined) return;
     this.locked = s.locked;
+    this.idleMs = s.idleMs;
     this.devices = s.devices;
     const key = s.on && s.devices.length ? [s.me, ...s.devices.map((d) => d.id).sort()].join() : '';
     if (key !== this.key) {
@@ -199,6 +209,9 @@ export class TravelHost {
       blocked: () => this.blocked(),
       busy: () => this.o.busy(),
       on: (e) => this.o.on(e),
+      idle: () => this.idleMs,
+      tied: () => this.o.tied?.() ?? false,
+      ...(this.o.quick ? { own: QUICK } : {}),
       restore: this.saved,
       saved: (s) => this.save(s),
       here: this.o.here(),

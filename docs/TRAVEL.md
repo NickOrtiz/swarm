@@ -22,9 +22,16 @@ Director's direction (2026-12-22): one Mote per device is a rule; the entity kno
 | You summon it on another device | It leaves where it was and arrives here |
 | "Go to the laptop" | It goes, if the laptop can take it; otherwise it shakes its head and stays |
 | "Tell the laptop: back up the photos" | It carries the message there and shows it. It stays there until called back |
-| It feels like it (separate setting, off by default) | Now and then it moves to another device you've used recently |
+| It feels like it (separate setting, off by default) | Now and then it moves to another device you've used recently (below) |
 
 It never arrives on a device that is locked, asleep, in quiet mode, in focus or privacy-stopped, or where you dismissed it. A message for such a device waits on the sender, visibly, until it can be delivered or you cancel it. It never leaves by its own choice while you're using it.
+
+**On its own.** Turned on per device, and both ends need it on: with it off, Mote neither leaves nor turns up there by itself. The timings are first guesses, to tune by living with it:
+
+- You've stepped away from the device it's on (no keyboard or pointer for 2 minutes; a locked screen is fine), and used the other one in the last 10.
+- It has been where it is, undisturbed, for 10 minutes. Then it goes within a few minutes, at no set moment.
+- It stays put with a message you haven't read, a timer running, or in quiet mode or focus.
+- If the trip comes to nothing, nothing is said.
 
 ## How it looks (approved to build; the look needs review)
 
@@ -41,7 +48,7 @@ It leaves only once the other device has agreed, and reappears if the arrival is
 
 ## What travels
 
-- **Travels:** which device has Mote, whether each device can receive it, and messages you send. Later, with M9.5: mood and favourites.
+- **Travels:** which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. Later, with M9.5: mood and favourites.
 - **Never travels:** notes, the clipboard, audio, camera frames, window information.
 - **A message can only be shown.** It never opens, runs or saves anything (`COMPANIONSHIP.md` item 43). Plain text, 500 characters at most.
 

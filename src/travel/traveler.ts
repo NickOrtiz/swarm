@@ -17,6 +17,14 @@ export const ANSWER_MS = 1200;
 export const ARRIVE_MS = 3500;
 /** After a failed trip, waiting messages hold off this long before the next try. */
 export const RETRY_MS = 10_000;
+/** Travelling on its own: to a device used this recently… */
+export const RECENT_MS = 10 * 60_000;
+/** …from one the owner has stepped away from this long, */
+export const AWAY_MS = 2 * 60_000;
+/** where it has been, undisturbed, for at least this long. */
+export const STAY_MS = 10 * 60_000;
+/** Then it takes about this long to feel like it. */
+export const MOOD_MS = 3 * 60_000;
 const MAX_WAITING = 20;
 /** More unread than this, and the oldest go. */
 const MAX_UNREAD = 50;
@@ -28,8 +36,8 @@ export type TravelEvent =
   | { type: 'leave'; to: string; carrying: boolean }
   /** Play arriving. `from` null: nobody had it (or they didn't answer), so it simply comes out. */
   | { type: 'arrive'; from: string | null; notes: Note[] }
-  /** The trip failed: it comes back in from where it went. */
-  | { type: 'back'; from: string; why: Why }
+  /** The trip failed: it comes back in from where it went. `own`: going was its own idea. */
+  | { type: 'back'; from: string; why: Why; own: boolean }
   /** It didn't go. */
   | { type: 'refused'; to: string; why: Why }
   /** Messages for a device where it is already showing. */
@@ -48,6 +56,14 @@ export interface TravelerOptions {
   /** The owner is using it right now: it doesn't leave on its own. */
   busy(): boolean;
   on(event: TravelEvent): void;
+  /** Travelling on its own is on here, and the owner last used this device this long ago, ms. Null: off, or not known. */
+  idle?(): number | null;
+  /** Something keeps it here for now (a running timer). */
+  tied?(): boolean;
+  /** 0 to 1, for when it feels like going. */
+  random?(): number;
+  /** Other timings, for trying it out. */
+  own?: { recentMs: number; awayMs: number; stayMs: number; moodMs: number };
   /** What `saved` last gave, from before a restart. Unreadable: starts afresh. */
   restore?: string | null;
   /** It's on this screen already (the connection opened after it came out). */
@@ -71,6 +87,7 @@ interface Peer {
   here: boolean;
   at: number;
   blocked: Block | null;
+  welcome: boolean;
 }
 
 interface Trip {
@@ -79,6 +96,8 @@ interface Trip {
   at: number;
   notes: WaitingNote[];
   until: number;
+  /** Its own idea, not the owner's: if it comes to nothing, nothing is said. */
+  own?: boolean;
 }
 
 export class Traveler {
@@ -100,9 +119,12 @@ export class Traveler {
   private inbox: Note[] = [];
   private outbox: WaitingNote[] = [];
   private retryAt = 0;
+  /** Here undisturbed since then. Null: from the next update. */
+  private settled: number | null = null;
+  private moodAt = 0;
 
   constructor(private readonly o: TravelerOptions) {
-    for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null });
+    for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null, welcome: false });
     if (o.here) this.phase_ = 'here';
     this.dismissed = o.dismissed ?? false;
     const s = parseSaved(o.restore);
@@ -168,6 +190,7 @@ export class Traveler {
       const next = this.outbox.find((n) => this.cantGo(n.to) === null);
       if (next) this.start(next.to);
     }
+    this.maybeWander();
     if (now - this.helloAt >= (this.o.helloMs ?? HELLO_MS)) this.hello();
   }
 
@@ -195,6 +218,7 @@ export class Traveler {
 
   /** The owner did something with it here. */
   used(): void {
+    this.settled = this.now;
     if (this.phase_ === 'here') this.at = Math.max(this.at, this.now);
   }
 
@@ -254,7 +278,7 @@ export class Traveler {
     if ('at' in m) this.newest = Math.max(this.newest, m.at);
     switch (m.t) {
       case 'hello': {
-        Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked });
+        Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked, welcome: m.welcome });
         if (back) this.hello(); // it may not know about this device yet either
         if (trip && this.phase_ === 'sent' && m.arrived === trip.id) return this.delivered(trip);
         if (!m.here) return;
@@ -323,6 +347,7 @@ export class Traveler {
 
   private appear(from: string | null, at: number, notes: Note[]): void {
     this.phase_ = 'here';
+    this.settled = this.now;
     this.at = Math.max(this.at, at);
     this.trip = null;
     this.expecting = null;
@@ -331,9 +356,33 @@ export class Traveler {
     this.hello();
   }
 
-  private start(to: string): void {
+  /** Now and then, by itself, to a device the owner has used recently: never from one in use, or with something to do here. */
+  private maybeWander(): void {
+    const { awayMs, stayMs, moodMs } = this.own;
+    if (this.phase_ !== 'here') return;
+    this.settled ??= this.now;
+    const since = Math.min(this.now - this.moodAt, 5000);
+    if (since < 1000) return;
+    this.moodAt = this.now;
+    if (this.now - this.settled < stayMs || this.inbox.length || this.outbox.length || this.o.busy() || this.o.tied?.()) return;
+    const idle = this.o.idle?.() ?? null;
+    if (idle === null || idle < awayMs) return;
+    // Quiet and focus mean no ideas of its own. A locked screen is a fine moment to leave.
+    const blocked = this.o.blocked();
+    if (blocked !== null && blocked !== 'locked') return;
+    const to = [...this.peers].filter(([, p]) => this.inTouch(p) && p.welcome && !p.here && p.blocked === null).map(([id]) => id);
+    const random = this.o.random ?? Math.random;
+    if (!to.length || random() >= 1 - Math.exp(-since / moodMs)) return;
+    this.start(to[Math.min(to.length - 1, Math.floor(random() * to.length))]!, true);
+  }
+
+  private get own(): NonNullable<TravelerOptions['own']> {
+    return this.o.own ?? { recentMs: RECENT_MS, awayMs: AWAY_MS, stayMs: STAY_MS, moodMs: MOOD_MS };
+  }
+
+  private start(to: string, own = false): void {
     this.phase_ = 'offering';
-    this.trip = { id: this.o.newId(), to, at: this.nextAt(), notes: this.notesFor(to), until: this.now + ANSWER_MS };
+    this.trip = { id: this.o.newId(), to, at: this.nextAt(), notes: this.notesFor(to), until: this.now + ANSWER_MS, own };
     this.send(to, { v: 1, t: 'offer', trip: this.trip.id });
   }
 
@@ -344,19 +393,21 @@ export class Traveler {
   }
 
   private stay(why: Why): void {
-    const to = this.trip!.to;
+    const { to, own } = this.trip!;
+    this.settled = this.now;
     this.phase_ = 'here';
     this.trip = null;
     this.retryAt = this.now + RETRY_MS;
-    this.o.on({ type: 'refused', to, why });
+    if (!own) this.o.on({ type: 'refused', to, why });
   }
 
   private comeBack(why: Why): void {
-    const from = this.trip!.to;
+    const { to: from, own = false } = this.trip!;
+    this.settled = this.now;
     this.phase_ = 'here';
     this.trip = null;
     this.retryAt = this.now + RETRY_MS;
-    this.o.on({ type: 'back', from, why });
+    this.o.on({ type: 'back', from, why, own });
     this.hello();
   }
 
@@ -410,7 +461,9 @@ export class Traveler {
 
   private hello(): void {
     this.helloAt = this.now;
-    for (const p of this.peers.keys()) this.send(p, { v: 1, t: 'hello', here: this.here, at: this.at, blocked: this.cantCome(), arrived: this.lastArrived });
+    const idle = this.o.idle?.() ?? null;
+    const welcome = idle !== null && idle < this.own.recentMs;
+    for (const p of this.peers.keys()) this.send(p, { v: 1, t: 'hello', here: this.here, at: this.at, blocked: this.cantCome(), arrived: this.lastArrived, welcome });
   }
 
   private send(to: string, m: TravelMessage): void {

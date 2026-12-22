@@ -26,7 +26,7 @@ class App {
   start() {
     this.asked = 0;
     this.answers = new Map();
-    this.app = spawn(BIN, [], { env: { ...process.env, MOTE_DRIVE: '1', MOTE_QUERY: '&awake&wander=0', MOTE_VAULT_CONFIG: join(this.dir, 'vault') }, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.app = spawn(BIN, [], { env: { ...process.env, MOTE_DRIVE: '1', MOTE_QUERY: '&awake&wander=0&travel=quick', MOTE_VAULT_CONFIG: join(this.dir, 'vault') }, stdio: ['pipe', 'pipe', 'pipe'] });
     createInterface({ input: this.app.stdout }).on('line', (l) => {
       const m = /^DRIVE (\d+) (.*)$/.exec(l);
       if (m) this.answers.get(Number(m[1]))?.(m[2]);
@@ -82,6 +82,11 @@ try {
 
   await a.ev('mote', 'window.__swarmDesktop.command("summon")');
   check('Mote comes out on the desk', await a.until('mote', HERE));
+  const SHOWN = `[...document.querySelectorAll('.solid')].filter((e) => !e.closest('[hidden]') && getComputedStyle(e).display !== 'none').length`;
+  check('with nothing around it', (await a.ev('mote', SHOWN)) === 0);
+  await a.ev('mote', 'window.__swarmDesktop.command("buttons-on")');
+  check('the buttons open when asked', (await a.ev('mote', SHOWN)) === 1);
+  await a.ev('mote', 'window.__swarmDesktop.command("buttons-off")');
   await sleep(1500);
   let t = Date.now();
   await b.ev('mote', 'window.__swarmDesktop.command("summon")');
@@ -110,6 +115,16 @@ try {
   check('a message caught by a quit still arrives, once', await a.until('mote', `${UNREAD}.filter((t) => t === 'buy milk').length === 1`, 25_000), JSON.stringify(await a.ev('mote', UNREAD)));
   await a.ev('mote', 'window.__swarmDesktop.command("summon")');
   await a.until('mote', HERE);
+  // On its own (?travel=quick: within seconds).
+  await a.ev('mote', `document.querySelector('.brought button').click()`);
+  await sleep(6000);
+  check('with the setting off, it stays put', (await a.ev('mote', HERE)) === true);
+  for (const x of apps) await x.call('devices_own', { on: true });
+  check('with it on, it goes to the laptop by itself', await b.until('mote', `${PHASE} === 'here'`, 25_000));
+  check('and comes back', await a.until('mote', `${PHASE} === 'here'`, 25_000));
+  for (const x of apps) await x.call('devices_own', { on: false });
+  await a.ev('mote', 'window.__swarmDesktop.command("summon")');
+  await a.until('mote', `${PHASE} === 'here'`);
   await b.ev('mote', 'window.__swarmDesktop.command("privacy-stop")');
   check('privacy stop closes the laptop\'s port', await a.until('mote', `window.swarmCompanion.travel().phase === 'here'`) && await b.until('devices', 'document.body.innerText.includes("Privacy stop is on")'));
 } catch (e) {

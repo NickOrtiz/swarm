@@ -2256,8 +2256,19 @@ Two desktop apps can now share one Mote over Tailscale. Off by default.
 
 **Not individually confirmed:** a message waiting for a locked screen (macOS and Linux); waking from sleep; the automated tests on Linux.
 
-**Not built yet:** travelling on its own (the setting from the plan); T3 (Android).
+**Not built yet:** T3 (Android).
 
 **Limits:**
 - A reminder still belongs to the computer it was set on, and calls Mote back there when it's due.
 - A message is shown at the next summon if Mote was put away before you read it.
+
+## Travel T2, part 3: on its own; starting with only Mote (2026-12-22, branch `travel-on-its-own`)
+
+- **On its own** (`Traveler.maybeWander`; rules in `TRAVEL.md`): off by default, set per device in the Devices window. Hellos gained one yes-or-no field, `welcome`. An older version doesn't send it, so it is never visited this way.
+- **`idle.rs`**: how long since this computer was used, only looked at while the setting is on. macOS: one system call, no permission needed. Linux: Wayland's idle notification (`ext-idle-notify-v1`); a playing video counts as use. Without that protocol, Mote never travels on its own from or to there. On Linux the listener, once started, runs until Mote quits, but nothing reads it with the setting off.
+- **Only Mote at the start:** captions and buttons start hidden at every start, and aren't remembered. Open them from the menu, with K and T, with `mote captions on` / `mote buttons on` on Linux, or (buttons) by right-clicking Mote. The reduced-motion explanation no longer pops up at the start; screen readers still get it. Still shown when they apply: microphone and listening indicators, answers, reminders, messages.
+- `?travel=quick` makes it travel within seconds, for trying it out.
+
+**Verified on the Mac:** `tests/travel-own.test.ts`; `desktop/travel-check.mjs`, now with a start that shows only Mote, the buttons, and trips there and back on its own.
+
+**Not verified:** the real timings, over real days; `idle.rs` on Hyprland (its Wayland code compiles, but hasn't run there).

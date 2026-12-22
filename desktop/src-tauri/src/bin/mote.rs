@@ -6,7 +6,7 @@
 // Mote's own commands, for Hyprland key bindings and Waybar (Linux, where global shortcuts don't exist):
 //
 //   mote toggle | summon | dismiss | ask | privacy-stop
-//   mote wander|quiet|voice|captions on|off
+//   mote wander|quiet|voice|captions|buttons on|off
 //   mote status             one JSON line for Waybar
 //   mote status --follow    a line now and one per change; waits for Mote when it isn't running
 //
@@ -84,7 +84,7 @@ fn main() {
 const USAGE: &str = "\
 usage: mote <command>
   toggle | summon | dismiss | ask | privacy-stop
-  wander on|off   quiet on|off   voice on|off   captions on|off
+  wander on|off   quiet on|off   voice on|off   captions on|off   buttons on|off
   status [--follow]   (JSON for Waybar's custom module)
   claude-hooks        (settings that let Claude Code tell Mote when it's done)
 All but claude-hooks are for Linux.";
