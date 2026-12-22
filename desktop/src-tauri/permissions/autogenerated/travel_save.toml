@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-travel-save"
+description = "Enables the travel_save command without any pre-configured scope."
+commands.allow = ["travel_save"]
+
+[[permission]]
+identifier = "deny-travel-save"
+description = "Denies the travel_save command without any pre-configured scope."
+commands.deny = ["travel_save"]

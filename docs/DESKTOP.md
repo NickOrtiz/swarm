@@ -22,6 +22,18 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 | Open the Habitat | menu → Open the Habitat (its own window) |
 | Quit | menu → Quit Mote |
 
+## Travelling between devices
+
+`TRAVEL.md` has the rules. On each computer, with Tailscale on and signed in to the same account:
+
+1. Menu → **Devices…** → **Let Mote travel between my devices**. macOS may ask whether Mote may accept incoming connections: allow it.
+2. On one of them, **Show a code**. Type it on the other and press **Pair**.
+3. Give them names you'd say. "Linux laptop" also answers to "laptop" and "linux".
+
+Then summon Mote on either one, or say "go to the laptop" or "tell the laptop: back up the photos". A firewall on Linux has to let the Tailscale interface through (port 46683).
+
+**Check it with two copies on one computer:** `(cd desktop/src-tauri && cargo build) && node desktop/travel-check.mjs`, with `pnpm dev` running and Tailscale on. Development builds only; throwaway settings.
+
 ## Your notes
 
 Menu → **Choose notes folder…**, once. Mote then answers from that folder instead of its sample notes, and remembers it after a restart. **Forget notes folder** undoes the choice; your files stay as they are.

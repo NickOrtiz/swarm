@@ -1,4 +1,4 @@
-import { cleanNote, MAX_CARRY, parseTravelMessage, type Block, type Note, type TravelMessage } from './messages';
+import { cleanNote, MAX_CARRY, parseNote, parseTravelMessage, type Block, type Note, type TravelMessage } from './messages';
 
 /**
  * One device's half of "one character between the owner's devices" (docs/TRAVEL.md). It decides whether
@@ -18,6 +18,8 @@ export const ARRIVE_MS = 3500;
 /** After a failed trip, waiting messages hold off this long before the next try. */
 export const RETRY_MS = 10_000;
 const MAX_WAITING = 20;
+/** More unread than this, and the oldest go. */
+const MAX_UNREAD = 50;
 
 export type Why = Block | 'out-of-touch' | 'no-answer' | 'not-here' | 'busy' | 'unknown';
 
@@ -46,6 +48,16 @@ export interface TravelerOptions {
   /** The owner is using it right now: it doesn't leave on its own. */
   busy(): boolean;
   on(event: TravelEvent): void;
+  /** What `saved` last gave, from before a restart. Unreadable: starts afresh. */
+  restore?: string | null;
+  /** It's on this screen already (the connection opened after it came out). */
+  here?: boolean;
+  /** It was put away here before. */
+  dismissed?: boolean;
+  /** How often to say hello, ms; out of touch after about three missed. */
+  helloMs?: number;
+  /** Keep this for the next start. Called before anything that relies on it is sent. */
+  saved?(state: string): void;
 }
 
 export interface WaitingNote extends Note {
@@ -83,16 +95,31 @@ export class Traveler {
   /** Said yes to a visit; the character should turn up shortly. */
   private expecting: { id: string; from: string; until: number } | null = null;
   private lastArrived: string | null = null;
-  private readonly got = new Set<string>();
+  private got = new Set<string>();
+  /** Brought here, and not yet acknowledged by the owner. */
+  private inbox: Note[] = [];
   private outbox: WaitingNote[] = [];
   private retryAt = 0;
 
   constructor(private readonly o: TravelerOptions) {
     for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null });
+    if (o.here) this.phase_ = 'here';
+    this.dismissed = o.dismissed ?? false;
+    const s = parseSaved(o.restore);
+    if (!s) return;
+    this.at = this.newest = s.at;
+    this.outbox = s.waiting.filter((n) => this.peers.has(n.to));
+    this.inbox = s.unread;
+    this.got = new Set(s.got);
+    this.lastArrived = s.lastArrived;
   }
 
   get phase(): Phase {
     return this.phase_;
+  }
+
+  get isDismissed(): boolean {
+    return this.dismissed;
   }
 
   /** On this screen now, leaving included. */
@@ -104,6 +131,18 @@ export class Traveler {
   get waiting(): readonly WaitingNote[] {
     const carried = this.phase_ === 'leaving' || this.phase_ === 'sent' ? this.trip?.notes : undefined;
     return carried ? this.outbox.filter((n) => !carried.includes(n)) : this.outbox;
+  }
+
+  /** Messages brought here that the owner hasn't acknowledged: show them again after a restart. */
+  get unread(): readonly Note[] {
+    return this.inbox;
+  }
+
+  /** The owner has seen what was brought here. */
+  read(): void {
+    if (!this.inbox.length) return;
+    this.inbox = [];
+    this.save();
   }
 
   /** The other devices as last heard from. */
@@ -129,7 +168,7 @@ export class Traveler {
       const next = this.outbox.find((n) => this.cantGo(n.to) === null);
       if (next) this.start(next.to);
     }
-    if (now - this.helloAt >= HELLO_MS) this.hello();
+    if (now - this.helloAt >= (this.o.helloMs ?? HELLO_MS)) this.hello();
   }
 
   /** The owner wants it here. Works with nobody in touch. */
@@ -189,6 +228,7 @@ export class Traveler {
     if (text === null) return { ok: false, error: 'text' };
     if (this.outbox.length >= MAX_WAITING) return { ok: false, error: 'full' };
     this.outbox.push({ id: this.o.newId(), to, text });
+    this.save();
     const why = this.go(to);
     return { ok: true, going: why === null, why };
   }
@@ -198,7 +238,9 @@ export class Traveler {
     if (this.trip?.notes.some((n) => n.id === id)) return false;
     const n = this.outbox.length;
     this.outbox = this.outbox.filter((x) => x.id !== id);
-    return this.outbox.length < n;
+    if (this.outbox.length === n) return false;
+    this.save();
+    return true;
   }
 
   /** `from` comes from the connection. The message is untrusted. */
@@ -207,11 +249,13 @@ export class Traveler {
     const m = parseTravelMessage(raw);
     if (!this.open || !peer || !m) return;
     const trip = this.trip?.to === from ? this.trip : null;
+    const back = !this.inTouch(peer);
     peer.heard = this.now;
     if ('at' in m) this.newest = Math.max(this.newest, m.at);
     switch (m.t) {
       case 'hello': {
         Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked });
+        if (back) this.hello(); // it may not know about this device yet either
         if (trip && this.phase_ === 'sent' && m.arrived === trip.id) return this.delivered(trip);
         if (!m.here) return;
         // Two of them: the one used last stays.
@@ -261,6 +305,7 @@ export class Traveler {
       this.lastArrived = m.trip;
       this.at = Math.max(this.at, m.at);
       const notes = this.fresh(m.notes);
+      this.save(); // before the sender lets go of them
       if (notes.length) this.o.on({ type: 'notes', notes });
       return ack();
     }
@@ -268,10 +313,12 @@ export class Traveler {
     const expected = this.expecting?.id === m.trip && this.expecting.from === from && this.cantCome() === null;
     if (!called && !expected) return this.send(from, { v: 1, t: 'no', trip: m.trip, why: this.cantCome() });
     this.lastArrived = m.trip;
+    this.at = Math.max(this.at, m.at);
+    const notes = this.fresh(m.notes);
+    this.save(); // before the sender lets go of them
     ack();
-    const peer = this.peers.get(from)!;
-    peer.here = false;
-    this.appear(from, m.at, this.fresh(m.notes));
+    this.peers.get(from)!.here = false;
+    this.appear(from, m.at, notes);
   }
 
   private appear(from: string | null, at: number, notes: Note[]): void {
@@ -317,6 +364,7 @@ export class Traveler {
     this.phase_ = 'away';
     this.trip = null;
     this.outbox = this.outbox.filter((n) => !trip.notes.includes(n));
+    if (trip.notes.length) this.save();
     this.hello();
   }
 
@@ -328,8 +376,13 @@ export class Traveler {
   private fresh(notes: Note[]): Note[] {
     const out = notes.filter((n) => !this.got.has(n.id));
     for (const n of out) this.got.add(n.id);
+    this.inbox = [...this.inbox, ...out].slice(-MAX_UNREAD);
     while (this.got.size > 200) this.got.delete(this.got.values().next().value!);
     return out;
+  }
+
+  private save(): void {
+    this.o.saved?.(JSON.stringify({ v: 1, at: this.at, waiting: this.outbox, unread: this.inbox, got: [...this.got], lastArrived: this.lastArrived }));
   }
 
   private cantCome(): Block | null {
@@ -343,7 +396,7 @@ export class Traveler {
   }
 
   private inTouch(p: Peer): boolean {
-    return this.open && this.now - p.heard < SILENT_MS;
+    return this.open && this.now - p.heard < ((this.o.helloMs ?? HELLO_MS) * SILENT_MS) / HELLO_MS;
   }
 
   /** Later than any use this device knows of, even if a clock is off. */
@@ -363,4 +416,28 @@ export class Traveler {
   private send(to: string, m: TravelMessage): void {
     if (this.open) this.o.send(to, m);
   }
+}
+
+/** Field by field, like a message: a bad entry is dropped, a bad whole starts afresh. */
+function parseSaved(raw: string | null | undefined): { at: number; waiting: WaitingNote[]; unread: Note[]; got: string[]; lastArrived: string | null } | null {
+  let s: Record<string, unknown>;
+  try {
+    s = JSON.parse(raw ?? 'null') as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (typeof s !== 'object' || s === null || s.v !== 1) return null;
+  const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+  const waiting = list(s.waiting).flatMap((x) => {
+    const n = parseNote(x);
+    const to = (x as { to?: unknown } | null)?.to;
+    return n && typeof to === 'string' ? [{ ...n, to }] : [];
+  });
+  return {
+    at: Number.isSafeInteger(s.at) && (s.at as number) >= 0 && (s.at as number) < 1e14 ? (s.at as number) : 0,
+    waiting: waiting.slice(0, MAX_WAITING),
+    unread: list(s.unread).flatMap((x) => parseNote(x) ?? []).slice(-MAX_UNREAD),
+    got: list(s.got).filter((x): x is string => typeof x === 'string').slice(-200),
+    lastArrived: typeof s.lastArrived === 'string' ? s.lastArrived : null,
+  };
 }

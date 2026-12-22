@@ -8,7 +8,7 @@ import { CanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
-import { parseTravelRequest, SimNetwork, Traveler, type Block, type Note, type Place, type TravelEvent, type Why } from '../travel';
+import { parseTravelRequest, SimNetwork, Traveler, WHY, type Block, type Note, type Place, type TravelEvent } from '../travel';
 
 /**
  * T1 of docs/TRAVEL.md: three pretend devices in one page, each with its own World and its own half of
@@ -29,24 +29,8 @@ const SWITCHES = [
 ] as const;
 type Switch = (typeof SWITCHES)[number][0];
 
-const WHY: Record<Why | 'text' | 'full', (to: string) => string> = {
-  locked: (d) => `The ${d} is locked.`,
-  asleep: (d) => `The ${d} is asleep.`,
-  quiet: (d) => `The ${d} is in quiet mode.`,
-  focus: (d) => `You're focusing on the ${d}.`,
-  stopped: (d) => `The ${d} is in privacy stop.`,
-  dismissed: (d) => `You put Mote away on the ${d}. Summon it there first.`,
-  'out-of-touch': (d) => `The ${d} can't be reached.`,
-  'no-answer': (d) => `The ${d} didn't answer.`,
-  'not-here': () => "Mote isn't on this device. Summon it first.",
-  busy: () => "Mote's already on its way somewhere.",
-  unknown: () => "Mote doesn't know that device.",
-  text: () => "That's too long to carry (500 characters at most).",
-  full: () => 'Too many messages are waiting already.',
-};
 
 let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let ids = 0;
 const net = new SimNetwork((to, from, m) => devices.get(to)?.traveler.receive(from, m));
 
 function makeDevice(place: (typeof PLACES)[number], index: number) {
@@ -64,7 +48,7 @@ function makeDevice(place: (typeof PLACES)[number], index: number) {
   const canvas = h('canvas', { role: 'img', 'aria-label': `The ${place.title}'s screen` });
   const lock = h('div', { class: 'lock', hidden: true }, 'Locked');
   const cardText = h('div', { class: 'text' });
-  const card = h('div', { class: 'card', role: 'status', hidden: true }, h('div', {}, h('small', {}, 'Mote brought you a message'), cardText), h('button', { type: 'button', onclick: () => (card.hidden = true) }, 'Got it'));
+  const card = h('div', { class: 'card', role: 'status', hidden: true }, h('div', {}, h('small', {}, 'Mote brought you a message'), cardText), h('button', { type: 'button', onclick: () => { card.hidden = true; traveler.read(); } }, 'Got it'));
   const state = h('span', { class: 'state' });
   const reply = h('p', { class: 'reply', role: 'status' });
   const waiting = h('ul', { class: 'waiting', 'aria-label': 'Messages waiting to be delivered' });
@@ -72,12 +56,13 @@ function makeDevice(place: (typeof PLACES)[number], index: number) {
   const form = h('form', {}, input, h('button', { type: 'submit' }, 'Say'));
   const summonButton = h('button', { type: 'button', onclick: () => summon() }, 'Summon');
   const awayButton = h('button', { type: 'button', onclick: () => dismiss() }, 'Put away');
+  const restartButton = h('button', { type: 'button', title: 'As if the app quit and started again', onclick: () => restart() }, 'Restart');
   const root = h(
     'section',
     { class: 'device', 'aria-label': place.title },
     h('div', { class: 'head' }, h('h2', {}, place.title), state),
     h('div', { class: 'screen' }, canvas, card, lock),
-    h('div', { class: 'row' }, summonButton, awayButton),
+    h('div', { class: 'row' }, summonButton, awayButton, restartButton),
     form,
     reply,
     waiting,
@@ -96,16 +81,19 @@ function makeDevice(place: (typeof PLACES)[number], index: number) {
 
   // ── the handover ──
   const blocked = (): Block | null => (on.locked ? 'locked' : on.quiet ? 'quiet' : on.focus ? 'focus' : null);
-  const traveler: Traveler = new Traveler({
+  const start = (): Traveler => new Traveler({
     id: place.id,
     peers: PLACES.filter((p) => p.id !== place.id).map((p) => p.id),
     send: (to, m) => net.send(Date.now(), place.id, to, m),
-    newId: () => `${place.id}-${++ids}`,
+    newId: () => crypto.randomUUID(),
     leaveMs: LEAVE_S * 1000,
     blocked,
     busy: () => performance.now() - usedAt < 4000 || input.value !== '' || !['idle', 'curious', 'dormant'].includes(world.snapshot().state),
     on: happened,
+    restore: memory.get('travel') ?? null,
+    saved: (s) => void memory.set('travel', s),
   });
+  let traveler = start();
   /** Always up and down through the top: a side would look wrong whenever the other device is on the other one. */
   const top = () => ({ x: world.body.surfaceCenter.x, y: -0.02 });
 
@@ -157,6 +145,15 @@ function makeDevice(place: (typeof PLACES)[number], index: number) {
     world.dispatch({ type: 'command.sleep' });
     canvas.style.opacity = '0';
     reply.textContent = '';
+  }
+  /** As if the app quit and started again: only what it saved is left. */
+  function restart(): void {
+    traveler = start();
+    world.dispatch({ type: 'command.sleep' });
+    canvas.style.opacity = '0';
+    card.hidden = true;
+    reply.textContent = 'Restarted.';
+    showNotes([...traveler.unread]);
   }
   function flip(key: Switch, value: boolean): void {
     on[key] = value;
@@ -216,7 +213,7 @@ function makeDevice(place: (typeof PLACES)[number], index: number) {
       waiting.replaceChildren(...traveler.waiting.map((n) => h('li', {}, `For the ${title(n.to)}: ${n.text}`, h('button', { type: 'button', onclick: () => traveler.cancelNote(n.id) }, 'Cancel'))));
     }
   }
-  return { root, traveler, world, frame, say, summon, dismiss, flip };
+  return { root, get traveler() { return traveler; }, restart, world, frame, say, summon, dismiss, flip };
 }
 
 const devices = new Map(PLACES.map((p, i) => [p.id, makeDevice(p, i)] as const));

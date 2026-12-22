@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-devices-code"
+description = "Enables the devices_code command without any pre-configured scope."
+commands.allow = ["devices_code"]
+
+[[permission]]
+identifier = "deny-devices-code"
+description = "Denies the devices_code command without any pre-configured scope."
+commands.deny = ["devices_code"]

@@ -14,7 +14,9 @@ function fleet(ids: string[], opts: { lost?: () => boolean; delayMs?: () => numb
   const events: Array<{ at: string } & TravelEvent> = [];
   const dev: Record<string, Traveler> = {};
   const net = new SimNetwork((to, from, m) => dev[to]!.receive(from, m), opts.delayMs, opts.lost);
-  for (const id of ids) {
+  const disk: Record<string, string> = {};
+  /** Start a device's half, from what it saved. */
+  const boot = (id: string) => {
     dev[id] = new Traveler({
       id,
       peers: ids.filter((x) => x !== id),
@@ -24,8 +26,11 @@ function fleet(ids: string[], opts: { lost?: () => boolean; delayMs?: () => numb
       blocked: () => blocked[id] ?? null,
       busy: () => busy[id] ?? false,
       on: (e) => void events.push({ at: id, ...e }),
+      restore: disk[id] ?? null,
+      saved: (s) => void (disk[id] = s),
     });
-  }
+  };
+  ids.forEach(boot);
   const shown = () => ids.filter((id) => dev[id]!.here);
   const run = (ms: number, each?: () => void) => {
     for (let t = 0; t < ms; t += STEP) {
@@ -37,7 +42,7 @@ function fleet(ids: string[], opts: { lost?: () => boolean; delayMs?: () => numb
   };
   const notes = (id: string) => events.flatMap((e) => (e.at === id && (e.type === 'arrive' || e.type === 'notes') ? e.notes.map((x) => x.text) : []));
   run(3000);
-  return { dev, net, run, shown, events, notes, blocked, busy };
+  return { dev, net, run, shown, events, notes, blocked, busy, disk, boot };
 }
 
 describe('one Mote between connected devices', () => {
@@ -182,7 +187,8 @@ describe('losing touch', () => {
       if (what < 0.35) f.dev[id]!.summon();
       else if (what < 0.6) f.dev[id]!.go(to);
       else if (what < 0.75) f.dev[id]!.tell(to, `note ${i}`);
-      else if (what < 0.9) f.net.setCut(id, !f.net.isCut(id));
+      else if (what < 0.85) f.net.setCut(id, !f.net.isCut(id));
+      else if (what < 0.92) f.boot(id);
       else f.dev[id]!.used();
       f.run(rng.next() * 3000);
     }
@@ -253,6 +259,68 @@ describe('carrying a message', () => {
     expect(f.dev.mac!.tell('laptop', '   ')).toEqual({ ok: false, error: 'text' });
     expect(f.dev.mac!.tell('laptop', 'x'.repeat(501))).toEqual({ ok: false, error: 'text' });
     expect(cleanNote('a\u202eb\u0007c')).toBe('a b c');
+  });
+});
+
+describe('restarting', () => {
+  it('keeps waiting messages, and delivers them later', () => {
+    const f = fleet(['mac', 'laptop']);
+    f.blocked.laptop = 'locked';
+    f.dev.mac!.summon();
+    f.run(2000);
+    f.dev.mac!.tell('laptop', 'one');
+    f.dev.mac!.tell('laptop', 'two');
+    f.dev.mac!.cancelNote(f.dev.mac!.waiting[0]!.id);
+    f.boot('mac');
+    expect(f.dev.mac!.waiting.map((n) => n.text)).toEqual(['two']);
+    f.blocked.laptop = null;
+    f.dev.mac!.summon();
+    f.run(8000);
+    expect(f.notes('laptop')).toEqual(['two']);
+    f.boot('mac');
+    expect(f.dev.mac!.waiting).toEqual([]);
+  });
+
+  it('the sender restarting mid-trip loses nothing and repeats nothing', () => {
+    const f = fleet(['mac', 'laptop']);
+    f.dev.mac!.summon();
+    f.run(200);
+    f.dev.mac!.tell('laptop', 'once');
+    f.run(1200); // on its way: not confirmed yet
+    f.boot('mac');
+    f.run(3000);
+    f.dev.mac!.summon();
+    f.run(20_000);
+    expect(f.notes('laptop')).toEqual(['once']);
+    expect(f.dev.mac!.waiting).toEqual([]);
+  });
+
+  it('keeps what was brought until the owner has seen it, and knows it again', () => {
+    const f = fleet(['mac', 'laptop']);
+    f.dev.mac!.summon();
+    f.run(200);
+    f.dev.mac!.tell('laptop', 'hi');
+    f.run(4000);
+    f.boot('laptop');
+    expect(f.dev.laptop!.unread.map((n) => n.text)).toEqual(['hi']);
+    f.dev.laptop!.read();
+    f.boot('laptop');
+    expect(f.dev.laptop!.unread).toEqual([]);
+  });
+
+  it('starts afresh from something unreadable, and drops bad entries', () => {
+    for (const bad of ['', '{', '[]', 'null', '{"v":2}', '{"v":1,"waiting":7,"got":{},"at":"x"}']) {
+      const f = fleet(['mac', 'laptop']);
+      f.disk.mac = bad;
+      f.boot('mac');
+      f.dev.mac!.summon();
+      f.run(500);
+      expect(f.shown()).toEqual(['mac']);
+    }
+    const f = fleet(['mac', 'laptop']);
+    f.disk.mac = JSON.stringify({ v: 1, waiting: [{ id: 'a', to: 'laptop', text: 'ok' }, { id: 'b', to: 'gone', text: 'x' }, { id: '../', to: 'laptop', text: 'x' }, null] });
+    f.boot('mac');
+    expect(f.dev.mac!.waiting).toEqual([{ id: 'a', to: 'laptop', text: 'ok' }]);
   });
 });
 

@@ -88,6 +88,10 @@ export interface CompanionControls {
   remindersDue(raw: unknown): void;
   /** Something happened in another program the owner lets Mote hear from (unchecked data). */
   contextEvent(raw: unknown): void;
+  /** Which paired devices there are, and whether they can be reached (unchecked, once a second while on). */
+  travelState(raw: unknown): void;
+  /** Something another paired device said (its signature checked by the shell; the rest unchecked). */
+  travelMessage(from: unknown, raw: unknown): void;
   /** What should take clicks now (region mode): Mote's padded bounds and visible controls. */
   inputRects(): InputRect[];
 }
@@ -288,6 +292,8 @@ export function connectDesktop(controls: CompanionControls, w: Window & typeof g
       notesChanged: () => controls.notesChanged(),
       remindersDue: (raw: unknown) => controls.remindersDue(raw),
       contextEvent: (raw: unknown) => controls.contextEvent(raw),
+      travel: (raw: unknown) => controls.travelState(raw),
+      travelMessage: (from: unknown, raw: unknown) => controls.travelMessage(from, raw),
     },
   });
   w.setInterval(() => bridge.sync(), 250);

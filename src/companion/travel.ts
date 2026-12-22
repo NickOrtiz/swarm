@@ -1,0 +1,209 @@
+import { parseTravelRequest, placesFrom, Traveler, WHY, type Block, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
+
+/**
+ * The companion's side of travelling between the owner's devices (docs/TRAVEL.md): keeps a `Traveler`
+ * while the desktop app says the connection is open, and answers "go to…" and "tell…". Without a
+ * connection or a paired device there is none, and Mote behaves as it always has.
+ */
+const HELLO_MS = 4000;
+
+export interface TravelHostOptions {
+  /** Hand a message to the shell, which signs and sends it. */
+  send(to: string, message: string): void;
+  /** Put this on disk. Resolves once it's there. */
+  save(state: string): Promise<void>;
+  newId(): string;
+  leaveMs: number;
+  /** Why it can't come here now, the screen lock aside. */
+  blocked(): Block | null;
+  busy(): boolean;
+  /** Mote is out on this screen. */
+  here(): boolean;
+  on(event: TravelEvent): void;
+}
+
+interface Device {
+  id: string;
+  name: string;
+}
+
+/** The shell's message, rebuilt from known fields. */
+export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; devices: Device[] } | null {
+  const m = raw as Record<string, unknown> | null;
+  if (typeof m !== 'object' || m === null || !Array.isArray(m.devices)) return null;
+  const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x);
+  const devices = (m.devices as Array<Record<string, unknown> | null>).slice(0, 16).flatMap((d) => (d && id(d.id) && typeof d.name === 'string' && d.name && d.name.length <= 80 ? [{ id: d.id, name: d.name }] : []));
+  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, devices };
+}
+
+export class TravelHost {
+  private traveler: Traveler | null = null;
+  private devices: Device[] = [];
+  private locked = false;
+  private key = '';
+  private dismissed = false;
+  private wasBlocked: Block | null = null;
+  /** What was last saved. Undefined until `ready`. */
+  private saved: string | null | undefined;
+  private saveFailed = false;
+  /** The latest save: false if it failed. What's said to other devices waits for it. */
+  private saving: Promise<boolean> | null = null;
+
+  constructor(private readonly o: TravelHostOptions) {}
+
+  /** What was saved before the last restart, read by the host. Until then the connection waits. */
+  ready(saved: string | null): void {
+    this.saved ??= saved;
+  }
+
+  /** There are other devices to share Mote with, and a connection. */
+  get linked(): boolean {
+    return this.traveler !== null;
+  }
+
+  get waiting(): readonly WaitingNote[] {
+    return this.traveler?.waiting ?? [];
+  }
+
+  get unread(): readonly Note[] {
+    return this.traveler?.unread ?? [];
+  }
+
+  get phase(): string {
+    return this.traveler?.phase ?? 'off';
+  }
+
+  name(id: string): string {
+    return this.devices.find((d) => d.id === id)?.name ?? 'other device';
+  }
+
+  /** From the shell, about once a second. */
+  state(raw: unknown, now: number): void {
+    const s = parseTravelState(raw);
+    if (!s || this.saved === undefined) return;
+    this.locked = s.locked;
+    this.devices = s.devices;
+    const key = s.on && s.devices.length ? [s.me, ...s.devices.map((d) => d.id).sort()].join() : '';
+    if (key !== this.key) {
+      this.key = key;
+      if (this.traveler) this.dismissed = this.traveler.isDismissed;
+      this.traveler = key ? this.start(s.me!, s.devices) : null;
+    }
+    this.tick(now);
+  }
+
+  tick(now: number): void {
+    const t = this.traveler;
+    if (!t) return;
+    t.update(now);
+    const blocked = this.blocked();
+    if (blocked !== this.wasBlocked) {
+      this.wasBlocked = blocked;
+      t.changed();
+    }
+  }
+
+  message(from: unknown, raw: unknown, now: number): void {
+    if (!this.traveler || typeof from !== 'string' || typeof raw !== 'string') return;
+    let m: unknown;
+    try {
+      m = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    this.traveler.update(now);
+    this.traveler.receive(from, m);
+  }
+
+  /** The owner wants Mote here. An `arrive` event follows, at once if no other device has it. */
+  summon(now: number): void {
+    this.dismissed = false;
+    this.traveler?.update(now);
+    this.traveler?.summon();
+  }
+
+  dismiss(): void {
+    this.dismissed = true;
+    this.traveler?.dismiss();
+  }
+
+  used(): void {
+    this.traveler?.used();
+  }
+
+  read(): void {
+    this.traveler?.read();
+  }
+
+  cancelNote(id: string): void {
+    this.traveler?.cancelNote(id);
+  }
+
+  /** Privacy stop: nothing more is said or heard until the shell opens the connection again. */
+  stop(): void {
+    this.traveler = null;
+    this.key = '';
+  }
+
+  /** "Go to the laptop", "tell the laptop: …". Null: not about travelling. */
+  request(text: string): { text: string; no: boolean } | null {
+    const t = this.traveler;
+    const ask = t && parseTravelRequest(text, placesFrom(this.devices));
+    if (!t || !ask) return null;
+    t.used();
+    const name = this.name(ask.to);
+    if (ask.kind === 'go') {
+      const why = t.go(ask.to);
+      return why ? { text: WHY[why](name), no: true } : { text: `Off to the ${name}.`, no: false };
+    }
+    const r = t.tell(ask.to, ask.text);
+    if (!r.ok) return { text: WHY[r.error](name), no: true };
+    return { text: r.going ? `Taking it to the ${name}.` : `${WHY[r.why!](name)} Mote will take it over when it can.`, no: false };
+  }
+
+  private save(state: string): void {
+    this.saved = state;
+    const before = this.saving ?? Promise.resolve(true);
+    // In order, so an older state never lands on top of a newer one.
+    const mine: Promise<boolean> = before.then(() => this.o.save(state)).then(() => true, () => false);
+    this.saving = mine;
+    void mine.then((ok) => {
+      this.saveFailed = !ok;
+      if (this.saving === mine) this.saving = null;
+    });
+  }
+
+  private send(to: string, m: TravelMessage): void {
+    // An arrival isn't confirmed until it's safe on disk: unconfirmed, the other device keeps the message
+    // and tries again. (A hello confirms the last arrival too.)
+    const say = (safe: boolean) => {
+      if (safe) this.o.send(to, JSON.stringify(m));
+      else if (m.t === 'hello') this.o.send(to, JSON.stringify({ ...m, arrived: null }));
+      else if (m.t !== 'arrived') this.o.send(to, JSON.stringify(m));
+    };
+    if (this.saving) void this.saving.then(say);
+    else say(!this.saveFailed);
+  }
+
+  private blocked(): Block | null {
+    return this.locked ? 'locked' : this.o.blocked();
+  }
+
+  private start(me: string, devices: Device[]): Traveler {
+    return new Traveler({
+      id: me,
+      peers: devices.map((d) => d.id),
+      send: (to, m) => this.send(to, m),
+      newId: () => this.o.newId(),
+      leaveMs: this.o.leaveMs,
+      blocked: () => this.blocked(),
+      busy: () => this.o.busy(),
+      on: (e) => this.o.on(e),
+      restore: this.saved,
+      saved: (s) => this.save(s),
+      here: this.o.here(),
+      dismissed: this.dismissed,
+      helloMs: HELLO_MS,
+    });
+  }
+}

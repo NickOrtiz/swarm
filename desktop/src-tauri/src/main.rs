@@ -20,10 +20,12 @@
 
 mod channel;
 mod clipboard;
+mod devices;
 mod ears;
 mod environment;
 mod events;
 mod launch;
+mod link;
 mod reminders;
 mod vault;
 
@@ -51,6 +53,7 @@ mod wayland;
 
 const MOTE: &str = "mote";
 const HABITAT: &str = "habitat";
+const DEVICES: &str = "devices";
 /// The page's dismiss settles in 600 ms; hide the window just after.
 const HIDE_AFTER: Duration = Duration::from_millis(650);
 
@@ -232,6 +235,7 @@ fn privacy_stop(app: &AppHandle) {
     ears::stop(); // the microphone closes now, not when the page gets round to it
     environment::stop();
     vault::stop();
+    link::stop();
     command(app, "privacy-stop");
     hide(app);
 }
@@ -312,6 +316,7 @@ fn access_report(app: &AppHandle) -> String {
          Reminders kept on this computer: {}\n\n\
          Clipboard: read only when you ask Mote to save it\n\n\
          Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
+         Your other devices, over Tailscale (where Mote is, and messages you give it): {}\n\n\
          {}\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
          Privacy stop ends all of it at once.",
@@ -321,6 +326,7 @@ fn access_report(app: &AppHandle) -> String {
         launch::count(app),
         reminders::count(),
         if events::on() { "listening" } else { "off" },
+        link::report(),
         control_report(app),
     )
 }
@@ -366,6 +372,17 @@ fn run_control(app: &AppHandle, action: control::Action) {
         control::Action::PrivacyStop => privacy_stop(app),
         control::Action::Page(name) => command(app, name),
     }
+}
+
+/// Pairing and the other devices (docs/TRAVEL.md).
+fn open_devices(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(DEVICES) {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let url = if cfg!(debug_assertions) { WebviewUrl::External("http://127.0.0.1:5173/devices.html".parse().expect("dev URL")) } else { WebviewUrl::App("devices.html".into()) };
+    let _ = WebviewWindowBuilder::new(app, DEVICES, url).title("Mote's devices").inner_size(520.0, 720.0).center().focused(true).build();
 }
 
 fn open_habitat(app: &AppHandle) {
@@ -442,6 +459,7 @@ fn companion_status(app: AppHandle, status: Status) {
         (true, false, _) => "Answer to its name",
     });
     reminders::page_ready();
+    link::follow(&app, status.stopped);
     #[cfg(target_os = "linux")]
     {
         control::changed(&status, LOCKED.load(Ordering::Relaxed));
@@ -487,7 +505,7 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -560,6 +578,7 @@ fn main() {
             let forget_item = MenuItem::with_id(app, "forget-notes", "Forget notes folder", false, None::<&str>)?;
             let launch_item = MenuItem::with_id(app, "can-open", "Edit what Mote can open…", true, None::<&str>)?;
             let claude_item = CheckMenuItem::with_id(app, "claude-code", "Tell me when Claude Code is done", true, false, None::<&str>)?;
+            let devices_item = MenuItem::with_id(app, "devices", "Devices…", true, None::<&str>)?;
             let access_item = MenuItem::with_id(app, "access", "What Mote can access…", true, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
@@ -581,6 +600,7 @@ fn main() {
                     &forget_item,
                     &launch_item,
                     &claude_item,
+                    &devices_item,
                     &access_item,
                     &PredefinedMenuItem::separator(app)?,
                     &habitat_item,
@@ -604,6 +624,7 @@ fn main() {
             show_notes_folder(app.handle());
             reminders::start(app.handle(), show_reminders);
             events::restore(app.handle());
+            link::restore(app.handle());
             let _ = app.state::<Shell>().claude_code.set_checked(events::on());
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
@@ -623,6 +644,7 @@ fn main() {
                             show_notes_folder(app);
                         }
                         "claude-code" => hear_claude_code(app, !events::on()),
+                        "devices" => open_devices(app),
                         "can-open" => launch::edit(app),
                         "access" => app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {}),
                         "stop" => privacy_stop(app),
@@ -638,6 +660,7 @@ fn main() {
                             ears::stop();
                             environment::stop();
                             vault::stop();
+                            link::stop();
                             app.exit(0)
                         }
                         _ => {}
@@ -651,11 +674,35 @@ fn main() {
             for key in [toggle_key, stop_key, ask_key] {
                 if let Err(e) = shortcuts.register(key) {
                     // Another app may already own the Ask shortcut; the menu still has it.
-                    if key != ask_key && !REGION_CLICKS.load(Ordering::Relaxed) {
+                    // So may another copy of Mote, when this one runs on stand-in settings (tests).
+                    if key != ask_key && std::env::var_os("MOTE_VAULT_CONFIG").is_none() && !REGION_CLICKS.load(Ordering::Relaxed) {
                         return Err(e.into());
                     }
                     eprintln!("mote: global shortcut unavailable ({e}); use the menu{}", if cfg!(target_os = "linux") { " or `mote`" } else { "" });
                 }
+            }
+
+            // MOTE_DRIVE=1 (development builds only; desktop/travel-check.mjs): each line on stdin is
+            // `<number> <window> <expression>`; the number and its value are printed. `0 devices open` opens that window.
+            #[cfg(debug_assertions)]
+            if std::env::var_os("MOTE_DRIVE").is_some() {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    for line in std::io::stdin().lines().map_while(Result::ok) {
+                        let Some((n, (label, js))) = line.split_once(' ').and_then(|(n, l)| Some((n.to_string(), l.split_once(' ')?))) else { continue };
+                        if (label, js) == ("devices", "open") {
+                            let h = handle.clone();
+                            let _ = handle.run_on_main_thread(move || {
+                                open_devices(&h);
+                                println!("DRIVE {n} true");
+                            });
+                        } else if let Some(w) = handle.get_webview_window(label) {
+                            let _ = w.eval_with_callback(js, move |out| println!("DRIVE {n} {out}"));
+                        } else {
+                            println!("DRIVE {n} null");
+                        }
+                    }
+                });
             }
 
             // MOTE_SUMMON=1 summons Mote once the page has loaded, for measuring (desktop/measure.mjs).

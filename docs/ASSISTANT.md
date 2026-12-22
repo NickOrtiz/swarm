@@ -36,6 +36,7 @@
 | Clipboard | Once, when you say "save my clipboard" | Never watched. Anything a password manager marked as secret is refused |
 | Local socket (Linux; `CHANNEL.md`) | While the app runs | Only your user can use it. Mote's own commands only (summon, dismiss, privacy stop…), for key bindings and Waybar |
 | Claude Code on this computer | Only with "Tell me when Claude Code is done" on | Hears that a session started, finished, failed or needs you, plus the project folder's name. Never prompts, answers or commands. Can only show a sign. The same local socket, with a token; never the network |
+| Your other devices (`TRAVEL.md`) | Only with "Let Mote travel between my devices" on (menu → Devices…) | Over Tailscale, and only devices you paired with a code. Says where Mote is, and carries messages you give it. What arrives can only move Mote or show text |
 | Microphone and speech | Only with "Answer to its name" on, while Mote is out | On-device; nothing kept |
 | Window rectangles | Only with perching on, while Mote is out | Positions only, no titles or app names |
 | Cursor position | While Mote is out | For click-through; not kept |

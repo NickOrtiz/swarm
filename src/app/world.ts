@@ -1132,12 +1132,25 @@ export class World implements LabWorld {
   // ── communication (M4) ───────────────────────────────────────────────────
 
   /** Owner prompt (typed or transcribed). Returns an error message if refused. */
+  /** Requests about where to be ("go to the laptop"), answered by the host; null for anything else. */
+  private travelAsk: ((text: string) => { text: string; no: boolean } | null) | null = null;
+  setTravelRequests(answer: ((text: string) => { text: string; no: boolean } | null) | null): void {
+    this.travelAsk = answer;
+  }
+
   submitPrompt(raw: string, via: 'typed' | 'speech' = 'typed'): string | null {
     const text = raw.replace(/\s+/g, ' ').trim();
     if (!text) return 'Type something first.';
     if (text.length > MAX_PROMPT_CHARS) return `Keep it under ${MAX_PROMPT_CHARS} characters.`;
     if (this.player) return 'Stop the scenario first.';
     if (this.runtime.snapshot().state === 'stopped') return 'Paused for privacy. Resume first.';
+    const travel = this.travelAsk?.(text);
+    if (travel) {
+      this.log({ role: 'owner', text, via });
+      if (travel.no) this.decline(travel.text);
+      else this.log({ role: 'character', text: travel.text, source: 'scripted' });
+      return null;
+    }
     // Prototype (director preview): the turning brain, on request only. Handled here, no AI.
     const detail = BRAIN_DETAIL.exec(text);
     if (detail) {

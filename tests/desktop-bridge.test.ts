@@ -11,6 +11,8 @@ function setup(clicks: ClickThrough = 'cursor') {
   const envs: Array<DesktopEnvironment | null> = [];
   const controls: CompanionControls = {
     hitTest: (x, y) => x >= 100 && x <= 200 && y >= 100 && y <= 200,
+    travelState: () => undefined,
+    travelMessage: () => undefined,
     status: () => ({ ...status }),
     summon: () => {
       log.push('summon');
