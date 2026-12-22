@@ -16,6 +16,7 @@
 
 import type { DesktopEnvironment, Rect } from '../../spatial/environment';
 import { fromMacWindowList, type MacOverlay, type MacWindowList } from './environment/macos';
+import { fromHyprland, type HyprClient, type HyprMonitor, type HyprOverlay, type HyprQueries } from './environment/hyprland';
 import { OpaqueIds } from './environment/ids';
 
 export type ClickThrough = 'cursor' | 'region';
@@ -183,6 +184,11 @@ export class DesktopBridge {
    */
   environment(raw: unknown): void {
     if (!this.watching) return;
+    if ((raw as { kind?: unknown } | null)?.kind === 'hyprland') {
+      const hypr = parseHyprEnvironment(raw);
+      if (hypr) this.controls.setEnvironment(fromHyprland(hypr.queries, hypr.overlay, this.envIds));
+      return;
+    }
     const parsed = parseMacEnvironment(raw);
     if (parsed) this.controls.setEnvironment(fromMacWindowList(parsed.list, parsed.overlay, this.envIds));
   }
@@ -319,5 +325,52 @@ export function parseMacEnvironment(raw: unknown): { list: MacWindowList; overla
   return {
     list: { displays: displays as Rect[], windows },
     overlay: { origin: { x: origin.x, y: origin.y }, size: { w: size.w, h: size.h }, ...(workAreas && workAreas.every(Boolean) ? { workAreas: workAreas as Rect[] } : {}) },
+  };
+}
+
+const int = (v: unknown): v is number => Number.isSafeInteger(v);
+const pair = (v: unknown): [number, number] | null => (Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1]) ? [v[0], v[1]] : null);
+
+/**
+ * The shell's Hyprland message (desktop/src-tauri/src/hyprland.rs: query results with numbers, flags,
+ * window addresses and connector names only), checked field by field. Anything malformed drops the whole
+ * message; a malformed window drops just that window. At most 16 monitors and 300 windows.
+ */
+export function parseHyprEnvironment(raw: unknown): { queries: HyprQueries; overlay: HyprOverlay } | null {
+  const m = raw as Record<string, unknown> | null;
+  if (!m || m.kind !== 'hyprland' || !Array.isArray(m.monitors) || !Array.isArray(m.clients)) return null;
+  const monitors: HyprMonitor[] = [];
+  for (const v of m.monitors.slice(0, 16) as Array<Record<string, unknown> | null>) {
+    const ws = v?.activeWorkspace as Record<string, unknown> | undefined;
+    if (!v || !int(v.id) || typeof v.name !== 'string' || !/^[A-Za-z0-9-]{1,32}$/.test(v.name)) return null;
+    if (![v.x, v.y, v.width, v.height, v.scale].every(num) || (v.scale as number) <= 0 || !int(ws?.id)) return null;
+    const reserved = Array.isArray(v.reserved) && v.reserved.length === 4 && v.reserved.every(num) ? (v.reserved as [number, number, number, number]) : null;
+    monitors.push({
+      id: v.id, name: v.name, x: v.x as number, y: v.y as number, width: v.width as number, height: v.height as number,
+      scale: v.scale as number, focused: v.focused === true, activeWorkspace: { id: ws!.id as number, name: '' }, reserved,
+    });
+  }
+  const clients: HyprClient[] = [];
+  for (const v of m.clients.slice(0, 300) as Array<Record<string, unknown> | null>) {
+    const ws = v?.workspace as Record<string, unknown> | undefined;
+    const at = pair(v?.at);
+    const size = pair(v?.size);
+    if (!v || typeof v.address !== 'string' || !/^0x[0-9a-fA-F]{1,16}$/.test(v.address) || !at || !size) continue;
+    if (!int(ws?.id) || !int(v.monitor) || !int(v.fullscreen) || !int(v.focusHistoryID)) continue;
+    clients.push({
+      address: v.address, mapped: v.mapped === true, hidden: v.hidden === true, at, size,
+      workspace: { id: ws!.id as number, name: '' }, floating: v.floating === true, monitor: v.monitor,
+      fullscreen: v.fullscreen, focusHistoryID: v.focusHistoryID,
+    });
+  }
+  if (!monitors.length) return null;
+  const o = m.overlay as Record<string, unknown> | null | undefined;
+  const place = o && [o.x, o.y, o.w, o.h].every(num) && (o.w as number) > 0 && (o.h as number) > 0 ? { x: o.x as number, y: o.y as number, w: o.w as number, h: o.h as number } : undefined;
+  const fallback = monitors.find((x) => x.focused) ?? monitors[0]!;
+  const monitor = o && typeof o.monitor === 'string' && monitors.some((x) => x.name === o.monitor) ? o.monitor : fallback.name;
+  const active = (m.activeWindow as Record<string, unknown> | null | undefined)?.address;
+  return {
+    queries: { monitors, clients, activeWindow: typeof active === 'string' && /^0x[0-9a-fA-F]{1,16}$/.test(active) ? { address: active } : {} },
+    overlay: { monitor, ...(place ? { place } : {}) },
   };
 }

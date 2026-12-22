@@ -13,8 +13,8 @@ import { OpaqueIds } from './ids';
  * - `parseHyprEvent` / `refreshFor`: which queries a burst of events calls for, so the adapter
  *   re-reads only what changed instead of polling.
  *
- * Field names follow `hyprctl -j` (the subset used here). Assumptions to check on the real machine in
- * L1 are marked "L1: check".
+ * Field names follow `hyprctl -j` (the subset used here). Checked on Hyprland 0.56.2 (L3): `reserved`
+ * is [left, top, right, bottom] and `fullscreen` a number. Stacking is still a guess (below).
  */
 export interface HyprMonitor {
   id: number;
@@ -28,8 +28,8 @@ export interface HyprMonitor {
   scale: number;
   focused: boolean;
   activeWorkspace: { id: number; name: string };
-  /** Space taken by bars, [left, top, right, bottom] in logical px. L1: check the order. */
-  reserved?: [number, number, number, number];
+  /** Space taken by bars, [left, top, right, bottom] in logical px (checked on 0.56.2: Waybar is [0, 16, 0, 0]). */
+  reserved?: [number, number, number, number] | null;
 }
 
 export interface HyprClient {
@@ -42,11 +42,11 @@ export interface HyprClient {
   workspace: { id: number; name: string };
   floating: boolean;
   monitor: number;
-  /** Used only for the opt-in category; never copied out. */
-  class: string;
+  /** Used only for the opt-in category; never copied out. The app's native side doesn't send it. */
+  class?: string;
   /** Never read. Present in the real output; listed so fixtures can prove it doesn't leak. */
   title?: string;
-  /** 0 none, 1 maximised, 2 fullscreen in recent releases; a boolean in older ones. L1: check. */
+  /** 0 none, 1 maximised, 2 fullscreen (a number on 0.56.2); a boolean in older releases. */
   fullscreen: number | boolean;
   /** 0 is the focused window, then most recent first. */
   focusHistoryID: number;
@@ -62,6 +62,11 @@ export interface HyprQueries {
 export interface HyprOverlay {
   /** The monitor the overlay (a layer surface anchored to its edges) covers. */
   monitor: string;
+  /**
+   * Where the overlay sits, in Hyprland's layout coordinates (`j/layers`, namespace `mote`): the strip
+   * starts below Waybar. Without it, the monitor's top-left and full size.
+   */
+  place?: { x: number; y: number; w: number; h: number };
   /** The owner's categoriser, or none when app categories are off. */
   categorise?: (windowClass: string) => AppCategory;
   locked?: boolean;
@@ -73,8 +78,8 @@ const isFullscreen = (f: number | boolean) => (typeof f === 'boolean' ? f : f >=
 export function fromHyprland(q: HyprQueries, overlay: HyprOverlay, ids = new OpaqueIds('w')): DesktopEnvironment {
   const home = q.monitors.find((m) => m.name === overlay.monitor) ?? q.monitors.find((m) => m.focused) ?? q.monitors[0];
   if (!home) throw new Error('Hyprland reported no monitors');
-  const ox = home.x;
-  const oy = home.y;
+  const ox = overlay.place?.x ?? home.x;
+  const oy = overlay.place?.y ?? home.y;
   const logical = (m: HyprMonitor) => ({ w: m.width / (m.scale || 1), h: m.height / (m.scale || 1) });
 
   const monitors: EnvMonitor[] = q.monitors.map((m) => {
@@ -105,7 +110,7 @@ export function fromHyprland(q: HyprQueries, overlay: HyprOverlay, ids = new Opa
       fullscreen: isFullscreen(c.fullscreen),
       focused: c.address === focusedAddress,
     };
-    if (overlay.categorise) w.category = overlay.categorise(c.class);
+    if (overlay.categorise) w.category = overlay.categorise(c.class ?? '');
     return w;
   });
   ids.keepOnly(q.clients.map((c) => c.address));
@@ -119,7 +124,7 @@ export function fromHyprland(q: HyprQueries, overlay: HyprOverlay, ids = new Opa
   };
   if (overlay.categorise && focused?.category) context.category = focused.category;
   return {
-    surface: logical(home),
+    surface: overlay.place ? { w: overlay.place.w, h: overlay.place.h } : logical(home),
     monitors,
     occluders: windows,
     workspace: `ws${focusedMonitor.activeWorkspace.id}`,

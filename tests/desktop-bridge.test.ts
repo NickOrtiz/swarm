@@ -205,3 +205,75 @@ describe('perching: window rectangles from the shell (M9.2)', () => {
     expect(envs).toEqual([]);
   });
 });
+
+describe('perching on Hyprland: the shell reads its IPC (L3)', () => {
+  // The native side's message, shaped as on the 2015 MacBook (Hyprland 0.56.2): a 2560×1600 panel at
+  // scale 2, Waybar reserving 16 px, the overlay strip at y = 16 (`j/layers`), three tiled windows.
+  const tile = (address: string, at: [number, number], size: [number, number], focusHistoryID: number, more = {}) => ({
+    address, mapped: true, hidden: false, at, size, workspace: { id: 1 }, floating: false, monitor: 0, fullscreen: 0, focusHistoryID, ...more,
+  });
+  const message = {
+    kind: 'hyprland',
+    overlay: { monitor: 'eDP-1', x: 0, y: 16, w: 1280, h: 420 },
+    monitors: [{ id: 0, name: 'eDP-1', x: 0, y: 0, width: 2560, height: 1600, scale: 2, focused: true, activeWorkspace: { id: 1 }, reserved: [0, 16, 0, 0] }],
+    clients: [
+      tile('0x561cb3d7e470', [21, 37], [613, 365], 1),
+      tile('0x561cb3aedd40', [21, 414], [303, 365], 2),
+      tile('0x561cb2e6a6a0', [646, 37], [613, 742], 0),
+      tile('0x561cb0000001', [0, 0], [500, 500], 3, { workspace: { id: 2 } }), // another workspace: not shown
+    ],
+    activeWindow: { address: '0x561cb2e6a6a0' },
+  };
+
+  it('gives rectangles in the strip’s own coordinates, with the focused window in front', () => {
+    const { bridge, envs } = setup();
+    bridge.command('perch-on');
+    bridge.environment(message);
+    const env = envs.at(-1)!;
+    expect(env.surface).toEqual({ w: 1280, h: 420 });
+    expect(env.occluders.map((o) => o.rect)).toEqual([
+      { x: 646, y: 21, w: 613, h: 742 },
+      { x: 21, y: 21, w: 613, h: 365 },
+      { x: 21, y: 398, w: 303, h: 365 },
+    ]);
+    expect(env.occluders[0]!.focused).toBe(true);
+    expect(env.monitors[0]!.workArea).toEqual({ x: 0, y: 0, w: 1280, h: 784 });
+    expect(env.workspace).toBe('ws1');
+    expect(env.capabilities).toMatchObject({ updates: 'pushed', focus: true, fullscreen: 'exact', workspaces: true, appCategory: false });
+    expect(JSON.stringify(env)).not.toContain('0x561');
+  });
+
+  it('follows a workspace switch and a fullscreen window', () => {
+    const { bridge, envs } = setup();
+    bridge.command('perch-on');
+    bridge.environment({ ...message, monitors: [{ ...message.monitors[0], activeWorkspace: { id: 2 } }] });
+    expect(envs.at(-1)!.occluders).toHaveLength(1);
+    expect(envs.at(-1)!.workspace).toBe('ws2');
+    bridge.environment({ ...message, clients: [tile('0x1', [0, 0], [1280, 800], 0, { fullscreen: 2 })] });
+    expect(envs.at(-1)!.context.fullscreen).toBe(true);
+  });
+
+  it('drops a malformed message, or just a malformed window, and never reads a title or class', () => {
+    const { bridge, envs } = setup();
+    bridge.command('perch-on');
+    const bad = [
+      { ...message, kind: 'mac' },
+      { ...message, monitors: [] },
+      { ...message, monitors: [{ ...message.monitors[0], name: 'eDP-1; rm' }] },
+      { ...message, monitors: [{ ...message.monitors[0], scale: 0 }] },
+    ];
+    for (const m of bad) bridge.environment(m);
+    expect(envs).toEqual([]);
+    bridge.environment({
+      ...message,
+      clients: [
+        tile('0x2', [0, 100], [10, 10], 0, { title: 'my diary', class: 'com.secret' }),
+        tile('javascript:x', [0, 0], [1, 1], 1),
+        tile('0x3', [0, 0], [1, 1], 2, { at: [0, 'x'] }),
+      ],
+    });
+    const env = envs.at(-1)!;
+    expect(env.occluders).toHaveLength(1);
+    expect(JSON.stringify(env)).not.toMatch(/diary|secret|javascript/);
+  });
+});

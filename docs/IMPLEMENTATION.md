@@ -2150,3 +2150,29 @@ The Claude Code hook and L2 were built at the same time, each with a socket and 
 - **`control.rs`** keeps the command list, Waybar's line and the followers.
 - **`events.rs`** opens the channel. On Linux it is open while the app runs, and events are refused while "Tell me when Claude Code is done" is off. On macOS it is open only while that is on, and commands are refused.
 - **`MOTE_CHANNEL_DIR`** (a folder) replaces `MOTE_CONTROL_SOCKET`. With `MOTE_VAULT_CONFIG` set, the app's channel is in `channel/` beside it.
+
+## L3, slice 1: Hyprland IPC adapter (2026-12-21, branch `l3-hyprland-observation`)
+
+`docs/spikes/LINUX.md`, L3. Built on L2. The page's adapter (`fromHyprland`, L0) finally gets real data.
+
+- **`hyprland.rs`** (Linux): reads `.socket.sock` (`j/monitors`, `j/clients`, `j/activewindow`, `j/layers`) and `.socket2.sock`.
+  - It refreshes on events that can move things (open, close, move, floating, fullscreen, focus, workspace, monitor). It waits 40 ms for the rest of a burst, then takes one snapshot.
+  - Hyprland sends nothing while a window is dragged or resized, so it also looks every 250 ms. It sends only when the snapshot differs.
+  - What it sends is rebuilt from numbers, flags, window addresses (checked as hex) and connector names. Titles, classes, pids and workspace names are never copied, and event data isn't read, only event names.
+  - The overlay's own place comes from `j/layers` (namespace `mote`).
+- **`environment.rs`**: `AVAILABLE` became `available()`, true on macOS and under Hyprland. On Linux `environment_watch` starts and stops the Hyprland watch instead of the helper, so the menu item "Perch on window edges" is enabled under Hyprland.
+- **Page:**
+  - `parseHyprEnvironment` (bridge) checks the message field by field. A bad monitor drops the message; a bad window drops just that window.
+  - `fromHyprland` takes the overlay's `place`, so rectangles are in the strip's coordinates (it starts 16 px down, below Waybar) and the surface is the strip's size.
+- **L0's "L1: check" assumptions, checked on 0.56.2:** `reserved` is [left, top, right, bottom]; `fullscreen` is a number. Stacking (floating above tiled, then focus order) is still a guess, though harmless with tiles, which don't overlap.
+
+**Verified (2015 MacBook Pro, Hyprland 0.56.2):**
+- 2 Rust tests: nothing leaks (title, class, pid, monitor description, workspace name, a bad address); event filtering.
+- 3 bridge tests on a message shaped like this machine's: strip coordinates, focus, the work area, a workspace switch, fullscreen, and malformed input.
+- The self-test's perching block, which now runs on Linux too: with perching on, Hyprland's 4 windows reached the page and the canvas went tall; with it off, the watch stopped and the environment cleared.
+
+**Not verified:** following a window while it's dragged, or one opening or closing, on screen; a second monitor; Mote actually hopping onto an edge.
+
+**Decided (director, 2026-12-21):** the overlay stays the 420 px strip while perching, so Mote perches only on edges in the top 420 px. The director tried it and found it fine enough; perching isn't expected to do much on a tiled desktop.
+
+**Open:** fullscreen awareness outside perching (going quiet over a video) would need the watch running with perching off. That is a new kind of observation and needs its own opt-in.
