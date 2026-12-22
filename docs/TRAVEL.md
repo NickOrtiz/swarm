@@ -1,0 +1,79 @@
+# Mote across devices (approved 2026-12-22)
+
+**Status: the director approved this plan and its recommendations (2026-12-22).** Sound (T4) is deferred. How the rituals look still needs review once they can be seen. It details M10.2 and builds on "Continuity" in `COMPANIONSHIP.md` (approved 2026-12-16).
+
+> One Mote. It knows the places it can be, and it's in one of them at a time.
+
+Director's direction (2026-12-22): one Mote per device is a rule; the entity knows it runs on several machines and shows itself on one at a time, so it appears to move between them wirelessly.
+
+## Rules
+
+1. **Never two Motes on one device.** Always true.
+2. **Connected devices show one Mote between them.** The others are empty, but still working.
+3. **A device that's cut off still works.** Summon Mote there and it comes out, even if it's also out elsewhere. When the devices reconnect, it stays where you used it last and leaves the other.
+4. **Only the body travels.** Reminders, notes and the Claude Code hook keep running on their own device.
+
+**What changes from the approved plan:** the Mac was the only home, holding all the state. Now every device can stand alone, and "never two Motes" holds among connected devices.
+
+## When it moves
+
+| Moment | What happens |
+|---|---|
+| You summon it on another device | It leaves where it was and arrives here |
+| "Go to the laptop" | It goes, if the laptop can take it; otherwise it shakes its head and stays |
+| "Tell the laptop: back up the photos" | It carries the message there and shows it. It stays there until called back |
+| It feels like it (separate setting, off by default) | Now and then it moves to another device you've used recently |
+
+It never arrives on a device that is locked, asleep, in quiet mode, in focus or privacy-stopped, or where you dismissed it. A message for such a device waits on the sender, visibly, until it can be delivered or you cancel it. It never leaves by its own choice while you're using it.
+
+## How it looks (approved to build; the look needs review)
+
+- **Leaving:** it gathers, looks toward the screen edge, and streams off it in a ribbon of dots.
+- **Arriving:** the ribbon comes in from an edge of the other screen, gathers, and shakes itself out.
+- **Carrying:** a message is a small folded note held in its own dots, unfolded on arrival. The text is also shown as ordinary readable text.
+- **Reduced motion:** fade out, fade in.
+
+It leaves only once the other device has agreed, and reappears if the arrival isn't confirmed.
+
+## Wording in `MOTE.md`
+
+> Mote is one creature that can be on any of the owner's devices. Connected devices show one Mote between them, and no device ever shows two. It may carry a message the owner gives it. It doesn't read, change or act on what it carries.
+
+## What travels
+
+- **Travels:** which device has Mote, whether each device can receive it, and messages you send. Later, with M9.5: mood and favourites.
+- **Never travels:** notes, the clipboard, audio, camera frames, window information.
+- **A message can only be shown.** It never opens, runs or saves anything (`COMPANIONSHIP.md` item 43). Plain text, 500 characters at most.
+
+## Connection
+
+**Tailscale**, a private encrypted network between your own devices. No Swarm server and no account beyond Tailscale's.
+
+- Checked 2026-12-22: the Personal plan is free for non-commercial use, with unlimited user devices ([pricing](https://tailscale.com/pricing)).
+- The app listens on this computer only. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) passes along requests from your other devices and says who sent them.
+- **Pairing as well:** devices are paired once with a code, and every message is signed and used only once. Being on the network isn't enough, and the same signature works over sound.
+- **Separate from `CHANNEL.md`:** the local socket stays local and its commands can't be reached from another device.
+- Off by default. While on, it's listed in "What Mote can access…", and privacy stop closes it on that device.
+- The connection sits behind a small interface, so sound can be a second way to carry the same message.
+
+## Steps
+
+| | Delivers | Done when |
+|---|---|---|
+| **T1 Travel, simulated** | The rules above, with two fake devices in tests, plus leaving and arriving in the Laboratory | Tests cover lost connections, both devices summoned at once, reconnecting and a failed arrival; the director approves the look |
+| **T2 Mac ↔ Linux** | Pairing, summon to move, "go to", "tell", travel on its own (off by default) | Both real machines: one Mote while connected, each works alone when not, messages wait for a sleeping laptop, unpaired senders refused |
+| **T3 Android** | A web page for the phone, opened over Tailscale | Mote visits the phone and carries messages both ways while the page is open. Alerts with it closed would need a real Android app, decided then |
+| **T4 By sound** (deferred by the director, 2026-12-22) | Messages chirped in Mote's voice | A short message crosses a desk with every network off |
+
+**T4 limits:** same room only and slow. [ggwave](https://github.com/ggerganov/ggwave), a library for this, manages 8–16 bytes a second. Anyone in earshot could record a message. The listening device needs its microphone turned on for it. Normal babble carries no message; this is a separate chirped code. It's also the one time two Motes may be out together, since rule 3 applies with the networks off.
+
+## Decisions (director, 2026-12-22: all as recommended)
+
+1. **When devices lose touch, each may show a Mote.** Otherwise a lost connection could leave you with none.
+2. **Travel on its own is a setting, off by default.**
+3. **After delivering a message, Mote stays until called.** One trip per message, and it's likely where you're heading.
+4. **The rituals and the `MOTE.md` wording are approved.**
+
+## Not verified
+
+How Tailscale behaves on both machines and the phone, including with the internet down but Wi-Fi up; delivery after sleep; the sound code through real speakers and microphones.

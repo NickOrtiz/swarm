@@ -172,6 +172,8 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 
 ### Continuity: desktop → camera → phone (M10.2 plan, director approved 2026-12-16)
 
+> **Changed 2026-12-22 (`TRAVEL.md`):** every device can stand alone, instead of the Mac being the one home. Connected devices still show one Mote between them. The phone is Android, and Tailscale is the approved route.
+
 Mote isn't the window it's drawn in. It's state that one body at a time is lent: who it is, the current conversation, the running task, its mood, its favourites. Moving between places means passing that state over and playing an exit and an entrance.
 
 - **One home.** The menu bar app on the Mac holds the state, the notes and the conversation. Other places are bodies Mote visits, not copies.
@@ -189,7 +191,6 @@ Mote isn't the window it's drawn in. It's state that one body at a time is lent:
 - The phone shows Mote only while it's open; phones suspend web apps in the background.
 - Phone ears depend on that phone's on-device speech support; typing always works.
 - Phone camera AR is a separate later decision.
-- Which phone it is (iPhone or Android) still needs confirming.
 
 **Steps, each useful by itself:**
 1. Menu bar app (item 55).

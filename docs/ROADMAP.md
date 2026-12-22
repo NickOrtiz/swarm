@@ -17,6 +17,7 @@ Build for one character, design for more. This is greenfield. Milestones are ord
 | M10 — Expanded presence | OBS refinement, mobile foreground access, optional further embodiments/delegation. M10.1 context events, M10.2 several places at once (`COMPANIONSHIP.md`); a dedicated device is later, via the static browser build in kiosk mode | Each solves demonstrated need; second real character can reuse core without modifying Mote |
 | Spatial embodiment (proposed 2026-12-10, `SPATIAL.md`) | Mote, Iris and Void in a live camera feed: pose, person mask, room depth, spatial intents, occlusion, in-place transformations, Stage output to OBS, Zoom and Meet | Owner's POC sequence works in two rooms without manual anchors; composited output usable for streaming and calls; camera stays local |
 | Daily assistant (approved 2026-12-21, `ASSISTANT.md`) | U0–U5: stabilise, real notes on the desktop, everyday actions, a week of real use, events, caretaker | The owner uses Mote through an ordinary day, without a language model, because it helps |
+| Mote across devices (approved 2026-12-22, `TRAVEL.md`) | T1–T3: travel simulated, Mac ↔ Linux over Tailscale, Android page. Sound deferred | One Mote between connected devices; each device works alone; messages can only be shown |
 
 A basic transparent presentation mode can move earlier. Automatic audio classification, wake-word detection and system-audio capture are separate feasibility spikes. M5/M6 are adjacent to prevent a generic chatbot becoming the permanent intelligence layer. An on-demand topical research adapter may reuse M6 research before M8; do not build another research system. Mote-specific gags can be scripted fixtures at M2, without real news or media claims.
 
@@ -47,4 +48,4 @@ Use a real permitted current release source or clearly labeled fixture. Mote con
 
 ## Deferred infrastructure
 
-Hermes, Gas City, n8n, Tailscale, embeddings, vector stores, persistent agents, real-time sync, Casa integrations, character marketplace, generic editor, multi-agent orchestration and extra renderers remain optional. Evaluate only against observed need. Personal Claude/Codex/Antigravity access does not establish production API entitlements. Research and media provider selection requires verification of availability, cost, terms and privacy.
+Hermes, Gas City, n8n, embeddings, vector stores, persistent agents, real-time sync, Casa integrations, character marketplace, generic editor, multi-agent orchestration and extra renderers remain optional. Evaluate only against observed need. Personal Claude/Codex/Antigravity access does not establish production API entitlements. Research and media provider selection requires verification of availability, cost, terms and privacy.
