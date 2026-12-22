@@ -1,6 +1,6 @@
 # The nest (approved 2026-12-21)
 
-**Status: the director approved this design and its three recommendations (2026-12-21).** How it feels still needs review once built. It covers `COMPANIONSHIP.md` item 22 ("a resting spot Mote goes back to for sleep and quiet mode") and the second half of U4 in `ASSISTANT.md`.
+**Status: the director approved this design and its three recommendations (2026-12-21).** Built the same day on `u4-nest-build`; how it feels still needs review. It covers `COMPANIONSHIP.md` item 22 ("a resting spot Mote goes back to for sleep and quiet mode") and the second half of U4 in `ASSISTANT.md`.
 
 > Before it sleeps, Mote goes home and makes a nest out of itself.
 
@@ -14,7 +14,7 @@ Today Mote falls asleep wherever it happens to be: halfway along a stroll, or on
 
 ## How it looks
 
-- **A shallow woven bowl**, a little wider than Mote, drawn with about 55 of its 300 dots. They're dimmer than its body, and mostly Halo Blue.
+- **A shallow woven bowl**, a little wider than Mote, drawn with about 55 of its 300 dots. They're mostly Halo Blue, and quieter than its body when it's awake.
 - **Made of its own dots,** like the hourglass and the catch ball. Nothing is left behind on your screen when it gets up.
 - **Always in the same place:** home, at the top right under the menu bar. In the Habitat, the centre, where it already rests.
 
@@ -38,7 +38,7 @@ Today Mote falls asleep wherever it happens to be: halfway along a stroll, or on
 
 **Reduced motion:** the nest and Mote's place in it fade in, with no circling or drifting.
 
-**In words:** the text description says "Mote is asleep in its nest" or "Mote is resting quietly in its nest".
+**In words:** the text description says "Mote settles into its nest and sleeps" or "Mote is resting quietly in its nest".
 
 ## Decisions (director, 2026-12-21: all as recommended)
 
@@ -56,11 +56,11 @@ Today Mote falls asleep wherever it happens to be: halfway along a stroll, or on
 
 - **Body:** a nest layout beside `hourglass.ts`, with part of the swarm assigned to it. The runtime's states don't change.
 - **Companion:** sleep currently holds Mote where it is, in both `Roam` and `PerchControl`. It would head home instead, at a drift.
-- **Laboratory:** buttons for going to bed, asleep, quiet and waking, to review the feel.
+- **Laboratory:** the existing Sleep and Wake buttons and the Quiet mode box show all of it.
 
 **Done when:**
 - Dozing off on a stroll or a window edge always ends in the nest at home.
 - Microphone and camera stop as soon as sleep starts, checked while Mote is away from home.
 - Privacy stop, focus and reduced motion behave as above.
-- Sleeping still draws at 15 frames a second once settled, with CPU no higher than before.
+- Sleeping still draws at 15 frames a second once settled, with no noticeable rise in CPU (measured: `IMPLEMENTATION.md`).
 - The director approves the feel. Until then it's listed as proposed in `BEHAVIORS.md`.

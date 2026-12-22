@@ -2096,3 +2096,21 @@ M10.1's first integration (`COMPANIONSHIP.md` items 41–44).
 **The director tried it in the release app with the hooks installed (2026-12-21): it works.**
 
 **Limits:** this computer only. Answering a permission request doesn't clear a waiting YOUR TURN; it expires, or goes when you send the next prompt.
+
+## U4, second part: the nest (2026-12-21, branch `u4-nest-build`)
+
+Design in `NEST.md`; behaviour in `BEHAVIORS.md`.
+
+- **`embodiment/nest.ts`**: the bowl's shape and the going-to-bed timing, pure. **`MoteBody.setNest`** says when a nest is wanted; the body lays it only after 0.4 s at rest, and gets up when it has something to perform or somewhere to go.
+- **`World`** wants one while asleep, or quiet with nothing to do. The runtime is unchanged, so sleep still stops the microphone and the rest at once. The Stage turns it off (`nest: false`).
+- **Companion:** sleep no longer holds Mote where it is. `Roam` and `PerchControl` take it home as they do whenever wandering isn't allowed.
+
+**Verified:**
+- `tests/nest.test.ts` and a new case in `tests/perch.test.ts`: laying, waking, waiting until home, petting, privacy stop, reduced motion, the Stage, quiet mode, focus, going home from a stroll and from an edge.
+- 759 tests and the browser smoke test pass.
+- The companion page in a headless browser, with the nap and stroll timings shortened: it dozed off mid-stroll, drifted home and slept in the nest, with no errors.
+- Cost asleep: 1.38 ms a frame against 1.25 ms without the nest, about 0.2% of a core at 15 frames a second (simulation and draw plan only).
+
+**The director tried it and reports it works (2026-12-21).** Detailed feedback on the feel is still welcome.
+
+**Limits:** always at home; the owner can't move it until M9.5. From the far side of a wide screen the drift home takes about 15 seconds.

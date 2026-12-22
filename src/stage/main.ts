@@ -41,6 +41,7 @@ const world = new World({
   seed: Number(params.get('seed') ?? 1) >>> 0,
   tuning: { ...tuning },
   storage,
+  nest: false, // no nest on camera (docs/NEST.md)
   voiceOutput: voicePlayer,
   speechOutput: new BrowserSpeech(),
   // Spoken requests ("Mote, tune my guitar", "Mote, look up …"): the same knowledge and
