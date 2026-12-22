@@ -1,6 +1,6 @@
 # Mote across devices (approved 2026-12-22)
 
-**Status: the director approved this plan and its recommendations (2026-12-22).** Sound (T4) is deferred. How the rituals look still needs review once they can be seen. It details M10.2 and builds on "Continuity" in `COMPANIONSHIP.md` (approved 2026-12-16).
+**Status: the director approved this plan and its recommendations (2026-12-22).** Sound (T4) is deferred. T1 is built (see `IMPLEMENTATION.md`); how the rituals look still needs the director's review. It details M10.2 and builds on "Continuity" in `COMPANIONSHIP.md` (approved 2026-12-16).
 
 > One Mote. It knows the places it can be, and it's in one of them at a time.
 

@@ -2189,3 +2189,28 @@ The Claude Code hook and L2 were built at the same time, each with a socket and 
 - **Desktop:** C starts and stops catch while Mote's window has the keyboard. The ball takes clicks within about half a body radius. Under Wayland it has its own click rectangle, so what lies between it and Mote still takes clicks.
 
 **Limits:** the ball always lies in the same spot; it doesn't stay where a game ended. A favourite spot or toy needs M9.5. The Wayland click rectangle hasn't been tried on the laptop.
+
+## Travel T1: one Mote between pretend devices (2026-12-22, branch `t1-travel`)
+
+`TRAVEL.md`, step T1. No real network, and nothing in the companion or desktop app changes yet.
+
+- **`src/travel/`** (knows no character, host or clock):
+  - `traveler.ts`: one device's half of the handover: offer → yes → leaves → depart → arrived. The sender keeps answering for Mote until it hears "arrived"; otherwise Mote reappears there. If two devices show it, the one used last keeps it.
+  - `messages.ts`: every received message is checked field by field and rebuilt. Notes are plain text, 500 characters at most.
+  - `phrases.ts`: "go to the laptop", "tell the laptop: …". Only named devices count, so "go to sleep" is untouched.
+  - `sim-network.ts`: delay, lost messages, devices cut off.
+- **`transit.ts` and `MoteBody.leaveBy` / `arriveFrom`**: the ribbon off and onto the screen, and the folded note that opens on arrival. The same dots throughout. Reduced motion fades in place.
+- **`World.decline`**: the hummed "no" and the reason, when it can't go.
+- **`travel.html`** (Laboratory → Open Travel): three pretend devices with switches for locked, quiet, focus and cut off.
+
+**Try it:** `pnpm dev`, then http://127.0.0.1:5173/travel.html
+
+**Verified:**
+- `tests/travel.test.ts`: moving, refusals, both summoned at once, losing touch and reconnecting, a failed arrival, a wrong clock, malformed messages, and eight random runs with lost messages and cut-off devices that must each settle to exactly one Mote and never show a message twice.
+- `tests/transit.test.ts`: the ribbon, nothing drawn once gone, the note, reduced motion.
+- `node scripts/travel-smoke.mjs` (with the dev server running): the page in headless Chrome.
+
+**Limits:**
+- Messages waiting to be delivered are lost on a restart (T2 has to keep them).
+- Deciding who used Mote last compares the devices' clocks. A summons works even if one is wrong, but after losing touch the device with the fast clock can win.
+- When two devices that both show Mote reconnect, both are briefly visible while one leaves.

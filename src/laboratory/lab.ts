@@ -516,6 +516,11 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     stageSliders.set(c.key, { input, out });
     return h('div', { class: 'slider' }, h('label', { for: id }, c.label), input, out, h('small', { id: `${id}-hint` }, c.hint));
   });
+  const travel = section(
+    'Travel between devices',
+    h('p', { class: 'sub' }, 'Opens a page with three pretend devices side by side, sharing one ', name, '. Nothing is sent anywhere. ', h('span', { class: 'badge mock' }, 'MOCK')),
+    h('div', { class: 'grid-buttons' }, h('button', { type: 'button', onclick: () => void window.open('/travel.html', 'swarm-travel') }, 'Open Travel')),
+  );
   const stage = section(
     'Stage (camera)',
     h('p', { class: 'sub' }, 'Opens a separate window with your camera picture and Mote in it, for OBS to capture (Window Capture, then Virtual Camera for Zoom or Meet). The camera starts only when you press Start camera there; vision runs on this machine; nothing is recorded or uploaded. Esc in that window stops the camera. First run: pnpm vision:setup.'),
@@ -667,6 +672,7 @@ export function mountLaboratory(root: HTMLElement, world: LabWorld, extras: { vo
     life,
     knowledge,
     stage,
+    travel,
     iris,
     voidSection,
     seasons,

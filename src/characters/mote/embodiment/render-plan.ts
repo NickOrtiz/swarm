@@ -251,7 +251,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     const ar0 = u * zoom * (1.6 + fAmt * (0.6 + 0.35 * fv));
     // A figure built around an absence (a black hole) leaves its centre unlit.
     const hole = Math.min(0.8, ((body.formationHole * u * zoom) / ar0) * fAmt);
-    aura = { x: sx(c.x), y: sy(c.y), r: ar0, rgb: auraRgb, alpha: round3((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b), hole: hole > 0.01 ? hole : 0 };
+    aura = { x: sx(c.x), y: sy(c.y), r: ar0, rgb: auraRgb, alpha: round3((0.07 * look.glow + fAmt * (0.16 + 0.3 * fv)) * b * body.presence), hole: hole > 0.01 ? hole : 0 };
   }
 
   // Lensing: a figure with an unlit centre bends the light behind it.
@@ -265,7 +265,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   // as Mote leaves the ground, so hops and jumps read as height.
   let shadow: ShadowDraw | null = null;
   const lift = Math.max(0, -c.y);
-  const shadowAlpha = (0.09 * b) / (1 + 1.5 * lift) / zoom ** 2;
+  const shadowAlpha = (0.09 * b * body.presence) / (1 + 1.5 * lift) / zoom ** 2;
   if (shadowAlpha > 0.005 && options.shadow !== false) {
     shadow = { x: sx(c.x), y: sy(1.3), rx: u * zoom * (0.95 - Math.min(0.35, lift * 0.25)), squash: 0.16, rgb: palette.cool, alpha: round3(shadowAlpha) };
   }
@@ -276,7 +276,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   // Links: faint lines between near neighbours (graph-style), at most a few per dot.
   // They quiet down while the dots form a sign so lettering stays readable.
   const buckets: LinkBucket[] = [];
-  const linkStrength = look.links * (1 - 0.75 * body.figureAmount) * b;
+  const linkStrength = look.links * (1 - 0.75 * body.figureAmount) * b * body.presence;
   if (linkStrength > 0.01 && n > 1) {
     const D = 1.7 * Math.sqrt(Math.PI / n);
     const grid = new Map<number, number[]>();
