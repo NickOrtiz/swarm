@@ -2093,6 +2093,6 @@ M10.1's first integration (`COMPANIONSHIP.md` items 41–44).
 
 **Verified:** Rust tests (token, permissions of the files, junk, a stale socket, a second Mote refused; what the hook passes on); `tests/context-events.test.ts` (merging, expiry, quiet, focus, privacy stop); the app self-test runs the real `mote hook` with a hook's input, with listening off and on.
 
-**Not verified:** a real Claude Code session calling it.
+**The director tried it in the release app with the hooks installed (2026-12-21): it works.**
 
 **Limits:** this computer only. Answering a permission request doesn't clear a waiting YOUR TURN; it expires, or goes when you send the next prompt.
