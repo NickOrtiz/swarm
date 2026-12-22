@@ -1126,6 +1126,12 @@ function rarePose(ctx: PerformanceContext, v: string): Pose | null {
         brightness: 0.95,
       };
     }
+    case 'ball': {
+      // Alone with its ball (the ball and the running come from the host): a look, a wind-up, and pleased after.
+      const windup = envelope(p, 0.04, 0.1, 0.12, 0.16);
+      const pleased = envelope(p, 0.84, 0.88, 0.92, 0.98);
+      return { ...NEUTRAL, sx: 1 + 0.08 * windup, sy: 1 - 0.12 * windup + 0.1 * pleased, oy: 0.08 * windup - 0.22 * pleased, tilt: -0.16 * windup + 0.1 * Math.sin(ctx.elapsed * 14) * pleased, brightness: 0.95 };
+    }
     case 'juggle': {
       // Three top dots go up and around; Mote bobs in rhythm, then takes a small bow.
       const juggle = envelope(p, 0.05, 0.15, 0.82, 0.9);

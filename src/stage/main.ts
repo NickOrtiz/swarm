@@ -1,6 +1,7 @@
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/space-grotesk/500.css';
 import './stage.css';
+import { objectIn } from '../app/objects';
 import { World } from '../app/world';
 import { DEFAULT_PALETTE, DEFAULT_TUNING, MOTE_SPATIAL, MoteGlRenderer, planMote, renderMote, sanitizeTuning, unitPx } from '../characters/mote';
 import { CanvasSurface } from '../hosts/browser/canvas';
@@ -41,7 +42,8 @@ const world = new World({
   seed: Number(params.get('seed') ?? 1) >>> 0,
   tuning: { ...tuning },
   storage,
-  nest: false, // no nest on camera (docs/NEST.md)
+  nest: objectIn('nest', 'stage'), // no nest on camera (docs/NEST.md)
+  toys: objectIn('ball', 'stage'), // nor a ball lying about
   voiceOutput: voicePlayer,
   speechOutput: new BrowserSpeech(),
   // Spoken requests ("Mote, tune my guitar", "Mote, look up …"): the same knowledge and

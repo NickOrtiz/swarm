@@ -68,12 +68,26 @@ export class CatchGame {
   private quietFor = 0;
   private lastPointer: { x: number; y: number } | null = null;
   private readonly rng: Rng;
+  private readonly homeX: number;
+  private readonly top: number;
 
   constructor(
     private readonly view: { w: number; h: number },
     seed = 1,
+    /** Where the character plays (home), the surface's top edge from there, and the ball if the owner already has it. */
+    from: { homeX?: number; top?: number; ball?: { x: number; y: number } } = {},
   ) {
     this.rng = createRng(seed).fork(7);
+    this.homeX = this.clampX(from.homeX ?? 0, 1.1);
+    this.top = from.top ?? -view.h / 2;
+    this.chr.x = this.homeX;
+    this.ball.x = this.homeX;
+    if (from.ball) {
+      this.phase = 'owner';
+      this.ball.x = from.ball.x;
+      this.ball.y = from.ball.y;
+      this.lastPointer = { ...from.ball };
+    }
   }
 
   /** Advance by dt seconds. Returns the moments that happened (for the character to react to), or 'end'. */
@@ -99,7 +113,7 @@ export class CatchGame {
 
     switch (this.phase) {
       case 'carried': {
-        this.moveCharacterTo(0, dt);
+        this.moveCharacterTo(this.homeX, dt);
         this.ball.x = this.chr.x;
         this.ball.y = this.chr.y - 1.25;
         this.wait -= dt;
@@ -112,7 +126,7 @@ export class CatchGame {
       case 'owner': {
         const p = input.pointer ?? this.lastPointer ?? { x: this.chr.x + 3, y: 0 };
         this.ball.x = this.clampX(p.x);
-        this.ball.y = Math.min(CATCH.floorY, Math.max(-this.view.h / 2 + 0.3, p.y));
+        this.ball.y = Math.min(CATCH.floorY, Math.max(this.top + 0.3, p.y));
         this.moveCharacterTo(this.chr.x, dt);
         if (input.released || !input.pointer) {
           const v = input.pointerVelocity;
@@ -202,8 +216,11 @@ export class CatchGame {
     const p = this.lastPointer;
     const far = p && Math.abs(p.x - this.chr.x) > 1.5;
     const side = this.rng.next() < 0.5 ? -1 : 1;
-    const tx = far ? this.clampX(p.x) : this.clampX(this.chr.x + side * (2.5 + this.rng.next() * 2.5));
-    const ty = far ? Math.min(CATCH.floorY - 0.3, Math.max(-this.view.h / 2 + 1, p.y)) : -0.5 - this.rng.next();
+    const dist = 2.5 + this.rng.next() * 2.5;
+    // Toward the side with room, when home is by an edge.
+    const open = Math.abs(this.clampX(this.chr.x + side * dist) - this.chr.x) >= 2 ? side : -side;
+    const tx = far ? this.clampX(p.x) : this.clampX(this.chr.x + open * dist);
+    const ty = far ? Math.min(CATCH.floorY - 0.3, Math.max(this.top + 1, p.y)) : -0.5 - this.rng.next();
     this.ball.x = this.chr.x;
     this.ball.y = this.chr.y - 1.25;
     this.launchTo(tx, ty, CATCH.tossTime);
@@ -232,7 +249,7 @@ export class CatchGame {
       b.x = Math.max(-wall, Math.min(wall, b.x));
       b.vx *= -0.7;
     }
-    const top = -this.view.h / 2 + 0.2;
+    const top = this.top + 0.2;
     if (b.y < top) {
       b.y = top;
       b.vy = Math.abs(b.vy) * 0.5;

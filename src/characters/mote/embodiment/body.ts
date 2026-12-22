@@ -688,6 +688,10 @@ export class MoteBody implements Embodiment, AudioReactive {
   /** The ball (one of Mote's own dots) for catch: a world point, or riding on top of the body. */
   private ball: { x: number; y: number } | 'carried' | null = null;
   private ballId = -1;
+  /** The same dot as a toy (see setToy): wanted, where, and how far out it is (0..1). */
+  private toyWant = false;
+  private toyAt = { x: 0, y: 0 };
+  private toyAmt = 0;
   /** Hourglass: the host's timer progress, and the dot roles for the current particle count. */
   private timerProgress = 0;
   private glass: { layout: HourglassLayout; frame: Map<number, number>; sand: Map<number, number>; stream: Map<number, number> } | null = null;
@@ -927,6 +931,25 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.ball = b === null || b === 'carried' ? b : this.toWorld(b);
   }
 
+  /**
+   * The ball lying about, or being played with alone: a surface point, or null to take it back in. It gives
+   * way to anything the body forms (signs, faces, figures), which may need the dot.
+   */
+  setToy(p: SurfacePoint | null): void {
+    this.toyWant = p !== null;
+    if (p) this.toyAt = this.toWorld(p);
+  }
+
+  /** 0..1: how much its dot is a ball now, for renderers. */
+  get ballAmount(): number {
+    return this.ball ? 1 : smooth(this.toyAmt);
+  }
+
+  /** Where the body rests when nothing steers it (world units). */
+  get restingAt(): { x: number; y: number } {
+    return { ...this.rest };
+  }
+
   /** The tuner's needle dot (for renderers and tests), or -1. */
   get needleParticle(): number {
     return this.tuner && this.perf.intent.kind === 'tune' ? this.ballId : -1;
@@ -944,7 +967,7 @@ export class MoteBody implements Embodiment, AudioReactive {
 
   /** The particle playing the ball (for renderers and tests), or -1. */
   get ballParticle(): number {
-    return this.ball ? this.ballId : -1;
+    return this.ball || this.toyAmt > 0.01 ? this.ballId : -1;
   }
 
   private tuner: { label: string; cents: number; inTune: boolean } | null = null;
@@ -1787,6 +1810,11 @@ export class MoteBody implements Embodiment, AudioReactive {
     const seekers = this.perf.intent.referenceId?.startsWith('src-') ? this.reachIds : this.finderIds;
     const found = pose.gather > 0.001 ? this.particles[this.perf.highlightId] : undefined;
 
+    const toyOut = this.toyWant && !this.ball && !sign && !face && !glass && !roles && !marks && !obj && !this.tuner && pose.ring < 0.01 && enc < 0.01;
+    this.toyAmt += ((toyOut ? 1 : 0) - this.toyAmt) * Math.min(1, dt * 6);
+    if (!toyOut && this.toyAmt < 0.005) this.toyAmt = 0;
+    const toy = smooth(this.toyAmt);
+
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
       const wob = 0.09 * energy;
@@ -2323,6 +2351,13 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.vis += (1 - p.vis) * Math.min(1, dt * 10);
         p.fade = 1;
         p.lum += (2.6 - p.lum) * Math.min(1, dt * 8);
+      } else if (toy > 0 && p.id === this.ballId) {
+        tx2 = lerp(tx2, this.toyAt.x, toy);
+        ty2 = lerp(ty2, this.toyAt.y, toy);
+        isBall = toy > 0.5;
+        p.vis += (1 - p.vis) * Math.min(1, dt * 10) * toy;
+        p.fade = lerp(p.fade, 1, toy);
+        p.lum += (2 - p.lum) * Math.min(1, dt * 8) * toy;
       }
       // Leaders are snappier, so they visibly go first and the rest chase.
       // The limb's leader darts (snappy); its school follows on looser springs.

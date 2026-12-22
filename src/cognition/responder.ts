@@ -19,6 +19,8 @@ export type AllowedAction =
   /** Start or stop a game of catch. */
   | { type: 'play.catch' }
   | { type: 'play.stop' }
+  /** Get the ball out to lie beside it, or put it away. */
+  | { type: 'play.ball'; out: boolean }
   /** A touch performed for the owner who can't (or doesn't) use a pointer: keyboard and screen-reader parity. */
   | { type: 'play.touch'; touch: 'pet' | 'tickle' | 'squish' | 'throw' }
   /** A guest character takes the front: Iris reports system status or the last search; either guest can say who it is. */
@@ -26,11 +28,11 @@ export type AllowedAction =
   /** When Iris speaks up after searches. */
   | { type: 'guest.mode'; mode: 'off' | 'gaps' | 'all' };
 
-export const ALLOWED_ACTIONS: ReadonlySet<AllowedAction['type']> = new Set(['command.wake', 'command.sleep', 'command.delight', 'habit.trigger', 'timer.start', 'timer.stop', 'play.catch', 'play.stop', 'play.touch', 'guest.report', 'guest.mode']);
+export const ALLOWED_ACTIONS: ReadonlySet<AllowedAction['type']> = new Set(['command.wake', 'command.sleep', 'command.delight', 'habit.trigger', 'timer.start', 'timer.stop', 'play.catch', 'play.stop', 'play.ball', 'play.touch', 'guest.report', 'guest.mode']);
 export const TIMER_LIMITS = { minMs: 60_000, maxMs: 3 * 3600_000 } as const;
 
 /** Habits a prompt may ask for by name (the runtime still validates them against the character). */
-export const ALLOWED_HABITS = ['juggle', 'sneeze', 'zoomies', 'escape', 'hiccups', 'snowman', 'thunder', 'constellation'] as const;
+export const ALLOWED_HABITS = ['ball', 'juggle', 'sneeze', 'zoomies', 'escape', 'hiccups', 'snowman', 'thunder', 'constellation'] as const;
 export type AllowedHabit = (typeof ALLOWED_HABITS)[number];
 
 export function isAllowedAction(a: AllowedAction | undefined): a is AllowedAction {
@@ -42,6 +44,7 @@ export function isAllowedAction(a: AllowedAction | undefined): a is AllowedActio
     const guest = a.guest ?? 'iris';
     return (guest === 'iris' && ['status', 'search', 'intro'].includes(a.what)) || (guest === 'void' && a.what === 'intro');
   }
+  if (a.type === 'play.ball') return typeof a.out === 'boolean';
   if (a.type === 'guest.mode') return ['off', 'gaps', 'all'].includes(a.mode);
   if (a.type === 'play.touch') return ['pet', 'tickle', 'squish', 'throw'].includes(a.touch);
   return a.type !== 'habit.trigger' || (ALLOWED_HABITS as readonly string[]).includes(a.habitId);

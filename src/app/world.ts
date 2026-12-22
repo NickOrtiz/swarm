@@ -367,6 +367,8 @@ export class World implements LabWorld {
     responder?: Responder;
     /** Lay a nest to sleep and be quiet in (docs/NEST.md). Off on the Stage. Default on. */
     nest?: boolean;
+    /** Have the ball lie beside it. Off on the Stage. Default on. */
+    toys?: boolean;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
     knowledge?: {
       vault: LoadedVault;
@@ -448,6 +450,7 @@ export class World implements LabWorld {
       note: (text) => this.log({ role: 'character', text, source: 'scripted' }),
       replaying: () => this.player !== null,
       storage: options.storage,
+      toys: options.toys ?? true,
       now: wall,
       seed: () => this.seed,
     });
@@ -1197,6 +1200,9 @@ export class World implements LabWorld {
       }
       case 'play.stop':
         this.play.stopGame();
+        return;
+      case 'play.ball':
+        this.play.setBallOut(action.out);
         return;
       case 'play.touch':
         this.play.scriptedTouch(action.touch);
