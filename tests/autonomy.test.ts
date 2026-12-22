@@ -251,3 +251,15 @@ describe('quiet mode event validation', () => {
     expect(() => parseInputEvent({ type: 'settings.quiet' })).toThrow();
   });
 });
+
+describe('social nearness for wandering', () => {
+  it('grows with time alone and is capped by attention-seeking', async () => {
+    const { socialNearness } = await import('../src/core');
+    const d = (social: number) => ({ energy: 0.5, boredom: 0, social });
+    expect(socialNearness(d(0), MOTE.traits)).toBe(0);
+    expect(socialNearness(d(1), MOTE.traits)).toBeCloseTo(0.5); // 2.5 × 20 / 100
+    expect(socialNearness(d(0.5), MOTE.traits)).toBeCloseTo(0.25);
+    expect(socialNearness(d(1), { ...MOTE.traits, attentionSeeking: 0 })).toBe(0);
+    expect(socialNearness(d(1), MOTE.traits, 2)).toBeCloseTo(1); // the Laboratory's social pull at 2
+  });
+});

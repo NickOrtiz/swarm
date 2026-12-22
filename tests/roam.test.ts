@@ -189,3 +189,62 @@ describe('the body follows its resting spot', () => {
     expect(b.surfaceCenter.x).toBeCloseTo(0.5, 1);
   });
 });
+
+describe('nearness: the social drive leans strolls toward the owner (M9.3 item 9)', () => {
+  /** Stroll destinations (where each stroll leg ends) over a long run, with the cursor resting low on the left. */
+  function strollEnds(seed: number, nearness: number) {
+    const roam = new Roam(createRng(seed));
+    const ends: number[] = [];
+    let starts = 0;
+    let prev = 'home';
+    const owner = { x: 300, y: 600 }; // working lower down the screen: too far below to start the cursor story
+    run(roam, 6 * 3_600_000, { cursor: owner, nearness }, (o) => {
+      if (o.goal === 'stroll' && prev !== 'stroll') starts++;
+      if (o.goal === 'linger' && prev === 'stroll') ends.push(o.x);
+      prev = o.goal;
+    });
+    return { ends, starts, owner };
+  }
+
+  it('with no nearness, walks exactly as before', () => {
+    const a = new Roam(createRng(9));
+    const b = new Roam(createRng(9));
+    const xa: number[] = [];
+    const xb: number[] = [];
+    run(a, 3_600_000, { cursor: { x: 300, y: 600 } }, (o) => xa.push(o.x));
+    run(b, 3_600_000, { cursor: { x: 300, y: 600 }, nearness: 0 }, (o) => xb.push(o.x));
+    expect(xb).toEqual(xa);
+  });
+
+  it('leans strolls toward the cursor without strolling more often', () => {
+    const alone = strollEnds(4, 0);
+    const near = strollEnds(4, 0.5);
+    const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
+    expect(near.ends.length).toBeGreaterThan(3);
+    expect(mean(near.ends.map((x) => Math.abs(x - near.owner.x)))).toBeLessThan(mean(alone.ends.map((x) => Math.abs(x - alone.owner.x))) * 0.8);
+    // The start chance is unchanged; walking times differ, so the random draws drift a little.
+    expect(Math.abs(near.starts - alone.starts) / alone.starts).toBeLessThan(0.05);
+  });
+
+  it('stops a polite gap short of the cursor, on the side it comes from', () => {
+    // A fixed random source: the stroll starts as soon as it may, aiming for the far left edge.
+    const fixed = { next: () => 0.0001, range: (a: number) => a, int: () => 0, fork: () => fixed };
+    const roam = new Roam(fixed);
+    const owner = { x: 300, y: 600 };
+    let end = Number.NaN;
+    let prev = 'home';
+    run(roam, DEFAULT_ROAM.minHomeMs + 60_000, { cursor: owner, nearness: 0.5 }, (o) => {
+      if (o.goal === 'linger' && prev === 'stroll') end = o.x;
+      prev = o.goal;
+    });
+    // Without the lean it would go to the left margin (90). Half way to the cursor would be inside
+    // the gap, so it stops at the gap on its own side (it came from the right).
+    expect(end).toBeCloseTo(owner.x + DEFAULT_ROAM.socialGapPx, 0);
+  });
+
+  it('nearness is clamped to the configured maximum', () => {
+    const half = strollEnds(4, 0.5);
+    const all = strollEnds(4, 1);
+    expect(all.ends).toEqual(half.ends);
+  });
+});

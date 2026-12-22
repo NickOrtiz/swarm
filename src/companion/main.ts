@@ -406,6 +406,7 @@ function roamStep(dt: number): void {
     hold: HOLD.has(state),
     bodyX: world.body.surfaceCenter.x * W,
     cursor: cursor && !cursorOnUi ? { x: cursor.x - canvas.getBoundingClientRect().left, y: cursor.y - laneY } : null,
+    nearness: world.wanderNearness(),
   });
   lastRoam = out;
   world.body.setRest({ x: out.x / W, y: 0.5 });
@@ -523,6 +524,7 @@ setInterval(() => {
     `heap    ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(1) + ' MB' : 'n/a'}`,
     `on mote ${overMote ? 'yes' : 'no'}`,
     `wander  ${!wanderOn ? 'off' : world.quiet ? 'stays home: quiet' : world.getTuning().reducedMotion ? `stays home: reduced motion${prefersReduced ? ' (browser setting)' : ' (M)'}` : lastRoam?.goal ?? '-'}`,
+    `nearness ${world.wanderNearness().toFixed(2)} (social ${world.snapshot().autonomy.drives.social.toFixed(2)})`,
     `gait    ${gaitHeld ? `${gaitHeld} (held)` : `varied, now ${world.body.gait.style}`}`,
   ].join('\n');
 }, 500);
