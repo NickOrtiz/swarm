@@ -50,6 +50,16 @@ export const MOTE: CharacterDefinition = {
       drives: { boredom: 0.3 },
     },
     {
+      // Plays with its ball by itself (COMPANIONSHIP.md item 21; proposed, pending review).
+      id: 'ball',
+      variant: 'ball',
+      durationMs: 5600,
+      minIntervalMs: 25_000,
+      chancePerSecond: 1 / 80,
+      description: 'plays with its ball for a moment.',
+      drives: { boredom: 0.6, energy: 0.4 },
+    },
+    {
       // A burst of silly energy: a quick lap around the stage.
       id: 'zoomies',
       variant: 'zoomies',

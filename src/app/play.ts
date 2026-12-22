@@ -1,7 +1,8 @@
-import type { InputEvent, RequestResult, RuntimeSnapshot } from '../core';
+import type { InputEvent, RequestResult, RuntimeSnapshot, RuntimeState } from '../core';
 import type { MoteBody, KeyValueStore } from '../characters/mote';
 import { GestureRecognizer, type Gesture } from '../play/gestures';
-import { CatchGame } from '../play/catch';
+import { CATCH, CatchGame } from '../play/catch';
+import { chase, keepUp, rock, TOY } from '../play/toy';
 import { formatSpan, Timer, type TimerKind, type TimerState } from '../play/timer';
 
 /** A raw pointer sample from the host (normalized surface coordinates, ms timestamps). */
@@ -23,10 +24,16 @@ export interface PlayHost {
   /** True while a scenario replays (live play is off then). */
   replaying(): boolean;
   storage: KeyValueStore;
+  /** Whether this place has the ball lying out at all (not the Stage). */
+  toys: boolean;
   /** Wall clock, epoch ms (timers keep time while the tab is hidden). */
   now(): number;
   seed(): number;
 }
+
+const BALL_KEY = 'swarm.ball';
+/** Busy with something the ball has no part in, or resting: it's tucked away. */
+const NO_BALL: ReadonlySet<RuntimeState> = new Set(['dormant', 'stopped', 'focus', 'game', 'tuning', 'guest', 'warning']);
 
 /**
  * Play and utilities for the Habitat: touch gestures on Mote's body, the focus
@@ -44,6 +51,7 @@ export class Play {
 
   constructor(private readonly host: PlayHost) {
     this.timer = new Timer(host.storage, () => host.now());
+    this.ballOut = host.storage.getItem(BALL_KEY) !== 'off';
   }
 
   onChange(l: () => void): () => void {
@@ -60,6 +68,8 @@ export class Play {
       this.host.dispatch({ type: 'pointer.leave' });
       this.apply(this.gestures.leave(p.t), p);
       this.gameInput.pointer = null;
+      // The press was taken away (not let go of): don't leave the ball in a hand that's gone.
+      if (this.game?.state.phase === 'owner') this.gameInput.released = true;
       return;
     }
     if (p.kind === 'move' && p.t - this.lastMoveSent >= 33) {
@@ -68,9 +78,12 @@ export class Play {
     }
     const u = body.viewUnits;
     const units = { x: (p.x - 0.5) * u.w, y: (p.y - 0.5) * u.h };
+    // Taking the ball that lies there starts a game, with the ball in your hand.
+    if (p.kind === 'down' && !this.game && this.overBall(p) && this.startGame(units) === null) return;
     if (this.game) {
-      this.gameInput.pointer = units;
-      this.gameInput.samples.push({ t: p.t, ...units });
+      const at = { x: units.x, y: units.y - this.originY };
+      this.gameInput.pointer = at;
+      this.gameInput.samples.push({ t: p.t, ...at });
       this.gameInput.samples = this.gameInput.samples.filter((s) => p.t - s.t <= 100);
       if (p.kind === 'down') this.gameInput.pressed = true;
       if (p.kind === 'up') this.gameInput.released = true;
@@ -192,7 +205,90 @@ export class Play {
     return this.game?.state ?? null;
   }
 
-  startGame(): string | null {
+  // ── the ball lying about ────────────────────────────────────────────────
+
+  private ballOut: boolean;
+  private home = { x: 0.5, y: 0.5 };
+  /** Where the ball lies now (world units), or null while it's tucked away. */
+  private lying: { x: number; y: number } | null = null;
+  private solo: { id: string; start: number; how: 'chase' | 'keep-up' | 'rock' } | null = null;
+  /** The game's ground is at home, which needn't be the middle of the surface. */
+  private originY = 0;
+
+  /** Where the character lives on this surface (default: the middle). The ball lies beside it, and catch is played there. */
+  setHome(p: { x: number; y: number }): void {
+    this.home = p;
+  }
+
+  private homeUnits(): { x: number; y: number } {
+    const u = this.host.body().viewUnits;
+    return { x: (this.home.x - 0.5) * u.w, y: (this.home.y - 0.5) * u.h };
+  }
+
+  get ballIsOut(): boolean {
+    return this.ballOut;
+  }
+
+  /** Get the ball out, or put it away; remembered. */
+  setBallOut(out: boolean): void {
+    this.ballOut = out;
+    this.host.storage.setItem(BALL_KEY, out ? 'on' : 'off');
+    this.changed();
+  }
+
+  /** Is this surface point on a ball the owner could take? (Generous, as the game is.) */
+  overBall(p: { x: number; y: number }): boolean {
+    const u = this.host.body().viewUnits;
+    const x = (p.x - 0.5) * u.w;
+    const y = (p.y - 0.5) * u.h;
+    if (this.game) {
+      const g = this.game.state;
+      return g.phase === 'owner' || (g.phase !== 'carried' && Math.hypot(x - g.ball.x, y - this.originY - g.ball.y) <= CATCH.ownerReach);
+    }
+    return this.lying !== null && Math.hypot(x - this.lying.x, y - this.lying.y) <= TOY.reach;
+  }
+
+  private tickToy(): void {
+    const body = this.host.body();
+    const s = this.host.snapshot();
+    const u = body.viewUnits;
+    const put = (q: { x: number; y: number }) => ({ x: q.x / u.w + 0.5, y: q.y / u.h + 0.5 });
+    const home = this.homeUnits();
+    const rest = body.restingAt;
+    const atHome = Math.hypot(rest.x - home.x, rest.y - home.y) < 0.6;
+    const cur = s.current;
+    this.lying = null;
+    if (this.host.toys && s.state === 'playing' && cur?.kind === 'play' && cur.variant === 'ball') {
+      const room = home.x + u.w / 2 - 0.4;
+      if (this.solo?.id !== cur.requestId) {
+        const how = !this.ballOut || !atHome || room < TOY.minRoom ? 'keep-up' : body.reducedMotion ? 'rock' : 'chase';
+        this.solo = { id: cur.requestId, start: s.now, how };
+      }
+      const t = (s.now - this.solo.start) / 1000;
+      if (this.solo.how === 'keep-up') {
+        // On its head, wherever it is; caught back in at the end.
+        const f = keepUp(body.reducedMotion ? 0 : t);
+        const c = { x: body.center.x + f.ball.x, y: body.center.y + f.ball.y };
+        body.setToy(t < TOY.playS - 0.6 ? put(c) : null);
+        return;
+      }
+      const f = this.solo.how === 'chase' ? chase(t, room) : rock(t);
+      body.setToy(put({ x: home.x + f.ball.x, y: home.y + f.ball.y }));
+      if (f.character) body.setTravel({ ...put({ x: home.x + f.character.x, y: home.y + f.character.y }), mode: 'run' });
+      return;
+    }
+    if (this.solo) {
+      if (this.solo.how === 'chase' && !this.holding) body.setTravel(null);
+      this.solo = null;
+    }
+    if (this.host.toys && this.ballOut && atHome && !s.quiet && !NO_BALL.has(s.state)) {
+      this.lying = { x: home.x + TOY.x, y: home.y + TOY.y };
+      body.setToy(put(this.lying));
+    } else body.setToy(null);
+  }
+
+  /** Start catch; with `inHand` (world units) the owner has just picked the ball up. */
+  startGame(inHand?: { x: number; y: number }): string | null {
     if (this.host.replaying()) return 'Stop the scenario first.';
     const s = this.host.snapshot();
     if (s.state === 'stopped') return 'Paused for privacy. Resume first.';
@@ -202,8 +298,12 @@ export class Play {
     this.host.dispatch({ type: 'game.start', game: 'catch' });
     if (!this.host.snapshot().game) return 'Mote is busy with something important. Try again in a moment.';
     this.release();
-    this.game = new CatchGame(this.host.body().viewUnits, this.host.seed());
-    this.gameInput = { pressed: false, released: false, pointer: null, samples: [] };
+    const view = this.host.body().viewUnits;
+    const home = this.homeUnits();
+    this.originY = home.y;
+    this.lying = null;
+    this.game = new CatchGame(view, this.host.seed(), { homeX: home.x, top: -view.h / 2 - home.y, ...(inHand ? { ball: { x: inHand.x, y: inHand.y - home.y } } : {}) });
+    this.gameInput = { pressed: false, released: false, pointer: inHand ? { x: inHand.x, y: inHand.y - home.y } : null, samples: [] };
     this.changed();
     return null;
   }
@@ -232,6 +332,7 @@ export class Play {
     const body = this.host.body();
     const t = this.timer.current;
     if (t?.kind === 'focus') body.setTimerProgress(this.timer.progress());
+    this.tickToy();
     if (!this.game) return;
     if (!this.host.snapshot().game) {
       // The runtime ended it (privacy stop or sleep).
@@ -256,7 +357,7 @@ export class Play {
     }
     const st = this.game.state;
     const u = body.viewUnits;
-    const toSurface = (q: { x: number; y: number }) => ({ x: q.x / u.w + 0.5, y: q.y / u.h + 0.5 });
+    const toSurface = (q: { x: number; y: number }) => ({ x: q.x / u.w + 0.5, y: (q.y + this.originY) / u.h + 0.5 });
     body.setTravel({ ...toSurface(st.character), mode: 'run' });
     body.setBall(st.phase === 'carried' ? 'carried' : toSurface(st.ball));
     body.setFocus(toSurface(st.ball));
@@ -271,6 +372,9 @@ export class Play {
     const body = this.host.body();
     body.setTravel(null);
     body.setBall(null);
+    body.setToy(null);
+    this.lying = null;
+    this.solo = null;
     this.game = null;
     const t = this.timer.current;
     if (t?.kind === 'focus') {

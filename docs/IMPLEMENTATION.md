@@ -2176,3 +2176,16 @@ The Claude Code hook and L2 were built at the same time, each with a socket and 
 **Decided (director, 2026-12-21):** the overlay stays the 420 px strip while perching, so Mote perches only on edges in the top 420 px. The director tried it and found it fine enough; perching isn't expected to do much on a tiled desktop.
 
 **Open:** fullscreen awareness outside perching (going quiet over a video) would need the watch running with perching off. That is a new kind of observation and needs its own opt-in.
+
+## M9.4: the ball lying out, and the object list (2026-12-22, branch `m9.4-ball`)
+
+`COMPANIONSHIP.md` items 21, 23 and 24; behaviour in `BEHAVIORS.md`. Catch itself was built earlier; this is the ball between games.
+
+- **`src/play/toy.ts`**: where the ball lies and the solo play, pure functions of time.
+- **`src/app/play.ts`**: puts the ball out or away (`swarm.ball`, on by default), runs the solo play, and starts catch when the ball is pressed. `setHome` tells it where Mote lives on the surface.
+- **`MoteBody.setToy`**: the catch ball's dot, blended out and in, giving way to anything the body forms. `MotePlan.ball` names it for hosts.
+- **`src/app/objects.ts`**: ball → catch, hourglass → focus, nest → sleep, each with its words and places. The Stage reads its nest and ball settings from it.
+- **Catch is played at home.** On the desktop it used to run to the middle of the screen. Tosses go toward the side with room. If the system takes a press away, the ball is let go.
+- **Desktop:** C starts and stops catch while Mote's window has the keyboard. The ball takes clicks within about half a body radius. Under Wayland it has its own click rectangle, so what lies between it and Mote still takes clicks.
+
+**Limits:** the ball always lies in the same spot; it doesn't stay where a game ended. A favourite spot or toy needs M9.5. The Wayland click rectangle hasn't been tried on the laptop.

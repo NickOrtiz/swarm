@@ -141,6 +141,8 @@ export interface MotePlan {
   shadow: ShadowDraw | null;
   links: { width: number; rgb: RGB; buckets: LinkBucket[] };
   dots: DotDraw[];
+  /** The one in `dots` that is a ball now, if any. */
+  ball?: DotDraw;
   alternates: DiscDraw[];
   result: ResultDraw | null;
 }
@@ -392,6 +394,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
 
   // Dots: additive glow, then a crisp core.
   const dots: DotDraw[] = [];
+  let ball: DotDraw | undefined;
   const hl = body.highlightAmount;
   const ballId = body.ballParticle >= 0 ? body.ballParticle : body.needleParticle;
   const tuner = body.tunerReading;
@@ -430,7 +433,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     // Depth cue for the turning ball: near dots a bit larger and brighter, far ones smaller and dimmer.
     const near = Math.max(-1, Math.min(1, p.depth));
     // The catch ball is one of Mote's own dots, drawn bigger so it reads as a ball.
-    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? 2.4 : 1) * (finder ? 1 + 1.1 * findAmt : 1) * (filing ? 1 + 1.6 * fileAmt : 1);
+    const r = base * p.size * (1 + 0.22 * near) * (p.id === ballId ? (isNeedle ? 2.4 : 1 + 3 * body.ballAmount) : 1) * (finder ? 1 + 1.1 * findAmt : 1) * (filing ? 1 + 1.6 * fileAmt : 1);
     alpha *= 0.72 + (0.28 * (near + 1)) / 2;
     const glowOn = look.glow > 0.01;
     dots.push({
@@ -442,6 +445,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
       glowR: glowOn ? r * (3.5 + 4 * look.glow) * (neon ? 1.3 : 1) : 0,
       glowAlpha: glowOn ? Math.min(1, alpha * (neon ? 0.6 : 0.36) * look.glow) : 0,
     });
+    if (p.id === ballId && !isNeedle) ball = dots[dots.length - 1];
   }
 
   // Other available results: quieter accent dots with a slow, offset glimmer.
@@ -488,7 +492,7 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   }
 
   if (objAmt > 0.01 && b > 0.01 && body.object3DDetail) objectDetail(body, objAmt * b, base, palette, sx, sy, dots);
-  return { width: widthPx, height: heightPx, aura, lens, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, alternates, result };
+  return { width: widthPx, height: heightPx, aura, lens, shadow, links: { width: Math.max(1, base * 0.6), rgb: palette.cool, buckets }, dots, ...(ball ? { ball } : {}), alternates, result };
 }
 
 /** Alpha to 3 decimals: what the Canvas renderer has always drawn (rgba strings). */

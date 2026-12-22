@@ -661,7 +661,7 @@ export function mountHabitat(root: HTMLElement, b: HabitatBindings): { stage: HT
       h(
         'p',
         { class: 'hints' },
-        'Click to poke · stroke slowly to pet · wiggle to tickle · drag to pick up, flick to throw · press and hold to squish · F focus · C catch · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · V voice · Esc privacy stop · P resume',
+        'Click to poke · stroke slowly to pet · wiggle to tickle · drag to pick up, flick to throw · press and hold to squish · F focus · C catch (or grab the ball) · W wake · S sleep · D delight · hold Space to get attention · G gag · X dismiss · V voice · Esc privacy stop · P resume',
       ),
       audioMsg,
       playMsg,

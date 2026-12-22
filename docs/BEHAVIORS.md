@@ -98,6 +98,15 @@ DONE! (or "3 DONE") with a check, STUCK with a warning, YOUR TURN with an exclam
 
 Before it sleeps, Mote drifts home from wherever it is, circles once while laying a shallow bowl from some of its own dots, sinks in and breathes out. Waking, it stretches up and shakes the bowl back into itself. In quiet mode it sits up in the nest, awake; it gets up for you and settles back. Never for privacy stop, focus or the Stage. Reduced motion: no circling; dots fade from place to place. Design: `NEST.md`.
 
+### The ball lying out (2026-12-22, pending director review)
+
+A ball, one of its own dots drawn bigger, lies beside Mote at home. Take it and you're playing catch, with the ball in your hand. By itself (proposed habit `ball`), Mote now and then bats it away, runs after it, pounces so it squirts back, and trots home. Away from home, or where there's no room to run, it bounces the ball on its head instead.
+
+- **Tucked away** while Mote strolls or perches, sleeps, is quiet, focuses, tunes, warns, hosts a guest, or is stopped; and whenever a sign, face or figure needs the dots. Never on the Stage.
+- **Without a pointer:** C or "play catch"; "play with your ball". "Put the ball away" and "get your ball out" are remembered.
+- **Reduced motion:** the ball only rocks where it lies.
+- **Director, 2026-12-22:** it works; playing alone lasts a little longer than expected (5.6 s). Not a problem; maybe shorten it later.
+
 ### Wandering (approved 2026-12-17, `COMPANIONSHIP.md`)
 
 | Behaviour | Description | Status |

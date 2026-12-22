@@ -104,6 +104,19 @@ export function playReply(p: string, ctx: ResponderContext): PlayReply | null {
     }
   }
 
+  // The ball that lies beside it.
+  if (/\b(put|tidy|take) (the |your |that )?ball away\b|\bput away (the |your |that )?ball\b|\bhide (the |your )?ball\b/.test(p)) {
+    return { result: { tone: 'acknowledge', symbol: 'check', message: 'Okay, ball put away. Say “get your ball out” when you want it back.' }, action: { type: 'play.ball', out: false } };
+  }
+  if (/\b(get|take|bring) (the |your )?ball (back )?out\b|\b(get|take|bring) out (the |your )?ball\b/.test(p)) {
+    return { result: { tone: 'acknowledge', symbol: 'smile', message: 'Here it is. Grab it any time to play catch.' }, action: { type: 'play.ball', out: true } };
+  }
+  if (/\bplay with (the |your )?ball\b/.test(p)) {
+    if (timer?.kind === 'focus') return { result: { tone: 'acknowledge', symbol: 'hourglass', message: "We're focusing right now. The ball can wait." } };
+    if (ctx.playing) return { result: { tone: 'acknowledge', symbol: 'smile', message: "We're already playing! Grab the ball." } };
+    return { result: { tone: 'action', message: '(Mote goes for its ball)' }, action: { type: 'habit.trigger', habitId: 'ball' } };
+  }
+
   // Catch.
   if (/\b(play catch|let'?s play|wanna play|want to play|play (a |some )?(game|ball)|throw (me )?(the |a )?ball|catch the ball)\b|^catch\b/.test(p)) {
     if (timer?.kind === 'focus') return { result: { tone: 'acknowledge', symbol: 'hourglass', message: "We're focusing right now. Let's play when the session's done (or say “stop focus”)." } };

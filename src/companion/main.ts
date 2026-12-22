@@ -255,6 +255,7 @@ function hitTest(x: number, y: number): boolean {
   if (!lastPlan) return false;
   const r = canvas.getBoundingClientRect();
   if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+  if (world.play.overBall({ x: (x - r.left) / r.width, y: (y - r.top) / r.height })) return true;
   return hitPlan(lastPlan, x - r.left, y - r.top, hitPad());
 }
 /** Mote's padded bounds in client coordinates, or null when nothing shows. */
@@ -287,7 +288,7 @@ function rebindPointer(): void {
   unbindPointer = bindPointer(
     canvas,
     (p) => {
-      if (p.kind === 'move') {
+      if (p.kind === 'move' && !world.play.gameRunning) {
         const c = world.body.surfaceCenter;
         if (Math.hypot((p.x - c.x) * surface.width, (p.y - c.y) * surface.height) > NEAR_PX && !overMote) return;
       }
@@ -346,6 +347,7 @@ bindShortcuts({
       explainStayingHome(true);
     },
   },
+  c: { label: 'catch (again: stop)', down: () => (world.play.gameRunning ? world.play.stopGame() : world.play.startGame()) },
   i: { label: 'stats', down: () => (stats.hidden = !stats.hidden) },
   r: { label: 'wander on / off', down: () => setWander(!wanderOn, true) },
   q: { label: 'quiet on / off', down: () => setQuiet(!world.quiet, true) },
@@ -511,6 +513,7 @@ function roamStep(dt: number): void {
   });
   lastPerch = p;
   world.body.setRest({ x: p.x / W, y: p.y / H });
+  world.play.setHome({ x: (W - DEFAULT_ROAM.marginPx) / W, y: laneY / H });
   // Along the top it swims: limbs reach ahead and pull it along (not when it zips home).
   // (Not while a habit or a touch holds it: the controller only follows the body then. Not in the air.)
   world.body.setWalking(wanderOn && state !== 'dormant' && !HOLD.has(state) && !p.away);
@@ -663,8 +666,14 @@ Object.assign(window, { swarmCompanion: api });
 /** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
 function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   const out: Array<{ x: number; y: number; w: number; h: number }> = [];
-  const b = bounds();
-  if (b) out.push({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 });
+  // The ball has its own rectangle, so what's between it and Mote still takes clicks.
+  const ball = lastPlan?.ball;
+  const r0 = canvas.getBoundingClientRect();
+  const parts = !lastPlan || !summoned ? [] : ball ? [{ ...lastPlan, dots: lastPlan.dots.filter((d) => d !== ball) }, { ...lastPlan, dots: [ball] }] : [lastPlan];
+  for (const part of parts) {
+    const b = planBounds(part, hitPad());
+    if (b) out.push({ x: b.x + r0.left - 16, y: b.y + r0.top - 16, w: b.w + 32, h: b.h + 32 });
+  }
   for (const el of document.querySelectorAll<HTMLElement>('.solid')) {
     // Hidden or display:none elements have no box; fixed ones have no offsetParent, so measure instead.
     if (el.closest('[hidden]') || getComputedStyle(el).visibility === 'hidden') continue;

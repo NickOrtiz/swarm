@@ -49,7 +49,7 @@ Today Mote falls asleep wherever it happens to be: halfway along a stroll, or on
 ## Left for later
 
 - **Choosing the spot:** dragging the nest somewhere else needs the familiarity store (M9.5), which will hold its location (item 26).
-- **The object registry (item 23):** its point is objects you can click, and this nest isn't one. It comes with the ball lying out.
+- **The object registry (item 23):** its point is objects you can click, and this nest isn't one. It came with the ball lying out (`src/app/objects.ts`, 2026-12-22).
 - **The Stage:** no nest on camera.
 
 ## Building it
