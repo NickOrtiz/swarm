@@ -73,6 +73,10 @@ export interface Pose {
   finders: number;
   /** 0..1 — the other finders (or feelers) rush to the dot that found it and circle it. */
   gather: number;
+  /** 0..1 — the body divides into two smaller halves side by side (shadow boxing). */
+  split: number;
+  /** -1..1 — with `split`: which half lunges at the other (positive: the right one). */
+  jab: number;
 }
 
 export const NEUTRAL: Pose = {
@@ -110,6 +114,8 @@ export const NEUTRAL: Pose = {
   reach: 0,
   finders: 0,
   gather: 0,
+  split: 0,
+  jab: 0,
 };
 
 export interface PerformanceContext {
@@ -1168,6 +1174,104 @@ function rarePose(ctx: PerformanceContext, v: string): Pose | null {
         brightness: 0.88 + 0.1 * pop,
       };
     }
+    // ── Proposed gags (COMPANIONSHIP.md item 17; BEHAVIORS → Proposed). Each runs
+    // setup → anticipation → action → reaction → settle (item 19).
+    case 'failed-jump': {
+      // Eyes something up high, crouches, leaps, hangs straining at the top, drops and
+      // splats, regroups a little embarrassed, and gives the spot one last look.
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.1, sx: 0.96, sy: 1.08, oy: -0.05, tilt: -0.12 },
+          { p: 0.16, sx: 0.96, sy: 1.08, oy: -0.05, tilt: -0.12 },
+          { p: 0.3, sx: 1.32, sy: 0.6, oy: 0.26, tilt: 0 },
+          { p: 0.4, sx: 0.68, sy: 1.55, oy: -1.15, brightness: 1 },
+          { p: 0.48, sx: 0.62, sy: 1.65, oy: -1.2, brightness: 1 },
+          { p: 0.56, sx: 0.8, sy: 1.3, oy: 0.1 },
+          { p: 0.6, sx: 1.7, sy: 0.4, oy: 0.46, jitter: 1.6, brightness: 0.75 },
+          { p: 0.7, sx: 1, sy: 1, oy: 0.05, jitter: 0.2, brightness: 0.72 },
+          { p: 0.74, tilt: 0.14 },
+          { p: 0.78, tilt: -0.14 },
+          { p: 0.82, tilt: 0 },
+          { p: 0.9, sx: 0.98, sy: 1.04, oy: -0.04, tilt: -0.12, brightness: 0.85 },
+          { p: 1, sx: 1, sy: 1, oy: 0, tilt: 0 },
+        ],
+        NEUTRAL,
+      );
+      const hang = envelope(p, 0.4, 0.42, 0.48, 0.52);
+      return { ...pose, jitter: pose.jitter + 0.5 * hang, smile: 0.9 * envelope(p, 0.64, 0.7, 0.8, 0.86), face: 'embarrassed', liveliness: 1.2 };
+    }
+    case 'hide-peek': {
+      // A glance each way, a duck, gone (sinks out of sight and goes dark). Peeks back up,
+      // looks left and right, ducks again, then pops up with a grin.
+      const pose = keyframes(
+        p,
+        [
+          { p: 0, sx: 1, sy: 1 },
+          { p: 0.05, tilt: -0.22, ox: -0.1 },
+          { p: 0.1, tilt: 0.22, ox: 0.1 },
+          { p: 0.16, tilt: 0, ox: 0, sx: 1.15, sy: 0.84, oy: 0.1 },
+          { p: 0.28, sx: 0.8, sy: 0.3, oy: 1.6, brightness: 0.08 },
+          { p: 0.44, sx: 0.8, sy: 0.3, oy: 1.6, brightness: 0.08 },
+          { p: 0.52, sx: 0.9, sy: 0.55, oy: 0.9, brightness: 0.7 },
+          { p: 0.6, sx: 0.9, sy: 0.55, oy: 0.9, tilt: -0.25, brightness: 0.7 },
+          { p: 0.7, sx: 0.9, sy: 0.55, oy: 0.9, tilt: 0.25, brightness: 0.7 },
+          { p: 0.76, sx: 0.85, sy: 0.4, oy: 1.3, tilt: 0, brightness: 0.3 },
+          { p: 0.84, sx: 0.88, sy: 1.22, oy: -0.22, brightness: 1 },
+          { p: 0.9, sx: 1, sy: 1, oy: 0 },
+          { p: 1, sx: 1, sy: 1 },
+        ],
+        NEUTRAL,
+      );
+      return { ...pose, smile: envelope(p, 0.84, 0.88, 0.95, 0.99), face: 'goofy' };
+    }
+    case 'daydream': {
+      // Slows right down, gaze drifting; a shape slowly forms out of its dots (a cloud, a heart,
+      // a note…), hangs there, and dissolves. A small jolt: back to the here and now.
+      const dreams = ['cloud', 'heart', 'star', 'note', 'sun', 'lightbulb'] as const;
+      const dream = dreams[Math.floor(ctx.variation * dreams.length) % dreams.length]!;
+      const away = envelope(p, 0.04, 0.2, 0.76, 0.84);
+      const jolt = envelope(p, 0.8, 0.83, 0.86, 0.92);
+      return {
+        ...NEUTRAL,
+        tilt: 0.1 * away + 0.04 * Math.sin(ctx.elapsed * 0.9) * away,
+        oy: -0.1 * jolt,
+        sy: 1 + 0.12 * jolt,
+        swirl: 0.35 * envelope(p, 0.12, 0.25, 0.7, 0.8),
+        jitter: 0.6 * jolt,
+        breathe: 1 + 0.4 * away,
+        breathPeriod: 4 + 2 * away,
+        liveliness: 1 - 0.6 * away,
+        brightness: 0.85 - 0.12 * envelope(p, 0.1, 0.22, 0.26, 0.4) + 0.1 * envelope(p, 0.3, 0.42, 0.68, 0.8),
+        sign: envelope(p, 0.24, 0.44, 0.68, 0.8),
+        signText: `#${dream}`,
+      };
+    }
+    case 'shadow-box': {
+      // Takes a stance, divides into two small boxers, trades jabs (each one ducks the other's),
+      // both lunge at once, bonk back together, and shakes it off.
+      const split = envelope(p, 0.1, 0.22, 0.74, 0.8);
+      let jab = 0;
+      const jabs = [0.27, 0.35, 0.42, 0.5, 0.57, 0.65];
+      jabs.forEach((at, i) => {
+        jab += (i % 2 ? -1 : 1) * envelope(p, at, at + 0.025, at + 0.04, at + 0.07);
+      });
+      const bonk = envelope(p, 0.78, 0.8, 0.82, 0.88);
+      const shake = envelope(p, 0.86, 0.88, 0.94, 0.98);
+      return {
+        ...NEUTRAL,
+        split,
+        jab,
+        sx: 1 + 0.1 * envelope(p, 0.02, 0.1, 0.16, 0.22) + 0.25 * bonk,
+        sy: 1 - 0.08 * envelope(p, 0.02, 0.1, 0.16, 0.22) - 0.2 * bonk,
+        oy: -0.04 * Math.abs(Math.sin(ctx.elapsed * 7)) * split,
+        tilt: 0.16 * Math.sin(ctx.elapsed * 22) * shake,
+        jitter: 1.4 * bonk,
+        liveliness: 1.3,
+        brightness: 0.92,
+      };
+    }
     case 'constellation':
     case 'shape': {
       // Dots drift into a figure on their own, hold it a moment (admiring), then dissolve.
@@ -1290,7 +1394,7 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   if (t >= 1) return b;
   if (t <= 0) return a;
   const out = { ...b };
-  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest', 'spikes', 'orbit', 'wave', 'reach', 'finders', 'gather'] as const) {
+  for (const k of ['ox', 'oy', 'sx', 'sy', 'tilt', 'swirl', 'jitter', 'breathe', 'breathPeriod', 'liveliness', 'brightness', 'smile', 'scout', 'stray', 'puff', 'ring', 'ringSpin', 'highlight', 'highlightPull', 'dim', 'zoom', 'juggle', 'hourglass', 'guest', 'spikes', 'orbit', 'wave', 'reach', 'finders', 'gather', 'split', 'jab'] as const) {
     out[k] = lerp(a[k], b[k], t);
   }
   // A face fades out of the old pose rather than switching to another mid-fade.

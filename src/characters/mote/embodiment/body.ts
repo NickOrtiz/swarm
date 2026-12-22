@@ -2120,6 +2120,18 @@ export class MoteBody implements Embodiment, AudioReactive {
         }
       }
 
+      if (pose.split > 0.001) {
+        // Shadow boxing: odd dots form the right half, even dots the left, each a smaller copy of
+        // the body; the half named by `jab` lunges at the other, which rocks back.
+        const side = p.id & 1 ? 1 : -1;
+        const s = smooth(pose.split);
+        const k = lerp(1, 0.55, s);
+        const lunge = Math.max(0, side * pose.jab) * (reduced ? 0.4 : 1);
+        const recoil = Math.max(0, -side * pose.jab) * (reduced ? 0.4 : 1);
+        tx2 = c.x + (tx2 - c.x) * k + side * s * (1.05 - 0.4 * lunge + 0.12 * recoil);
+        ty2 = c.y + (ty2 - c.y) * k;
+      }
+
       if (pose.scout > 0 && this.focusWorld && scouts.includes(p.id)) {
         const fx = this.focusWorld.x - tx2;
         const fy = this.focusWorld.y - ty2;
