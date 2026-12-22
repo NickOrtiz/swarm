@@ -1,6 +1,6 @@
 # Linux and Hyprland: feasibility, architecture and milestones (proposal)
 
-**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is done (Tauri plus layer shell, merged 2026-12-18): results below, under "L1 results". L2 is built, and the key bindings work by hand; the Waybar module and suspend still need a look: "L2 results". Elsewhere the research is from documentation and existing projects.
+**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is done (Tauri plus layer shell, merged 2026-12-18): results below, under "L1 results". L2 is built, and the key bindings work by hand; the Waybar module and suspend still need a look: "L2 results". L3 has started: "L3 results so far". Elsewhere the research is from documentation and existing projects.
 
 **Target:** Arch Linux, Hyprland on Wayland, Waybar, Wofi, Hyprpaper, Hyprlock, Hypridle, Ghostty, Fish, Obsidian, on a 2015 MacBook. The director treats Hyprland as a first-class desktop target and is willing to shape the desktop around Mote.
 
@@ -319,6 +319,21 @@ On the same machine, built on U2 (`u2-everyday`). Setup: `docs/DESKTOP.md`, "Key
 - The socket's folder mode is the guard, as for Hyprland's own sockets. A peer-credential check would add `unsafe` code for no gain on a one-user laptop.
 - The client is a second binary in the same crate (`src/bin/mote.rs`, standard library only). The Tauri CLI builds both, and `default-run` keeps `tauri dev` on the app.
 - Privacy stop leaves the socket open on purpose: it's how the owner resumes, as with the tray menu.
+
+## L3 results so far (2026-12-21, branch `l3-hyprland-observation`)
+
+| Check | Result |
+|---|---|
+| IPC adapter (events plus targeted queries) feeding the normalised environment | ✅ slice 1: `hyprland.rs`, events plus a 4 Hz look (Hyprland sends no event while a window is dragged or resized), only changes sent. Titles and classes never leave it. Seen live: 4 windows |
+| L0's assumptions (`reserved` order, `fullscreen` type) | ✅ [left, top, right, bottom]; a number |
+| Fullscreen awareness: go quiet or step aside | ⏳ the flag reaches the page, and perching already ignores the desktop over fullscreen. Anything more needs a decision (below) |
+| Follow monitors and workspaces | ✅ in the data (workspace switch tested on recorded input). ⏳ Second monitor not tried |
+| First perch on a window edge, follow, recover | ✅ enough, by hand (director): within the strip only, by decision (below) |
+| macOS adapter catches up | ⏳ |
+
+**Open decisions:**
+- **The surface while perching: decided, keep the strip (director, 2026-12-21).** The overlay stays a 420 px strip for CPU (L1), so perching on Linux reaches only edges inside it. The director tried it and found it "working fine enough", and doesn't expect perching to do much on a tiled Hyprland desktop. Growing the surface (about +14 points of a core while Mote is out) isn't planned.
+- **Fullscreen awareness outside perching.** Going quiet over a fullscreen video needs the watch running while perching is off: a new kind of observation, so it needs its own opt-in and indicator.
 
 ## Decisions (all approved, 2026-12-17)
 

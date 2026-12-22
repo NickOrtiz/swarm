@@ -1,6 +1,7 @@
 // Window rectangles for perching (M9.2, docs/DESKTOP.md "Perching"). The page asks for them while
 // perching is on and Mote is out; this runs the window helper (macOS: windows/main.swift, bundled as
-// `mote-windows`) and passes each poll to the page with where the overlay sits.
+// `mote-windows`) and passes each poll to the page with where the overlay sits. On Linux under
+// Hyprland, src/hyprland.rs reads Hyprland's IPC instead (L3) and sends a `kind: "hyprland"` message.
 //
 // Privacy: the helper reads rectangles, layers and window numbers only: never titles or app names, so
 // no Screen Recording prompt. Mote's own windows are left out by process id. What reaches the page is
@@ -10,13 +11,26 @@
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
 use tauri::WebviewWindow;
 
-/// Whether this platform can give window rectangles yet (Linux: Hyprland's adapter waits for L3).
-pub const AVAILABLE: bool = cfg!(target_os = "macos");
+/// Whether this desktop can give window rectangles: macOS, or Linux under Hyprland.
+pub fn available() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        super::hyprland::available()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cfg!(target_os = "macos")
+    }
+}
+
+/// Linux: whether the Hyprland watch is on.
+static WATCHING_IPC: AtomicBool = AtomicBool::new(false);
 
 /// Polls a second: enough to follow a dragged window, cheap (about 1.4 ms a poll in the spike).
 const HZ: &str = "4";
@@ -26,6 +40,11 @@ static SESSION: Mutex<u32> = Mutex::new(0);
 
 /// Stop watching now. Safe to call when nothing runs.
 pub fn stop() {
+    #[cfg(target_os = "linux")]
+    {
+        super::hyprland::stop();
+    }
+    WATCHING_IPC.store(false, Ordering::Relaxed);
     let taken = RUNNING.lock().ok().and_then(|mut r| r.take());
     if let Some((mut child, _)) = taken {
         let _ = child.kill();
@@ -37,7 +56,7 @@ pub fn stop() {
 
 /// Whether the helper runs (for the self-test).
 pub fn running() -> bool {
-    RUNNING.lock().map(|r| r.is_some()).unwrap_or(false)
+    WATCHING_IPC.load(Ordering::Relaxed) || RUNNING.lock().map(|r| r.is_some()).unwrap_or(false)
 }
 
 fn helper() -> Option<std::path::PathBuf> {
@@ -85,9 +104,26 @@ fn overlay(window: &WebviewWindow) -> Option<Value> {
 #[tauri::command]
 pub fn environment_watch(window: WebviewWindow, on: bool) {
     stop();
-    if !on || !AVAILABLE {
+    if !on || !available() {
         return;
     }
+    #[cfg(target_os = "linux")]
+    {
+        let w = window.clone();
+        let on = super::hyprland::watch(move |msg| {
+            if std::env::var("MOTE_SELFTEST").is_ok() {
+                let n = msg["clients"].as_array().map_or(0, Vec::len);
+                println!("ENV hyprland clients={n}");
+            }
+            let _ = w.eval(&format!("window.__swarmDesktop && window.__swarmDesktop.environment({msg})"));
+        });
+        WATCHING_IPC.store(on, Ordering::Relaxed);
+        if !on {
+            eprintln!("mote: couldn't read Hyprland's events; perching has nothing to stand on");
+        }
+        return;
+    }
+    #[cfg_attr(target_os = "linux", allow(unreachable_code))]
     let Some(path) = helper() else {
         eprintln!("mote: no window helper next to the app; perching has nothing to stand on");
         return;

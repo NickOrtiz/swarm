@@ -39,6 +39,8 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 #[cfg(target_os = "linux")]
 mod control;
 #[cfg(target_os = "linux")]
+mod hyprland;
+#[cfg(target_os = "linux")]
 mod lock;
 #[cfg(target_os = "linux")]
 mod wayland;
@@ -516,8 +518,8 @@ fn main() {
             let stop_item = MenuItem::with_id(app, "stop", "Privacy stop", true, Some("Alt+Cmd+Shift+M"))?;
             let wander_item = CheckMenuItem::with_id(app, "wander", "Wander along the top", true, true, None::<&str>)?;
             let quiet_item = CheckMenuItem::with_id(app, "quiet", "Quiet", true, false, None::<&str>)?;
-            let perch_label = if environment::AVAILABLE { "Perch on window edges" } else { "Perch on window edges (needs macOS for now)" };
-            let perch_item = CheckMenuItem::with_id(app, "perch", perch_label, environment::AVAILABLE, false, None::<&str>)?;
+            let perch_label = if environment::available() { "Perch on window edges" } else { "Perch on window edges (needs macOS or Hyprland)" };
+            let perch_item = CheckMenuItem::with_id(app, "perch", perch_label, environment::available(), false, None::<&str>)?;
             let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
             let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
             // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
@@ -773,7 +775,7 @@ fn main() {
                     }
                     // Perching (macOS): turn it on, check window rectangles reach the page and the canvas goes tall,
                     // turn it off. (Whether Mote then hops is a hand check: it needs the page drawing.)
-                    if environment::AVAILABLE {
+                    if environment::available() {
                         command(&handle, "perch-on");
                         wait(3);
                         if let Some(w) = mote(&handle) {

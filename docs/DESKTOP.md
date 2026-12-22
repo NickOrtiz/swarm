@@ -324,3 +324,8 @@ Both come from Mote's mark, `public/favicon.svg`. To redraw them after changing 
 ## Perching
 
 Off by default. Turn it on from the menu with "Perch on window edges" (macOS only for now). While it's on and Mote is out, the app runs `mote-windows`, a small helper bundled next to the ears. It lists on-screen window rectangles about 4 times a second. It sees no titles and no app names, and it needs no permission. The page gets those rectangles as plain numbers. Dismissing Mote, privacy stop, turning perching off, or quitting stops the helper. While perching, the overlay's drawing surface covers the screen instead of the top strip. Clicks still pass through everywhere except Mote. Details and what has been checked are in `IMPLEMENTATION.md` under "M9.2 window perching".
+
+**On Linux (Hyprland, L3, first slice).** The same menu item works under Hyprland. No helper is involved: the app reads Hyprland's own sockets (`desktop/src-tauri/src/hyprland.rs`). It reads windows, monitors and workspaces, and which window has focus. It never reads titles or app classes, and it ignores event contents.
+- **Updates:** a window opening or closing, fullscreen or a workspace switch refreshes at once. Hyprland sends no event while a window is dragged or resized, so it also looks 4 times a second, and the page hears only when something changed.
+- **Mote perches only inside the top strip** (420 px). The overlay doesn't grow while perching on Linux, which saves CPU (decided 2026-12-21, `docs/spikes/LINUX.md`, "L3"). On a tiled desktop that's the top row of windows.
+- Off by default, and it stops with dismiss, privacy stop, turning perching off or quitting, as on macOS.
