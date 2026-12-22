@@ -18,6 +18,9 @@ export class TextEmbodiment implements Embodiment {
   readonly calls: Array<{ op: 'perform'; intent: ExpressionIntent } | { op: 'cancel'; requestId: string }> = [];
   private listener: ((line: TextLine) => void) | null = null;
 
+  /** What the host knows and the intent doesn't (where it is resting, say): its text, or null for the usual. */
+  wording: ((intent: ExpressionIntent) => string | null) | null = null;
+
   constructor(private readonly name = 'The character') {}
 
   onLine(listener: (line: TextLine) => void): void {
@@ -26,7 +29,7 @@ export class TextEmbodiment implements Embodiment {
 
   perform(intent: ExpressionIntent): void {
     this.calls.push({ op: 'perform', intent });
-    this.push({ requestId: intent.requestId, kind: intent.kind, text: describeIntent(intent, this.name) });
+    this.push({ requestId: intent.requestId, kind: intent.kind, text: this.wording?.(intent) ?? describeIntent(intent, this.name) });
   }
 
   cancel(requestId: string): void {

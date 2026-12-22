@@ -289,6 +289,7 @@ export class World implements LabWorld {
   /** What Mote can do for the owner without a model (docs/ASSISTANT.md). */
   readonly capabilities: Capabilities;
   private readonly desk: ReturnType<typeof addDeskCapabilities>;
+  private readonly nests: boolean;
   /** News from other programs, waiting for a good moment. */
   private readonly news = new ContextInbox();
   /** Newer contents of the same notes folder, waiting for the current search to finish. */
@@ -364,6 +365,8 @@ export class World implements LabWorld {
     /** Brand marks (logos) the owner keeps locally; absent = colours only. */
     brandMarks?: ReadonlyMap<string, BrandMark>;
     responder?: Responder;
+    /** Lay a nest to sleep and be quiet in (docs/NEST.md). Off on the Stage. Default on. */
+    nest?: boolean;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
     knowledge?: {
       vault: LoadedVault;
@@ -389,6 +392,7 @@ export class World implements LabWorld {
     this.voiceOut = options.voiceOutput ?? null;
     this.voiceSig = sanitizeSignature(parseStored(options.storage.getItem(VOICE_KEY)) ?? DEFAULT_SIGNATURE);
     this.clock = options.clock ?? (() => new Date());
+    this.nests = options.nest ?? true;
     this.vault = options.knowledge?.vault ?? null;
     this.inbox = options.knowledge?.inbox ?? null;
     this.research = options.knowledge?.research ?? null;
@@ -587,6 +591,11 @@ export class World implements LabWorld {
     this.brandAsk = null;
     this.body.setViewport(this.viewport.w, this.viewport.h, this.viewport.fixedUnit);
     this.text = new TextEmbodiment(MOTE.displayName);
+    this.text.wording = (intent) => {
+      if (!this.nests) return null;
+      if (intent.kind === 'rest' && intent.variant === 'sleep') return `${MOTE.displayName} settles into its nest and sleeps.`;
+      return intent.kind === 'idle' && this.runtime?.snapshot().quiet ? `${MOTE.displayName} is resting quietly in its nest.` : null;
+    };
     this.text.onLine((l) => this.textL.forEach((f) => f(l.text, l.kind)));
     const runtime = this.runtime;
     this.voiceChannel = new MoteVoiceChannel({
@@ -709,6 +718,8 @@ export class World implements LabWorld {
       if (this.shownObject === this.propUp.object) this.showObject(null);
       this.propUp = null;
     }
+    const { state, quiet } = this.runtime.snapshot();
+    this.body.setNest(this.nests && (state === 'dormant' || (quiet && (state === 'idle' || state === 'waking'))));
     this.body.step(dt);
     if (this.body.filedCount !== this.filedSeen) {
       this.filedSeen = this.body.filedCount;
@@ -2354,6 +2365,8 @@ export class World implements LabWorld {
   setQuiet(on: boolean): void {
     if (on) this.silenceVoice();
     this.dispatch({ type: 'settings.quiet', on });
+    const { state, current } = this.runtime.snapshot();
+    if (state === 'idle' && current) this.text.perform(current); // the same rest, now described with (or without) the nest
     this.changed();
   }
 

@@ -10,6 +10,7 @@ import { FACES } from './faces';
 import type { Utterance } from '../../../communication/sound';
 import { sampleTrack, voiceTrack, type VoiceFrame, type VoiceTrack } from '../voice/motion';
 import { hourglassLayout, sandAbove, sandSlot, streamPoint, STREAM_DOTS, type HourglassLayout } from './hourglass';
+import { BED_S, bedMove, laid, LAY_S, NEST_STILL_S, nestLayout, type NestSlot } from './nest';
 
 /** A point on the presentation surface, normalized (0..1, y down). */
 export interface SurfacePoint {
@@ -178,6 +179,8 @@ const REACH_OUT = 1.25;
 /** Finders (searching its own notes): how many dots hop through the body, and a hop's length (s). */
 const FINDER_COUNT = 10;
 const FINDER_HOP_S = 0.62;
+/** Waking: the part of the stretch before the shake, which sweeps the nest back up. */
+const WAKE_SHAKE = 0.42;
 /** The part of a hop spent travelling; the rest is spent at the spot, checking it. */
 const FINDER_TRAVEL = 0.55;
 /** A one-off ripple (knowledge saved): speed (units/s) and life (s). */
@@ -689,6 +692,19 @@ export class MoteBody implements Embodiment, AudioReactive {
   private timerProgress = 0;
   private glass: { layout: HourglassLayout; frame: Map<number, number>; sand: Map<number, number>; stream: Map<number, number> } | null = null;
 
+  /** The nest (nest.ts): wanted by the host; how far along laying it is (s); 0..1 still in it; its dots. */
+  private nestWant = false;
+  private nestStill = 0;
+  private nestClock = 0;
+  private nestHold = 0;
+  /** Going to bed (circle, sink) rather than just sitting down in it. */
+  private nestBed = false;
+  /** How much it is sitting up awake in it (quiet mode), eased. */
+  private nestSit = 0;
+  /** How far it has sunk in, asleep, eased. */
+  private nestDown = 0;
+  private nestRoles: Map<number, NestSlot> | null = null;
+
   constructor(seed: number, tuning: MoteTuning = DEFAULT_TUNING) {
     this.seed = seed;
     this.tuning = { ...tuning };
@@ -787,6 +803,81 @@ export class MoteBody implements Embodiment, AudioReactive {
    */
   setWalking(on: boolean): void {
     this.walkOn = on;
+  }
+
+  /**
+   * Whether this is a time for the nest: asleep, or quiet with nothing to do. The body lays it from its
+   * own dots once it has come to rest, and gets up when it has something to perform or somewhere to go.
+   */
+  setNest(on: boolean): void {
+    this.nestWant = on;
+  }
+
+  /** How far the nest is laid (0..1), for renderers, hosts and tests. */
+  get nestAmount(): number {
+    return this.nestRoles ? this.nestHold * clamp01(this.nestClock / LAY_S) : 0;
+  }
+
+  /** Lying down or getting up right now: worth drawing at the full rate. */
+  get nestMoving(): boolean {
+    return this.nestRoles !== null && ((this.nestHold > 0 && this.nestHold < 1) || (this.nestClock > 0 && this.nestClock < BED_S));
+  }
+
+  /** The dots the nest is made of (for renderers and tests). */
+  get nestDots(): ReadonlySet<number> {
+    return new Set(this.nestRoles?.keys() ?? []);
+  }
+
+  private updateNest(dt: number, reduced: boolean): void {
+    const { kind, variant } = this.perf.intent;
+    const asleep = kind === 'rest' && variant === 'sleep';
+    const free = !this.travel && !this.flight && !this.formation && this.obj3dAmt < 0.01 && this.obj3dWant === 0 && this.markWant === 0 && !this.filing && !this.pointWorld;
+    // Waking keeps the bowl until the shake, which sweeps it back up.
+    const waking = kind === 'wake' && this.nestHold > 0 && this.time - this.perf.startedAt < WAKE_SHAKE * ((this.perf.intent.durationMs ?? 0) / 1000);
+    const off = Math.hypot(this.center.x - this.rest.x, this.center.y - this.rest.y);
+    const here = this.restSpeed < 0.15 && off < 1;
+    const want = here && free && ((this.nestWant && (asleep || kind === 'idle')) || waking);
+    this.nestStill = want ? this.nestStill + dt : 0;
+    if (want && (this.nestHold > 0 || this.nestStill >= NEST_STILL_S)) {
+      if (!this.nestRoles) {
+        this.nestRoles = this.pickNest();
+        this.nestClock = 0;
+        this.nestBed = asleep && !reduced;
+      }
+      this.nestClock = Math.min(BED_S, this.nestClock + dt);
+      this.nestHold = Math.min(1, this.nestHold + dt * 4);
+    } else if (this.nestHold > 0) {
+      this.nestHold = Math.max(0, this.nestHold - dt * (reduced ? 1.2 : 3));
+      if (this.nestHold === 0) this.nestRoles = null;
+    }
+    // Asleep, it sinks in once the bowl is there to sink into.
+    const down = want && asleep && this.nestRoles !== null && this.nestClock >= LAY_S ? 1 : 0;
+    this.nestDown += (down - this.nestDown) * Math.min(1, dt * 3);
+    if (down === 0 && this.nestDown < 0.002) this.nestDown = 0;
+    const sit = want && this.nestRoles !== null && kind === 'idle' ? 1 : 0;
+    this.nestSit += (sit - this.nestSit) * Math.min(1, dt * 3);
+    if (sit === 0 && this.nestSit < 0.002) this.nestSit = 0;
+  }
+
+  /** The dots nearest each place, leaving the ones with other jobs (snore bubbles, the ball). */
+  private pickNest(): Map<number, NestSlot> {
+    const free = this.particles.filter((p) => p.id !== this.ballId && !this.puffIds.includes(p.id));
+    return nearestAssignment(free, nestLayout(this.particles.length)) as Map<number, NestSlot>;
+  }
+
+  /** The pose, adjusted for lying down in the nest or sitting up in it. */
+  private nestPose(pose: Pose): Pose {
+    let out = pose;
+    if (this.nestSit > 0) {
+      const k = smooth(this.nestSit);
+      out = { ...out, ox: out.ox * (1 - 0.8 * k), oy: lerp(out.oy, 0.05 + 0.2 * out.oy, k), sx: lerp(out.sx, 0.66, k), sy: lerp(out.sy, 0.62, k), tilt: out.tilt * (1 - 0.6 * k), jitter: out.jitter * (1 - k), stray: out.stray * (1 - k), liveliness: out.liveliness * (1 - 0.45 * k), brightness: out.brightness * (1 - 0.08 * k) };
+    }
+    if (this.nestDown > 0) out = { ...out, oy: out.oy + 0.2 * smooth(this.nestDown), sx: out.sx * (1 + 0.12 * smooth(this.nestDown)) };
+    if (this.nestBed && this.nestRoles && this.nestClock < BED_S && this.perf.intent.kind === 'rest') {
+      const m = bedMove(this.nestClock);
+      out = { ...out, ox: out.ox + m.ox, oy: out.oy + m.oy, sx: out.sx * (1 + 0.5 * m.swell), sy: out.sy * (1 + m.swell) };
+    }
+    return out;
   }
 
   /** Always travel in one style (for review in the Lab or companion), or null to vary it. */
@@ -1461,7 +1552,8 @@ export class MoteBody implements Embodiment, AudioReactive {
       this.markDots = null;
       this.markRoles = null;
     }
-    const raw = this.currentPose();
+    this.updateNest(dt, reduced);
+    const raw = this.nestPose(this.currentPose());
     // A mark on its way (or showing) takes the place of any sign from the start, so the dots
     // never begin a caption only to abandon it for the logo (that read as a flash). Until the
     // mark has formed, a little of the discovery dim is held, so the light glides into the logo
@@ -1616,6 +1708,7 @@ export class MoteBody implements Embodiment, AudioReactive {
     const above = glass ? sandAbove(glass.layout.sand, this.timerProgress) : 0;
     if (glass) this.figureAmount = Math.max(this.figureAmount, glassAmt);
     this.figureAmount += ((sign ? pose.sign : 0) - this.figureAmount) * Math.min(1, dt * 8);
+    const nest = this.nestRoles;
     const smileAmt = pose.smile * (reduced ? 0.6 : 1);
     const face = smileAmt > 0 ? this.faceSpots(pose.face) : null;
     const scouts = this.perf.scouts;
@@ -1919,6 +2012,20 @@ export class MoteBody implements Embodiment, AudioReactive {
         ty2 = lerp(ty2, c.y + pt.y, glassAmt);
         if (st >= 0 && above === 0) visTarget = 1 - glassAmt;
       }
+      const nestSlot = nest?.get(p.id);
+      let nestAmt = 0;
+      if (nestSlot) {
+        const at = { x: this.rest.x + nestSlot.x, y: this.rest.y + nestSlot.y };
+        if (reduced) {
+          // No travelling: the dot fades out where it was and in where it belongs.
+          const k = Math.min(this.nestClock / 1.6, this.nestHold);
+          nestAmt = k > 0.4 ? 1 : 0;
+          visTarget = k > 0 && k < 0.75 ? 0 : visTarget;
+        } else nestAmt = laid(nestSlot, this.nestClock) * smooth(this.nestHold);
+        tx2 = lerp(tx2, at.x, nestAmt);
+        ty2 = lerp(ty2, at.y, nestAmt);
+        p.depth = lerp(p.depth, nestSlot.depth * 0.8, nestAmt);
+      }
       // In a hand: packed into a small ball and hidden; a stray that slips out between the
       // fingers shows as it pokes out, wriggles, and is pulled back in.
       const leak = leaking?.get(p.id);
@@ -2101,6 +2208,8 @@ export class MoteBody implements Embodiment, AudioReactive {
         const pulse = reduced ? 0.4 : Math.max(0, 1 - ph * 4);
         lumTarget = lerp(lumTarget, 1.5 + 1.5 * pulse, pointS);
       }
+      // The nest stays readable around a dim sleeper, and quieter than a body that is awake.
+      if (nestAmt > 0) lumTarget *= lerp(1, lerp(1.35, 0.85, this.nestSit), nestAmt);
       p.lum += (lumTarget - p.lum) * Math.min(1, dt * 8);
 
       if (pose.puff > 0) {
@@ -2396,6 +2505,8 @@ export class MoteBody implements Embodiment, AudioReactive {
     const topDots = [...parts].sort((a, b) => a.hy - b.hy || a.id - b.id).slice(PUFF_COUNT, PUFF_COUNT + 12);
     this.ballId = (topDots.find((p) => p.accent) ?? topDots[0])?.id ?? -1;
     this.glass = null;
+    this.nestRoles = null;
+    this.nestHold = 0;
     this.formationRoles = null;
     this.orbitIds = null;
     this.reachIds = [];

@@ -447,8 +447,8 @@ setInterval(refresh, 500);
 // ── wandering step ──────────────────────────────────────────────────────────
 /** Called to it: anything where you're talking to it or it's working for you. */
 const RECALL: ReadonlySet<RuntimeState> = new Set(['attentive', 'listening', 'thinking', 'presenting', 'guest', 'warning', 'focus', 'tuning']);
-/** Performing or being handled where it is. */
-const HOLD: ReadonlySet<RuntimeState> = new Set(['touched', 'playing', 'celebrating', 'game', 'music', 'dormant', 'stopped']);
+/** Performing or being handled where it is. (Asleep isn't here: it drifts home to its nest.) */
+const HOLD: ReadonlySet<RuntimeState> = new Set(['touched', 'playing', 'celebrating', 'game', 'music', 'stopped']);
 // ?wander=quick: strolls start within seconds and the cursor story comes round sooner (for trying it out).
 const quick = params.get('wander') === 'quick';
 // Review sessions: ?awake (and ?wander=quick) keep it from dozing off after 3 minutes alone, so
@@ -513,7 +513,7 @@ function roamStep(dt: number): void {
   world.body.setRest({ x: p.x / W, y: p.y / H });
   // Along the top it swims: limbs reach ahead and pull it along (not when it zips home).
   // (Not while a habit or a touch holds it: the controller only follows the body then. Not in the air.)
-  world.body.setWalking(wanderOn && !HOLD.has(state) && !p.away);
+  world.body.setWalking(wanderOn && state !== 'dormant' && !HOLD.has(state) && !p.away);
   if (p.moment) touched();
   // Looking at the cursor uses the existing curious tilt: the runtime sees the pointer there.
   const now = performance.now();
@@ -558,7 +558,7 @@ function run(): void {
           state: s.state,
           sinceInputMs: performance.now() - lastInputAt,
           sinceStateMs: s.now - s.stateSince,
-          moving: lastRoam !== null && (lastRoam.heading !== 0 || lastRoam.goal !== 'home'),
+          moving: lastRoam !== null && (lastRoam.heading !== 0 || lastRoam.goal !== 'home' || (lastPerch?.away === true && s.state === 'dormant') || world.body.nestMoving),
           reducedMotion: Boolean(world.getTuning().reducedMotion),
         });
         return target;

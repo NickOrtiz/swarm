@@ -54,6 +54,14 @@ describe('perching on edges (M9.2)', () => {
     }
   });
 
+  it('falling asleep on an edge takes it back to its lane (then home to its nest)', () => {
+    const p = new PerchControl(createRng(2), QUICK);
+    const e = env([editor]);
+    expect(runUntil(p, 30_000, () => input(e), (o) => o.goal === 'perched').out.goal).toBe('perched');
+    // Asleep: the companion no longer allows wandering, and doesn't hold it there.
+    expect(runUntil(p, 5000, () => input(e, { allowed: false })).out).toMatchObject({ goal: 'lane', x: 1200, y: LANE_Y });
+  });
+
   it('hops onto a free top edge and sits on it, its centre one radius above the edge', () => {
     const p = new PerchControl(createRng(2), QUICK);
     const e = env([editor]);
