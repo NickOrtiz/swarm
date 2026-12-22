@@ -818,6 +818,13 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.startTransit('in', edge, options.note ?? false);
   }
 
+  /** Off this screen at once, with nothing to see: it's on its way here from somewhere else. */
+  vanish(): void {
+    this.startTransit('out', { x: 0.5, y: -0.02 }, false);
+    this.transit!.mode = 'gone';
+    for (const p of this.particles) p.fade = 0;
+  }
+
   /** Between devices: 'out' leaving, 'gone' not on this screen, 'in' arriving (or holding up a note). */
   get transitMode(): 'out' | 'gone' | 'in' | null {
     return this.transit?.mode ?? null;

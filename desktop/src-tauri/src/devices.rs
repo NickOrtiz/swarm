@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -28,7 +29,13 @@ const CLAIM: u64 = 1000;
 const WINDOW: u64 = 64;
 /// No letters or digits that look alike (Crockford's base 32).
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const CODE_LEN: usize = 20; // 100 bits
+const SECRET_LEN: usize = 20; // 100 bits
+/// The address of the device showing the code comes first, so the owner never types one.
+const ADDRESS_LEN: usize = 5;
+const CODE_LEN: usize = ADDRESS_LEN + SECRET_LEN;
+/// Where Mote listens; the few after it are for a second copy (tests).
+pub const PORT: u16 = 46683;
+pub const PORTS: u16 = 8;
 
 type Key = [u8; 32];
 
@@ -43,6 +50,8 @@ pub struct Device {
 struct Paired {
     #[serde(flatten)]
     device: Device,
+    /// Its Tailscale address, and the port Mote listens on there.
+    addr: SocketAddrV4,
     key: String,
     /// The highest number taken from it, as last saved.
     seen: u64,
@@ -63,6 +72,7 @@ struct Saved {
 struct Introduction {
     v: u32,
     from: Device,
+    port: u16,
     nonce: String,
     mac: String,
 }
@@ -93,7 +103,7 @@ pub struct Devices {
     /// The code on show here, if any.
     offered: Option<(Key, Instant)>,
     /// A request sent from here, waiting for its answer.
-    asked: Option<(Key, String)>,
+    asked: Option<(Key, String, SocketAddrV4)>,
 }
 
 impl Devices {
@@ -104,7 +114,7 @@ impl Devices {
         let saved = match fs::read(&file) {
             Ok(bytes) => {
                 let s: Saved = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-                if s.v != 1 || !device_ok(&s.me) || s.devices.iter().any(|p| !device_ok(&p.device) || key_of(&p.key).is_none()) {
+                if s.v != 1 || !device_ok(&s.me) || s.devices.iter().any(|p| !device_ok(&p.device) || !on_tailnet(*p.addr.ip()) || key_of(&p.key).is_none()) {
                     return Err(format!("{} isn't something this version can read", file.display()));
                 }
                 s
@@ -127,6 +137,21 @@ impl Devices {
         self.saved.devices.iter().map(|p| &p.device)
     }
 
+    pub fn address(&self, id: &str) -> Option<SocketAddrV4> {
+        self.saved.devices.iter().find(|p| p.device.id == id).map(|p| p.addr)
+    }
+
+    /// What the owner calls a device (or this one, which the others hear when pairing).
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = clean_name(name).ok_or("it needs a name")?;
+        if id == self.saved.me.id {
+            self.saved.me.name = name;
+        } else {
+            self.saved.devices.iter_mut().find(|p| p.device.id == id).ok_or("not paired with that device")?.device.name = name;
+        }
+        self.save()
+    }
+
     /// Stop trusting a device, at once.
     pub fn forget(&mut self, id: &str) -> Result<(), String> {
         self.saved.devices.retain(|p| p.device.id != id);
@@ -137,9 +162,10 @@ impl Devices {
     // ── pairing ──────────────────────────────────────────────────────────────
 
     /// The code to type on the other device. Replaces any earlier one.
-    pub fn offer(&mut self, now: Instant) -> Result<String, String> {
+    pub fn offer(&mut self, here: SocketAddrV4, now: Instant) -> Result<String, String> {
         // 32 letters: each random byte picks one evenly.
-        let code: String = random::<CODE_LEN>()?.iter().map(|b| LETTERS[(b % 32) as usize] as char).collect();
+        let mut code = write_address(here).ok_or("not on Tailscale")?;
+        code.extend(random::<SECRET_LEN>()?.iter().map(|b| LETTERS[(b % 32) as usize] as char));
         self.offered = Some((code_key(&code), now + CODE_FOR));
         Ok(code.as_bytes().chunks(5).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join("-"))
     }
@@ -148,21 +174,28 @@ impl Devices {
         self.offered = None;
     }
 
-    /// The owner typed the other device's code here: what to send it.
-    pub fn ask(&mut self, typed: &str) -> Result<String, String> {
-        let code = read_code(typed).ok_or("that isn't a pairing code")?;
-        let key = code_key(&code);
-        let nonce = hex(&random::<16>()?);
-        let request = introduce(&key, "ask", self.me(), &nonce, "");
-        self.asked = Some((key, nonce));
-        Ok(request)
-    }
-
-    /// A request arrived. With the right code: paired here, and what to answer.
-    pub fn answer(&mut self, request: &str, now: Instant) -> Result<(Device, String), String> {
+    pub fn offering(&mut self, now: Instant) -> bool {
         if self.offered.as_ref().is_some_and(|(_, until)| now >= *until) {
             self.offered = None;
         }
+        self.offered.is_some()
+    }
+
+    /// The owner typed the other device's code here: what to send it, and where. `port` is where Mote
+    /// listens here.
+    pub fn ask(&mut self, typed: &str, port: u16) -> Result<(String, SocketAddrV4), String> {
+        let code = read_code(typed).ok_or("that isn't a pairing code")?;
+        let addr = read_address(&code).ok_or("that isn't a pairing code")?;
+        let key = code_key(&code);
+        let nonce = hex(&random::<16>()?);
+        let request = introduce(&key, "ask", self.me(), port, &nonce, "");
+        self.asked = Some((key, nonce, addr));
+        Ok((request, addr))
+    }
+
+    /// A request arrived from `ip`. With the right code: paired here, and what to answer.
+    pub fn answer(&mut self, request: &str, ip: Ipv4Addr, now: Instant) -> Result<(Device, String), String> {
+        self.offering(now);
         let (key, _) = self.offered.as_ref().ok_or("not pairing now")?;
         let key = *key;
         let theirs = read_introduction(&key, "ask", request, "")?;
@@ -170,30 +203,33 @@ impl Devices {
             return Err("that's this device".into());
         }
         let nonce = hex(&random::<16>()?);
-        let reply = introduce(&key, "answer", self.me(), &nonce, &theirs.nonce);
+        let reply = introduce(&key, "answer", self.me(), 0, &nonce, &theirs.nonce);
         let shared = shared_key(&key, &theirs.from.id, &theirs.nonce, &self.saved.me.id, &nonce);
-        self.add(theirs.from.clone(), shared)?;
+        self.add(theirs.from.clone(), SocketAddrV4::new(ip, theirs.port), shared)?;
         self.offered = None; // once only
         Ok((theirs.from, reply))
     }
 
     /// The answer to `ask` arrived: paired here too.
     pub fn finish(&mut self, reply: &str) -> Result<Device, String> {
-        let (key, nonce) = self.asked.clone().ok_or("not pairing now")?;
+        let (key, nonce, addr) = self.asked.clone().ok_or("not pairing now")?;
         let theirs = read_introduction(&key, "answer", reply, &nonce)?;
         if theirs.from.id == self.saved.me.id {
             return Err("that's this device".into());
         }
         let shared = shared_key(&key, &self.saved.me.id, &nonce, &theirs.from.id, &theirs.nonce);
-        self.add(theirs.from.clone(), shared)?;
+        self.add(theirs.from.clone(), addr, shared)?;
         self.asked = None;
         Ok(theirs.from)
     }
 
-    fn add(&mut self, device: Device, key: Key) -> Result<(), String> {
+    fn add(&mut self, device: Device, addr: SocketAddrV4, key: Key) -> Result<(), String> {
+        if !on_tailnet(*addr.ip()) || !(PORT..PORT + PORTS).contains(&addr.port()) {
+            return Err("not on Tailscale".into());
+        }
         self.seen.remove(&device.id);
         self.saved.devices.retain(|p| p.device.id != device.id);
-        self.saved.devices.push(Paired { device, key: hex(&key), seen: 0 });
+        self.saved.devices.push(Paired { device, addr, key: hex(&key), seen: 0 });
         self.save()
     }
 
@@ -260,16 +296,20 @@ impl Devices {
         self.saved.devices.iter().find(|p| p.device.id == id).and_then(|p| key_of(&p.key))
     }
 
-    /// Written beside and moved into place, readable by the owner only.
     fn save(&self) -> Result<(), String> {
-        let text = |e: std::io::Error| e.to_string();
         let json = serde_json::to_vec_pretty(&self.saved).map_err(|e| e.to_string())?;
-        let temp = self.file.with_extension("json.new");
-        let _ = fs::remove_file(&temp);
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp).map_err(text)?;
-        f.write_all(&json).and_then(|_| f.sync_all()).map_err(text)?;
-        fs::rename(&temp, &self.file).map_err(text)
+        write_private(&self.file, &json)
     }
+}
+
+/// Written beside and moved into place, readable by the owner only. On disk once this returns.
+pub fn write_private(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    let text = |e: std::io::Error| e.to_string();
+    let temp = file.with_extension("json.new");
+    let _ = fs::remove_file(&temp);
+    let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp).map_err(text)?;
+    f.write_all(bytes).and_then(|_| f.sync_all()).map_err(text)?;
+    fs::rename(&temp, file).map_err(text)
 }
 
 /// A MAC over the parts, each with its length first, so no two lists of parts read the same.
@@ -297,9 +337,9 @@ fn shared_key(code: &Key, asker: &str, asker_nonce: &str, answerer: &str, answer
     sign(code, &["key", asker, asker_nonce, answerer, answerer_nonce]).finalize().into_bytes().into()
 }
 
-fn introduce(code: &Key, step: &str, me: &Device, nonce: &str, to_nonce: &str) -> String {
-    let mac = hex(&sign(code, &[step, &me.id, &me.name, nonce, to_nonce]).finalize().into_bytes());
-    serde_json::to_string(&Introduction { v: 1, from: me.clone(), nonce: nonce.into(), mac }).expect("plain strings")
+fn introduce(code: &Key, step: &str, me: &Device, port: u16, nonce: &str, to_nonce: &str) -> String {
+    let mac = hex(&sign(code, &[step, &me.id, &me.name, &port.to_string(), nonce, to_nonce]).finalize().into_bytes());
+    serde_json::to_string(&Introduction { v: 1, from: me.clone(), port, nonce: nonce.into(), mac }).expect("plain strings")
 }
 
 fn read_introduction(code: &Key, step: &str, wire: &str, to_nonce: &str) -> Result<Introduction, String> {
@@ -310,7 +350,7 @@ fn read_introduction(code: &Key, step: &str, wire: &str, to_nonce: &str) -> Resu
     if m.v != 1 || !device_ok(&m.from) || m.nonce.len() != 32 {
         return Err("not a pairing message".into());
     }
-    check(sign(code, &[step, &m.from.id, &m.from.name, &m.nonce, to_nonce]), &m.mac).map_err(|_| "wrong code")?;
+    check(sign(code, &[step, &m.from.id, &m.from.name, &m.port.to_string(), &m.nonce, to_nonce]), &m.mac).map_err(|_| "wrong code")?;
     Ok(m)
 }
 
@@ -329,6 +369,31 @@ fn read_code(typed: &str) -> Option<String> {
         code.push(c);
     }
     (code.len() == CODE_LEN).then_some(code)
+}
+
+/// Tailscale gives every device an address in 100.64.0.0/10.
+pub fn on_tailnet(ip: Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    a == 100 && (64..128).contains(&b)
+}
+
+/// The 22 bits that vary, and which port, as 5 letters.
+fn write_address(at: SocketAddrV4) -> Option<String> {
+    let port = at.port().checked_sub(PORT).filter(|p| *p < PORTS)?;
+    if !on_tailnet(*at.ip()) {
+        return None;
+    }
+    let bits = (u32::from(*at.ip()) & 0x3f_ffff) << 3 | u32::from(port);
+    Some((0..ADDRESS_LEN).rev().map(|i| LETTERS[(bits >> (5 * i)) as usize & 31] as char).collect())
+}
+
+fn read_address(code: &str) -> Option<SocketAddrV4> {
+    let mut bits = 0u32;
+    for b in code.bytes().take(ADDRESS_LEN) {
+        bits = bits << 5 | LETTERS.iter().position(|l| *l == b)? as u32;
+    }
+    let ip = Ipv4Addr::from(u32::from(Ipv4Addr::new(100, 64, 0, 0)) | bits >> 3);
+    Some(SocketAddrV4::new(ip, PORT + (bits & 7) as u16))
 }
 
 fn device_ok(d: &Device) -> bool {
@@ -384,13 +449,16 @@ mod tests {
         }
     }
 
+    const IP_A: Ipv4Addr = Ipv4Addr::new(100, 105, 68, 23);
+    const IP_B: Ipv4Addr = Ipv4Addr::new(100, 118, 128, 5);
+    const AT: SocketAddrV4 = SocketAddrV4::new(IP_A, PORT);
     const YES: fn(&str) -> bool = |_| true;
     const NO: fn(&str) -> bool = |_| false;
 
     fn pair(a: &mut Devices, b: &mut Devices) {
-        let code = a.offer(Instant::now()).unwrap();
-        let request = b.ask(&code).unwrap();
-        let (who, reply) = a.answer(&request, Instant::now()).unwrap();
+        let code = a.offer(AT, Instant::now()).unwrap();
+        let (request, _) = b.ask(&code, PORT).unwrap();
+        let (who, reply) = a.answer(&request, IP_B, Instant::now()).unwrap();
         assert_eq!(&who, b.me());
         assert_eq!(&b.finish(&reply).unwrap(), a.me());
     }
@@ -418,11 +486,25 @@ mod tests {
 
     #[test]
     fn a_code_is_forgiving_to_type_and_strict_otherwise() {
-        assert_eq!(read_code("abcde-01234 FGHJK-mnpqr").as_deref(), Some("ABCDE01234FGHJKMNPQR"));
-        assert_eq!(read_code("oil00-00000-00000-00000").as_deref(), Some("01100000000000000000"));
-        for bad in ["", "ABCDE", "ABCDE-01234-FGHJK-MNPQRS", "UUUUU-01234-FGHJK-MNPQR", "ÀBCDE-01234-FGHJK-MNPQR"] {
+        assert_eq!(read_code("abcde-01234 FGHJK-mnpqr stvwx").as_deref(), Some("ABCDE01234FGHJKMNPQRSTVWX"));
+        assert_eq!(read_code("oil00-00000-00000-00000-00000").as_deref(), Some("0110000000000000000000000"));
+        for bad in ["", "ABCDE", "ABCDE-01234-FGHJK-MNPQR-STVWXY", "UUUUU-01234-FGHJK-MNPQR-STVWX", "ÀBCDE-01234-FGHJK-MNPQR-STVWX"] {
             assert_eq!(read_code(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_code_says_where_and_each_learns_the_others_address() {
+        for (ip, port) in [(IP_A, PORT), (IP_B, PORT + 7), (Ipv4Addr::new(100, 64, 0, 0), PORT), (Ipv4Addr::new(100, 127, 255, 255), PORT + 1)] {
+            let at = SocketAddrV4::new(ip, port);
+            assert_eq!(read_address(&write_address(at).unwrap()), Some(at));
+        }
+        for at in [SocketAddrV4::new(Ipv4Addr::new(192, 168, 1, 2), PORT), SocketAddrV4::new(Ipv4Addr::new(100, 128, 0, 1), PORT), SocketAddrV4::new(IP_A, 80)] {
+            assert_eq!(write_address(at), None);
+        }
+        let (_da, _db, a, b) = two("address");
+        assert_eq!(b.address(&a.me().id), Some(AT));
+        assert_eq!(a.address(&b.me().id), Some(SocketAddrV4::new(IP_B, PORT)));
     }
 
     #[test]
@@ -431,16 +513,16 @@ mod tests {
         let mut a = Devices::load(&da.0, "Mac").unwrap();
         let mut b = Devices::load(&db.0, "Laptop").unwrap();
         let now = Instant::now();
-        let request = b.ask("00000-00000-00000-00000").unwrap();
-        assert_eq!(a.answer(&request, now).unwrap_err(), "not pairing now");
-        let code = a.offer(now).unwrap();
-        assert_eq!(a.answer(&request, now).unwrap_err(), "wrong code");
-        let request = b.ask(&code).unwrap();
-        assert_eq!(a.answer(&request, now + CODE_FOR).unwrap_err(), "not pairing now");
-        let code = a.offer(now).unwrap();
-        let request = b.ask(&code).unwrap();
-        let (_, reply) = a.answer(&request, now).unwrap();
-        assert_eq!(a.answer(&request, now).unwrap_err(), "not pairing now"); // once only
+        let (request, _) = b.ask("00000-00000-00000-00000-00000", PORT).unwrap();
+        assert_eq!(a.answer(&request, IP_B, now).unwrap_err(), "not pairing now");
+        let code = a.offer(AT, now).unwrap();
+        assert_eq!(a.answer(&request, IP_B, now).unwrap_err(), "wrong code");
+        let (request, _) = b.ask(&code, PORT).unwrap();
+        assert_eq!(a.answer(&request, IP_B, now + CODE_FOR).unwrap_err(), "not pairing now");
+        let code = a.offer(AT, now).unwrap();
+        let (request, _) = b.ask(&code, PORT).unwrap();
+        let (_, reply) = a.answer(&request, IP_B, now).unwrap();
+        assert_eq!(a.answer(&request, IP_B, now).unwrap_err(), "not pairing now"); // once only
         // An answer to some other request, or one that was changed, is refused.
         assert!(b.finish(&reply.replace("Mac", "Mad")).is_err());
         assert!(b.finish(&request).is_err());

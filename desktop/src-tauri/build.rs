@@ -24,6 +24,15 @@ fn main() {
             "reminder_list",
             "reminder_remove",
             "clipboard_text",
+            "travel_send",
+            "travel_save",
+            "travel_saved",
+            "devices_state",
+            "devices_on",
+            "devices_code",
+            "devices_ask",
+            "devices_rename",
+            "devices_forget",
         ])),
     )
     .expect("tauri build");

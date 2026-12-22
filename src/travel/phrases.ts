@@ -7,6 +7,17 @@ export interface Place {
 
 export type TravelRequest = { kind: 'go'; to: string } | { kind: 'tell'; to: string; text: string };
 
+/** What the owner may call each device: its full name, or any word in it that no other device shares. */
+export function placesFrom(devices: ReadonlyArray<{ id: string; name: string }>): Place[] {
+  const words = (n: string) => n.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !COMMON.has(w));
+  return devices.map((d) => {
+    const others = new Set(devices.filter((o) => o !== d).flatMap((o) => words(o.name)));
+    return { id: d.id, names: [...new Set([d.name.toLowerCase(), ...words(d.name).filter((w) => !others.has(w))])] };
+  });
+}
+/** Words that would catch ordinary requests ("go to the…", "tell me…"). */
+const COMMON = new Set(['the', 'and', 'sleep', 'bed', 'home', 'work', 'you', 'him', 'her', 'them', 'everyone']);
+
 const CALLED = /^(?:(?:hey )?mote[,\s]+)?(?:please\s+)?/i;
 
 export function parseTravelRequest(input: string, places: readonly Place[]): TravelRequest | null {

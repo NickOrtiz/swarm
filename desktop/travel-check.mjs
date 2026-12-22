@@ -1,0 +1,123 @@
+// Two real copies of the desktop app on this computer, paired and sharing one Mote over its Tailscale
+// address (docs/TRAVEL.md, T2). Development build only; needs the dev server (pnpm dev) and Tailscale on.
+//   (cd desktop/src-tauri && cargo build) && node desktop/travel-check.mjs
+// Both use throwaway settings. Two Motes' windows show for under a minute.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const BIN = join(dirname(fileURLToPath(import.meta.url)), 'src-tauri/target/debug/mote-desktop');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+};
+
+class App {
+  constructor(name) {
+    this.name = name;
+    this.dir = mkdtempSync(join(tmpdir(), 'mote-travel-'));
+    this.start();
+  }
+  start() {
+    this.asked = 0;
+    this.answers = new Map();
+    this.app = spawn(BIN, [], { env: { ...process.env, MOTE_DRIVE: '1', MOTE_QUERY: '&awake&wander=0', MOTE_VAULT_CONFIG: join(this.dir, 'vault') }, stdio: ['pipe', 'pipe', 'pipe'] });
+    createInterface({ input: this.app.stdout }).on('line', (l) => {
+      const m = /^DRIVE (\d+) (.*)$/.exec(l);
+      if (m) this.answers.get(Number(m[1]))?.(m[2]);
+    });
+    this.app.stderr.on('data', (d) => process.env.VERBOSE && console.error(this.name, String(d).trim()));
+  }
+  /** Null when there's no answer (the page is still loading, say). */
+  async ev(window, js) {
+    const out = await Promise.race([new Promise((r) => { const n = ++this.asked; this.answers.set(n, r); this.app.stdin.write(`${n} ${window} ${js}\n`); }), sleep(1500).then(() => 'null')]);
+    try { return JSON.parse(out); } catch { return out; }
+  }
+  async until(window, js, ms = 9000) {
+    let v;
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if ((v = await this.ev(window, js)) === true) return true;
+    return false;
+  }
+  /** A command from the Devices window, waited for. */
+  async call(command, args = {}) {
+    await this.ev('devices', `(window.__r = null, window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)}).then((v) => (window.__r = [true, v ?? null]), (e) => (window.__r = [false, String(e)])), 1)`);
+    await this.until('devices', 'window.__r !== null');
+    return this.ev('devices', 'window.__r');
+  }
+  stop() { this.app.kill(); }
+  async restart() {
+    const gone = new Promise((r) => this.app.once('exit', r));
+    this.stop();
+    await gone;
+    this.start();
+    await this.until('mote', '!!window.__swarmDesktop', 20_000);
+    await this.ev('devices', 'open');
+  }
+}
+const HERE = 'window.swarmCompanion.isSummoned()';
+const apps = [new App('a'), new App('b')];
+const [a, b] = apps;
+try {
+  for (const x of apps) {
+    if (!(await x.until('mote', '!!window.__swarmDesktop', 20_000))) throw new Error(`${x.name} didn't start`);
+    await x.ev('devices', 'open');
+    await x.until('devices', '!!document.querySelector("form")');
+    await x.call('devices_on', { on: true });
+    await x.until('devices', 'document.body.innerText.includes("Connected over Tailscale")');
+  }
+  check('both listen on Tailscale', await a.until('devices', 'document.body.innerText.includes("Connected over")') && await b.until('devices', 'document.body.innerText.includes("Connected over")'), await a.ev('devices', 'document.querySelector("label + p").innerText'));
+  await a.call('devices_rename', { id: (await a.call('devices_state'))[1].me.id, name: 'Desk' });
+  await b.call('devices_rename', { id: (await b.call('devices_state'))[1].me.id, name: 'Laptop' });
+  const [, code] = await a.call('devices_code');
+  const wrong = await b.call('devices_ask', { code: code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A') });
+  check('a wrong code is refused', wrong[0] === false, wrong[1]);
+  const paired = await b.call('devices_ask', { code });
+  check('the right one pairs them', paired[0] === true && paired[1] === 'Desk', String(paired[1]));
+  check('both find each other', await a.until('devices', 'document.body.innerText.includes("in touch") && !document.body.innerText.includes("not in touch")', 12_000) && await b.until('devices', '!document.body.innerText.includes("not in touch")', 12_000));
+
+  await a.ev('mote', 'window.__swarmDesktop.command("summon")');
+  check('Mote comes out on the desk', await a.until('mote', HERE));
+  await sleep(1500);
+  let t = Date.now();
+  await b.ev('mote', 'window.__swarmDesktop.command("summon")');
+  check('summoned on the laptop, it leaves the desk', await a.until('mote', `!${HERE}`));
+  check('and arrives', await b.until('mote', `window.swarmCompanion.travel().phase === 'here' && window.swarmCompanion.travel().transit !== 'gone'`), `${Date.now() - t} ms`);
+  await sleep(2500);
+  await b.ev('mote', 'window.swarmCompanion.ask("tell the desk: back up the photos")');
+  check('it carries a message to a dismissed window', await a.until('mote', `${HERE} && document.querySelector('.brought:not([hidden])')?.innerText.includes('back up the photos')`));
+  check('and is gone from the laptop', await b.until('mote', `!${HERE}`));
+
+  const PHASE = 'window.swarmCompanion.travel().phase';
+  const UNREAD = 'window.swarmCompanion.travel().unread';
+  check('the laptop hears it was delivered', await b.until('mote', `${PHASE} === 'away'`));
+  await a.restart();
+  check('after a restart, the pairing and the message are still there', await a.until('mote', `${UNREAD}[0] === 'back up the photos'`));
+
+  // Quit in the middle of a delivery: it must arrive once, whichever moment that was.
+  await b.ev('mote', 'window.__swarmDesktop.command("summon")');
+  await b.until('mote', `${PHASE} === 'here'`);
+  await a.until('devices', '!!document.querySelector("form")');
+  await b.until('devices', '!document.body.innerText.includes("not in touch")', 6000);
+  await sleep(1000);
+  await b.ev('mote', 'window.swarmCompanion.ask("tell the desk: buy milk")');
+  await b.until('mote', `${PHASE} === 'sent'`);
+  await a.restart();
+  check('a message caught by a quit still arrives, once', await a.until('mote', `${UNREAD}.filter((t) => t === 'buy milk').length === 1`, 25_000), JSON.stringify(await a.ev('mote', UNREAD)));
+  await a.ev('mote', 'window.__swarmDesktop.command("summon")');
+  await a.until('mote', HERE);
+  await b.ev('mote', 'window.__swarmDesktop.command("privacy-stop")');
+  check('privacy stop closes the laptop\'s port', await a.until('mote', `window.swarmCompanion.travel().phase === 'here'`) && await b.until('devices', 'document.body.innerText.includes("Privacy stop is on")'));
+} catch (e) {
+  check('ran to the end', false, e.message);
+} finally {
+  for (const x of apps) {
+    x.stop();
+    rmSync(x.dir, { recursive: true, force: true });
+  }
+}
+process.exit(failed ? 1 : 0);

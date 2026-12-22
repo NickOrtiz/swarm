@@ -8,7 +8,9 @@ import { DEFAULT_ROAM, Roam, type RoamOutput } from '../spatial/roam';
 import { DEFAULT_PERCH, PerchControl, type PerchOutput } from '../spatial/perch';
 import type { DesktopEnvironment } from '../spatial/environment';
 import { mountEnvDemo } from './env-demo';
-import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, MoteGlRenderer, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
+import { TravelHost } from './travel';
+import { WHY, type TravelEvent } from '../travel';
+import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, LEAVE_S, MoteGlRenderer, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
 import { CanvasSurface, GlCanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer, bindShortcuts } from '../hosts/browser/input';
@@ -78,6 +80,19 @@ const world: World = new World({
   knowledge: { vault: loadFixtureVault(), inbox: localInbox, research: wikipedia, topical: fetchReleases, ...(notes ? { openNote: (path: string) => notes.open(path) } : {}) },
 });
 
+const travel = new TravelHost({
+  send: (to, message) => void invoke?.('travel_send', { to, message }).catch(() => undefined),
+  save: async (state) => void (await invoke?.('travel_save', { state })),
+  newId: () => crypto.randomUUID(),
+  leaveMs: LEAVE_S * 1000,
+  blocked: () => (world.snapshot().state === 'stopped' ? 'stopped' : world.quiet ? 'quiet' : world.play.timer.current?.kind === 'focus' ? 'focus' : null),
+  busy: () => performance.now() - lastInputAt < 4000 || !ask.hidden || world.play.gameRunning || !['idle', 'curious', 'dormant'].includes(world.snapshot().state),
+  here: () => summoned && !leaving,
+  on: travelled,
+});
+// What travelling left behind last time (the shell keeps it).
+void invoke?.('travel_saved').then((s) => travel.ready(typeof s === 'string' ? s : null), () => travel.ready(null));
+
 if (params.has('transparent')) document.documentElement.classList.add('transparent');
 // Inside the desktop shell (?desktop): the menu bar item stands in for the summon pill.
 const inDesktop = params.has('desktop');
@@ -143,7 +158,10 @@ const tools = h(
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
 // The buttons sit above Mote's home (top right); the panel (indicators, replies, Ask) hangs below it.
-const dock = h('div', { class: 'dock' }, chips, reply, ask);
+// Messages Mote brought from another device, and ones still waiting to go (docs/TRAVEL.md).
+const brought = h('div', { class: 'brought solid', role: 'status', hidden: true });
+const waitingBox = h('div', { class: 'brought solid', role: 'status', hidden: true });
+const dock = h('div', { class: 'dock' }, chips, brought, waitingBox, reply, ask);
 const narration = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
 const summonPill = h('button', { class: 'summon solid', type: 'button', title: 'Summon (H)', onclick: () => summon() }, `${world.characterName} ●`);
 const stats = h('div', { class: 'stats solid', hidden: !params.has('stats') });
@@ -321,6 +339,7 @@ ask.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const text = input.value.trim();
   if (!text) return closeAsk();
+  travel.used();
   const err = world.submitPrompt(text, 'typed');
   if (err) showReply(world.characterName, err);
   closeAsk();
@@ -442,6 +461,7 @@ function refresh(): void {
   chipStopped.hidden = s.state !== 'stopped';
   chips.hidden = chipListening.hidden && chipMic.hidden && chipStopped.hidden;
   document.documentElement.classList.toggle('reduced', Boolean(world.getTuning().reducedMotion));
+  showNotes();
 }
 world.onChange(refresh);
 setInterval(refresh, 500);
@@ -536,6 +556,9 @@ function roamStep(dt: number): void {
 
 // ── summon and dismiss ──────────────────────────────────────────────────────
 let summoned = !params.has('dismissed');
+/** On its way off this screen, to another device. */
+let leaving = false;
+let callBack = false;
 let stopLoop: (() => void) | null = null;
 let hideTimer = 0;
 let frames = 0;
@@ -550,6 +573,7 @@ function run(): void {
       roamStep(dt);
       world.tick(dt);
       draw();
+      if (leaving && world.body.transitMode === 'gone') tuckAway();
       desktop?.frame();
       frames++;
     },
@@ -577,9 +601,28 @@ function halt(): void {
 /** Just past the top-right corner, by the menu bar icon: where a summoned Mote comes in from. */
 const ARRIVE_FROM = { x: 1.04, y: -0.3 };
 function summon(): void {
+  if (leaving) {
+    callBack = true; // it's half off the screen: let it go, then call it straight back
+    return;
+  }
+  if (summoned) {
+    travel.used();
+    return comeOut();
+  }
+  if (!travel.linked) {
+    world.body.placeAt(ARRIVE_FROM);
+    return comeOut();
+  }
+  // Perhaps it's on another device: the panel opens at once, and Mote follows (see `travelled`).
+  world.body.vanish();
+  comeOut();
+  travel.summon(Date.now());
+}
+/** Mote is on this screen (or about to be): draw, wake, and show its panel. */
+function comeOut(): void {
   clearTimeout(hideTimer);
+  leaving = false;
   if (world.snapshot().state === 'stopped') world.dispatch({ type: 'privacy.resume' });
-  if (!summoned) world.body.placeAt(ARRIVE_FROM);
   summoned = true;
   recallUntil = performance.now() + 2500;
   document.body.classList.remove('dismissed');
@@ -591,6 +634,15 @@ function summon(): void {
 /** Sleep, then stop drawing once it has settled. Sleep closes the mic and stops listening. */
 function dismiss(): void {
   if (!summoned) return;
+  travel.dismiss();
+  callBack = false;
+  tuckAway();
+}
+function tuckAway(): void {
+  clearTimeout(hideTimer);
+  leaving = false;
+  if (callBack) window.setTimeout(summon, 300);
+  callBack = false;
   summoned = false;
   closeAsk();
   reply.hidden = true;
@@ -601,6 +653,8 @@ function dismiss(): void {
 }
 /** Privacy stop: everything stops at once, and Mote tucks away. Summoning resumes. */
 function privacyStop(): void {
+  travel.stop();
+  leaving = callBack = false;
   world.dispatch({ type: 'privacy.stop' });
   summoned = false;
   closeAsk();
@@ -610,6 +664,63 @@ function privacyStop(): void {
   halt();
   voicePlayer.rest({ now: true });
 }
+
+// ── travelling between the owner's devices (docs/TRAVEL.md) ──────────────────
+/** Always through the top: a side would look wrong whenever the other device is on the other one. */
+const throughTop = () => ({ x: world.body.surfaceCenter.x, y: -0.02 });
+function travelled(e: TravelEvent): void {
+  switch (e.type) {
+    case 'leave':
+      leaving = true;
+      closeAsk();
+      touched();
+      world.body.leaveBy(throughTop(), { note: e.carrying });
+      // The loop tucks it away once it's gone; this is for when nothing is being drawn (a locked screen).
+      hideTimer = window.setTimeout(() => leaving && tuckAway(), LEAVE_S * 1000 + 400);
+      return;
+    case 'arrive':
+      comeOut();
+      if (e.from === null) world.body.placeAt(ARRIVE_FROM);
+      else world.body.arriveFrom({ x: homeX(), y: -0.02 }, { note: e.notes.length > 0 });
+      break;
+    case 'back':
+      comeOut();
+      world.body.arriveFrom({ x: homeX(), y: -0.02 });
+      showReply(world.characterName, `Mote came back. ${WHY[e.why](travel.name(e.from))}`);
+      break;
+    case 'refused':
+      world.decline(WHY[e.why](travel.name(e.to)));
+      break;
+    case 'notes':
+      break;
+  }
+  showNotes();
+  desktop?.sync(); // the window shows now, not at the page's next (slowed) timer
+}
+/** Where Mote lives along the top, as a share of the width. */
+const homeX = () => (surface.width - DEFAULT_ROAM.marginPx) / surface.width;
+let notesShown = '';
+/** Messages brought here stay until "Got it"; ones waiting to go can be cancelled. */
+function showNotes(): void {
+  const key = JSON.stringify([travel.unread, travel.waiting]);
+  if (key === notesShown) return;
+  notesShown = key;
+  brought.hidden = !travel.unread.length;
+  brought.replaceChildren(
+    h('span', { class: 'who' }, 'Mote brought you a message'),
+    ...travel.unread.map((n) => h('p', {}, n.text)),
+    h('button', { type: 'button', onclick: () => { travel.read(); showNotes(); } }, 'Got it'),
+  );
+  waitingBox.hidden = !travel.waiting.length;
+  waitingBox.replaceChildren(
+    h('span', { class: 'who' }, 'Waiting to go'),
+    ...travel.waiting.map((n) => h('p', {}, `${travel.name(n.to)}: ${n.text} `, h('button', { type: 'button', onclick: () => { travel.cancelNote(n.id); showNotes(); } }, 'Cancel'))),
+  );
+}
+world.setTravelRequests((text) => travel.request(text));
+window.addEventListener('pointerdown', () => travel.used());
+// While it's out, handovers keep good time; while it's away, the shell's once-a-second state does it.
+setInterval(() => summoned && travel.tick(Date.now()), 100);
 
 // ── stats readout ───────────────────────────────────────────────────────────
 setInterval(() => {
@@ -660,7 +771,7 @@ const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped',
 const api = {
   /** Which notes Mote is using, and how many (for the self-test). */
   notes: () => [world.vault?.label ?? null, world.vault?.index.size ?? 0],
-  ask: (text: string) => world.submitPrompt(text, 'typed'), summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, perch: () => lastPerch, environment: () => environment, setWander, setPerch, setEnvironment, status };
+  ask: (text: string) => world.submitPrompt(text, 'typed'), summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, perch: () => lastPerch, environment: () => environment, setWander, setPerch, setEnvironment, status, travel: () => ({ phase: travel.phase, unread: travel.unread.map((n) => n.text), waiting: travel.waiting.length, transit: world.body.transitMode }) };
 if (envDemo) mountEnvDemo(root, setEnvironment);
 Object.assign(window, { swarmCompanion: api });
 /** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
@@ -682,7 +793,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => world.contextEvent(raw), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => world.contextEvent(raw), travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);

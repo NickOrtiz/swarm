@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-travel-send"
+description = "Enables the travel_send command without any pre-configured scope."
+commands.allow = ["travel_send"]
+
+[[permission]]
+identifier = "deny-travel-send"
+description = "Denies the travel_send command without any pre-configured scope."
+commands.deny = ["travel_send"]

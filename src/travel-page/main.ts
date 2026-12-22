@@ -8,7 +8,7 @@ import { CanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
-import { parseTravelRequest, SimNetwork, Traveler, type Block, type Note, type Place, type TravelEvent, type Why } from '../travel';
+import { parseTravelRequest, SimNetwork, Traveler, WHY, type Block, type Note, type Place, type TravelEvent } from '../travel';
 
 /**
  * T1 of docs/TRAVEL.md: three pretend devices in one page, each with its own World and its own half of
@@ -29,21 +29,6 @@ const SWITCHES = [
 ] as const;
 type Switch = (typeof SWITCHES)[number][0];
 
-const WHY: Record<Why | 'text' | 'full', (to: string) => string> = {
-  locked: (d) => `The ${d} is locked.`,
-  asleep: (d) => `The ${d} is asleep.`,
-  quiet: (d) => `The ${d} is in quiet mode.`,
-  focus: (d) => `You're focusing on the ${d}.`,
-  stopped: (d) => `The ${d} is in privacy stop.`,
-  dismissed: (d) => `You put Mote away on the ${d}. Summon it there first.`,
-  'out-of-touch': (d) => `The ${d} can't be reached.`,
-  'no-answer': (d) => `The ${d} didn't answer.`,
-  'not-here': () => "Mote isn't on this device. Summon it first.",
-  busy: () => "Mote's already on its way somewhere.",
-  unknown: () => "Mote doesn't know that device.",
-  text: () => "That's too long to carry (500 characters at most).",
-  full: () => 'Too many messages are waiting already.',
-};
 
 let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const net = new SimNetwork((to, from, m) => devices.get(to)?.traveler.receive(from, m));

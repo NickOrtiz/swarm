@@ -2231,6 +2231,29 @@ The parts of T2 that need no network. The app doesn't use them yet.
 **Limits:**
 - Signing doesn't hide anything: privacy on the way is Tailscale's job.
 - Regular hellos aren't written down, so one recorded just before a restart could be replayed. It would only repeat old news about where Mote was.
-- Waiting messages are kept as plain text in the app's local storage, like the rest of its state.
+- Waiting messages are kept as plain text on this computer.
 
 **Next:** the connection itself (needs Tailscale on both machines), the pairing windows and menu, "What Mote can access…", and the companion using all this.
+
+## Travel T2, part 2: the connection (2026-12-22, branch `t2-connection`)
+
+Two desktop apps can now share one Mote over Tailscale. Off by default.
+
+- **`link.rs`**: listens on the Tailscale address only, one line per connection: at most 32 KB, 3 seconds and 8 at once. Callers from other addresses are dropped unread. It also sends, ticks the page's clock once a second while on (a hidden page's own timers stall), and tells it when the screen is locked (macOS: the session's own flag; Linux: `lock.rs`).
+- **`devices.rs`**: the pairing code now starts with the device's address. Devices can be renamed.
+- **`src/companion/travel.ts`** (`TravelHost`): one `Traveler` while the connection is open. Without a paired device, the companion behaves as before.
+- **Saved by the app, not the page** (`travel.json`, mode 0600). The page's own storage reaches the disk late: a delivery followed by a quit lost the message. A delivery is now confirmed only once it is on disk.
+- **`devices.html`**: the Devices window. It never sees a key.
+- New dependency (macOS): `core-foundation`, already in the lock file.
+
+**Verified on the Mac:**
+- `desktop/travel-check.mjs`: two real copies of the app, over the Mac's Tailscale address. A wrong code refused, pairing, summoning across (about 1.6 s), a message to a dismissed Mote, restarts, a quit in the middle of a delivery, privacy stop.
+- Rust tests for the line reader, slow senders and callers from outside Tailscale; `tests/travel-host.test.ts`.
+
+**Not verified:** two different computers; anything on Linux, including the build; waking from sleep; the lock check on macOS with a locked screen; how it looks on the real desktop.
+
+**Not built yet:** travelling on its own (the setting from the plan); T3 (Android).
+
+**Limits:**
+- A reminder still belongs to the computer it was set on, and calls Mote back there when it's due.
+- A message is shown at the next summon if Mote was put away before you read it.

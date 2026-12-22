@@ -2002,6 +2002,7 @@ dependencies = [
 name = "mote-desktop"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
  "gtk",
  "hmac",
  "notify",

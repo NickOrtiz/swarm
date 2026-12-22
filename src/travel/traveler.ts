@@ -50,6 +50,12 @@ export interface TravelerOptions {
   on(event: TravelEvent): void;
   /** What `saved` last gave, from before a restart. Unreadable: starts afresh. */
   restore?: string | null;
+  /** It's on this screen already (the connection opened after it came out). */
+  here?: boolean;
+  /** It was put away here before. */
+  dismissed?: boolean;
+  /** How often to say hello, ms; out of touch after about three missed. */
+  helloMs?: number;
   /** Keep this for the next start. Called before anything that relies on it is sent. */
   saved?(state: string): void;
 }
@@ -97,6 +103,8 @@ export class Traveler {
 
   constructor(private readonly o: TravelerOptions) {
     for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null });
+    if (o.here) this.phase_ = 'here';
+    this.dismissed = o.dismissed ?? false;
     const s = parseSaved(o.restore);
     if (!s) return;
     this.at = this.newest = s.at;
@@ -108,6 +116,10 @@ export class Traveler {
 
   get phase(): Phase {
     return this.phase_;
+  }
+
+  get isDismissed(): boolean {
+    return this.dismissed;
   }
 
   /** On this screen now, leaving included. */
@@ -156,7 +168,7 @@ export class Traveler {
       const next = this.outbox.find((n) => this.cantGo(n.to) === null);
       if (next) this.start(next.to);
     }
-    if (now - this.helloAt >= HELLO_MS) this.hello();
+    if (now - this.helloAt >= (this.o.helloMs ?? HELLO_MS)) this.hello();
   }
 
   /** The owner wants it here. Works with nobody in touch. */
@@ -237,11 +249,13 @@ export class Traveler {
     const m = parseTravelMessage(raw);
     if (!this.open || !peer || !m) return;
     const trip = this.trip?.to === from ? this.trip : null;
+    const back = !this.inTouch(peer);
     peer.heard = this.now;
     if ('at' in m) this.newest = Math.max(this.newest, m.at);
     switch (m.t) {
       case 'hello': {
         Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked });
+        if (back) this.hello(); // it may not know about this device yet either
         if (trip && this.phase_ === 'sent' && m.arrived === trip.id) return this.delivered(trip);
         if (!m.here) return;
         // Two of them: the one used last stays.
@@ -382,7 +396,7 @@ export class Traveler {
   }
 
   private inTouch(p: Peer): boolean {
-    return this.open && this.now - p.heard < SILENT_MS;
+    return this.open && this.now - p.heard < ((this.o.helloMs ?? HELLO_MS) * SILENT_MS) / HELLO_MS;
   }
 
   /** Later than any use this device knows of, even if a clock is off. */

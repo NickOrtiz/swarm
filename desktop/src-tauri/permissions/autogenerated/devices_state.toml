@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-devices-state"
+description = "Enables the devices_state command without any pre-configured scope."
+commands.allow = ["devices_state"]
+
+[[permission]]
+identifier = "deny-devices-state"
+description = "Denies the devices_state command without any pre-configured scope."
+commands.deny = ["devices_state"]
