@@ -13,8 +13,8 @@ export const NOTE_OPEN_S = 2.6;
 const GATHER = 0.28;
 /** How long one dot takes (share of the whole). */
 const FLIGHT = 0.42;
-/** The note goes in the middle of the ribbon. */
-export const NOTE_RANK = 0.45;
+/** The note goes first: it's above the body, which follows it up instead of passing through it. */
+export const NOTE_RANK = 0;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => v * v * (3 - 2 * v);

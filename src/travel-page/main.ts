@@ -106,25 +106,25 @@ function makeDevice(place: (typeof PLACES)[number], index: number) {
     busy: () => performance.now() - usedAt < 4000 || input.value !== '' || !['idle', 'curious', 'dormant'].includes(world.snapshot().state),
     on: happened,
   });
-  /** The side of this screen the other device is on, as they're laid out here. */
-  const sideOf = (id: string) => ({ x: PLACES.findIndex((p) => p.id === id) > index ? 1.02 : -0.02, y: 0.45 });
+  /** Always up and down through the top: a side would look wrong whenever the other device is on the other one. */
+  const top = () => ({ x: world.body.surfaceCenter.x, y: -0.02 });
 
   function happened(e: TravelEvent): void {
     switch (e.type) {
       case 'leave':
-        world.body.leaveBy(sideOf(e.to), { note: e.carrying });
+        world.body.leaveBy(top(), { note: e.carrying });
         reply.textContent = e.carrying ? `Mote takes the message to the ${title(e.to)}.` : `Mote leaves for the ${title(e.to)}.`;
         return;
       case 'arrive':
         canvas.style.opacity = '1';
-        if (e.from) world.body.arriveFrom(sideOf(e.from), { note: e.notes.length > 0 });
+        if (e.from) world.body.arriveFrom(top(), { note: e.notes.length > 0 });
         else world.body.placeAt({ x: 1.04, y: -0.3 });
         reply.textContent = e.from ? `Mote arrives from the ${title(e.from)}.` : 'Mote comes out.';
         // Awake as it comes in: the waking stretch runs under the ribbon, and the shake lands as it gathers.
         world.dispatch({ type: 'command.wake' });
         return showNotes(e.notes);
       case 'back':
-        world.body.arriveFrom(sideOf(e.from));
+        world.body.arriveFrom(top());
         world.dispatch({ type: 'command.wake' });
         reply.textContent = `Mote came back. ${WHY[e.why](title(e.from))}`;
         return;

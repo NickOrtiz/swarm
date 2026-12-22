@@ -2199,7 +2199,7 @@ The Claude Code hook and L2 were built at the same time, each with a socket and 
   - `messages.ts`: every received message is checked field by field and rebuilt. Notes are plain text, 500 characters at most.
   - `phrases.ts`: "go to the laptop", "tell the laptop: …". Only named devices count, so "go to sleep" is untouched.
   - `sim-network.ts`: delay, lost messages, devices cut off.
-- **`transit.ts` and `MoteBody.leaveBy` / `arriveFrom`**: the ribbon off and onto the screen, and the folded note that opens on arrival. The same dots throughout. Reduced motion fades in place.
+- **`transit.ts` and `MoteBody.leaveBy` / `arriveFrom`**: the ribbon off and onto the screen (hosts use the top edge), and the folded note that opens on arrival. The same dots throughout. Reduced motion fades in place.
 - **`World.decline`**: the hummed "no" and the reason, when it can't go.
 - **`travel.html`** (Laboratory → Open Travel): three pretend devices with switches for locked, quiet, focus and cut off.
 

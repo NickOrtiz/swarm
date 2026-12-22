@@ -56,7 +56,8 @@ try {
   await sleep(2500); await shot('3-arrived');
   await ev(`${D('laptop')}.say('tell the mac: back up the photos')`);
   await until(`${D('laptop')}.world.body.transitMode === 'out'`);
-  await sleep(600); await shot('4-carrying');
+  await sleep(350); await shot('4a-carrying');
+  await sleep(150); await shot('4b-carrying');
   check('it carries a message to the Mac', await until(`${here} === 'mac' && document.querySelector('.card:not([hidden]) .text')?.textContent === 'back up the photos'`));
   await sleep(2400); await shot('5-note-open');
   check('awake while it holds the message up', await ev(`${D('mac')}.world.snapshot().state !== 'dormant' && ${D('mac')}.world.body.nestAmount === 0`));

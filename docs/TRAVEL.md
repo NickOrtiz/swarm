@@ -28,8 +28,8 @@ It never arrives on a device that is locked, asleep, in quiet mode, in focus or 
 
 ## How it looks (approved to build; the look needs review)
 
-- **Leaving:** it gathers, looks toward the screen edge, and streams off it in a ribbon of dots.
-- **Arriving:** the ribbon comes in from an edge of the other screen, gathers, and shakes itself out.
+- **Leaving:** it gathers, then streams up and off the top of the screen in a ribbon of dots. Always the top, never a side: Mote doesn't know where the other device sits, and leaving left for a laptop on the right breaks the illusion. (Director, 2026-12-22.)
+- **Arriving:** the ribbon comes down from the top of the other screen, gathers, and shakes itself out.
 - **Carrying:** a message is a small folded note held in its own dots, unfolded on arrival. The text is also shown as ordinary readable text.
 - **Reduced motion:** fade out, fade in.
 

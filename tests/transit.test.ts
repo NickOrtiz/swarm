@@ -39,6 +39,20 @@ describe('leaving and arriving', () => {
     expect(b.particles.map((p) => p.id)).toEqual(ids); // the same dots, all of them
   });
 
+  it('goes straight up and off the top, and comes down again', () => {
+    const b = body();
+    const top = { x: 0.5, y: -0.02 };
+    const meanY = () => b.particles.reduce((a, p) => a + p.y, 0) / b.particles.length;
+    b.leaveBy(top, { note: true });
+    run(b, LEAVE_S, () => expect(Math.abs(meanX(b))).toBeLessThan(0.6));
+    run(b, 0.3);
+    expect(meanY()).toBeLessThan(-b.viewUnits.h / 2);
+    expect(lit(b)).toBe(0);
+    b.arriveFrom(top);
+    run(b, ARRIVE_S + 1.5);
+    expect(Math.abs(meanY())).toBeLessThan(0.4);
+  });
+
   it('streams in from the edge and is itself again', () => {
     const b = body();
     b.leaveBy(RIGHT);
