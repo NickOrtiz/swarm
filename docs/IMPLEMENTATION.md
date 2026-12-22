@@ -2022,8 +2022,10 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
   - `perch off [tall canvas, environment]: [false,null]`
   - No helper process was left afterwards.
 
-**Not verified (needs the director at the Mac):**
-- Mote hopping onto real windows in the app. During the self-test the webview reported `hidden`, because the display was asleep, so the page wasn't drawing.
+- **The director tried it in the app (2026-12-21, with `perch=quick`): it perches on real windows.**
+
+**Not verified:**
+- (During the self-test the webview reported `hidden`, because the display was asleep, so the self-test checks the plumbing only.)
 - How it feels.
 - **CPU of the tall canvas:** `node desktop/measure.mjs` now has a "summoned, perching" scenario on macOS, but I didn't run it with the display asleep (WebKit throttles drawing). The tall canvas draws only Mote's bounds, but the compositor still has a full-screen transparent layer; measure before judging cost.
 
