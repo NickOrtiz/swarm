@@ -2081,3 +2081,18 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 **Not verified (needs a person):** the system notification actually appearing, really opening an app, site or project, a password manager's copy being refused, and a reminder after sleep or a restart.
 
 **Limits:** no repeating reminders; times and phrases are English only; "open" needs the name close to how it's written in the list; opening a folder in a certain app is macOS only.
+
+## U4, first part: Claude Code tells Mote (2026-12-21, branch `u4-claude-code-hook`)
+
+M10.1's first integration (`COMPANIONSHIP.md` items 41–44).
+
+- **`channel.rs`**: the local socket and token (`CHANNEL.md`), without Tauri, shared by the app and the new **`mote` command** (`src/bin/mote.rs`). L2's commands are meant to use the same channel; the `command` message is reserved, not built.
+- **`events.rs`**: off until turned on from the menu; rebuilds each event from known fields.
+- **`src/perception/context-events.ts`**: checks again, merges, holds and expires. `World.flushNews` shows it when Mote is free.
+- **Hooks used:** `UserPromptSubmit` (only to time the turn), `Stop`, `StopFailure`, and `Notification` for permission and input requests. `Stop` fires after every reply, hence the one-minute rule. A `Stop` with background tasks still running, and anything from a subagent, is ignored.
+
+**Verified:** Rust tests (token, permissions of the files, junk, a stale socket, a second Mote refused; what the hook passes on); `tests/context-events.test.ts` (merging, expiry, quiet, focus, privacy stop); the app self-test runs the real `mote hook` with a hook's input, with listening off and on.
+
+**Not verified:** a real Claude Code session calling it.
+
+**Limits:** this computer only. Answering a permission request doesn't clear a waiting YOUR TURN; it expires, or goes when you send the next prompt.

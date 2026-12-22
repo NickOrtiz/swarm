@@ -18,9 +18,11 @@
 // (`set_input_region`, `?clicks=region`). No cursor polling there.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod channel;
 mod clipboard;
 mod ears;
 mod environment;
+mod events;
 mod launch;
 mod reminders;
 mod vault;
@@ -78,6 +80,7 @@ struct Shell {
     ears: CheckMenuItem<Wry>,
     notes: MenuItem<Wry>,
     forget_notes: MenuItem<Wry>,
+    claude_code: CheckMenuItem<Wry>,
 }
 
 /// Whether the overlay is showing (cursor reports run only then).
@@ -231,6 +234,14 @@ fn ask(app: &AppHandle) {
     command(app, "ask");
 }
 
+/// Listen for Claude Code, or stop. The check mark follows what actually happened.
+fn hear_claude_code(app: &AppHandle, on: bool) {
+    if let Err(why) = events::set(app, on) {
+        app.dialog().message(format!("Mote can't listen for Claude Code: {why}.")).title("Claude Code").kind(MessageDialogKind::Warning).show(|_| {});
+    }
+    let _ = app.state::<Shell>().claude_code.set_checked(events::on());
+}
+
 /// Reminders are due: Mote comes out (without taking the keyboard) and the page shows them. Not during
 /// privacy stop or while the screen is locked; they wait.
 fn show_reminders(app: &AppHandle, due: serde_json::Value) -> bool {
@@ -289,6 +300,7 @@ fn access_report(app: &AppHandle) -> String {
          Can open: {} thing(s) on your list (menu → Edit what Mote can open…)\n\n\
          Reminders kept on this computer: {}\n\n\
          Clipboard: read only when you ask Mote to save it\n\n\
+         Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
          Privacy stop ends all of it at once.",
         on(s.ears, s.listening),
@@ -296,6 +308,7 @@ fn access_report(app: &AppHandle) -> String {
         if SHOWN.load(Ordering::Relaxed) && !REGION_CLICKS.load(Ordering::Relaxed) { "in use now" } else { "not in use" },
         launch::count(app),
         reminders::count(),
+        if events::on() { "listening" } else { "off" },
     )
 }
 
@@ -486,6 +499,7 @@ fn main() {
             let notes_item = MenuItem::with_id(app, "notes", "Choose notes folder…", true, None::<&str>)?;
             let forget_item = MenuItem::with_id(app, "forget-notes", "Forget notes folder", false, None::<&str>)?;
             let launch_item = MenuItem::with_id(app, "can-open", "Edit what Mote can open…", true, None::<&str>)?;
+            let claude_item = CheckMenuItem::with_id(app, "claude-code", "Tell me when Claude Code is done", true, false, None::<&str>)?;
             let access_item = MenuItem::with_id(app, "access", "What Mote can access…", true, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
@@ -506,6 +520,7 @@ fn main() {
                     &notes_item,
                     &forget_item,
                     &launch_item,
+                    &claude_item,
                     &access_item,
                     &PredefinedMenuItem::separator(app)?,
                     &habitat_item,
@@ -524,9 +539,12 @@ fn main() {
                 ears: ears_item.clone(),
                 notes: notes_item,
                 forget_notes: forget_item,
+                claude_code: claude_item,
             });
             show_notes_folder(app.handle());
             reminders::start(app.handle(), show_reminders);
+            events::restore(app.handle());
+            let _ = app.state::<Shell>().claude_code.set_checked(events::on());
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
             let tray = TrayIconBuilder::with_id("mote");
@@ -544,6 +562,7 @@ fn main() {
                             vault::forget(app);
                             show_notes_folder(app);
                         }
+                        "claude-code" => hear_claude_code(app, !events::on()),
                         "can-open" => launch::edit(app),
                         "access" => app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {}),
                         "stop" => privacy_stop(app),
@@ -559,6 +578,7 @@ fn main() {
                             ears::stop();
                             environment::stop();
                             vault::stop();
+                            events::close();
                             app.exit(0)
                         }
                         _ => {}
@@ -685,6 +705,33 @@ fn main() {
                         report("after a capture");
                         let saved = std::fs::read_dir(root.join("Inbox")).map(|d| d.count()).unwrap_or(0);
                         println!("CHECK notes files in Inbox={saved}");
+                        // Claude Code (U4), through the real `mote` command and a hook's own input.
+                        let hook = |what: &str| {
+                            let dir = std::path::PathBuf::from(std::env::var_os("MOTE_VAULT_CONFIG").unwrap_or_default());
+                            let program = std::env::current_exe().map(|p| p.with_file_name("mote")).unwrap_or_default();
+                            let child = std::process::Command::new(program)
+                                .args(["hook", "claude-code"])
+                                .env("MOTE_CHANNEL_DIR", dir.parent().unwrap_or(&dir))
+                                .stdin(std::process::Stdio::piped())
+                                .spawn();
+                            let Ok(mut child) = child else { return println!("CHECK hook couldn't run") };
+                            if let Some(mut i) = child.stdin.take() {
+                                let _ = std::io::Write::write_all(&mut i, format!(r#"{{"hook_event_name":"{what}","session_id":"self-test","cwd":"/x/Self test"}}"#).as_bytes());
+                            }
+                            println!("CHECK hook {what} ok={}", child.wait().is_ok_and(|s| s.success()));
+                        };
+                        let on_screen = |label: &'static str| {
+                            let _ = w.eval_with_callback("JSON.stringify(document.querySelector('.reply').innerText)", move |v| println!("CHECK {label}: {v}"));
+                            wait(1);
+                        };
+                        hook("Stop");
+                        wait(5);
+                        on_screen("with Claude Code off (should be unchanged)");
+                        println!("CHECK listening={:?}", events::set(&handle, true).map(|_| events::on()));
+                        hook("Stop");
+                        wait(5);
+                        on_screen("with Claude Code on");
+                        println!("CHECK off again={:?}", events::set(&handle, false).map(|_| events::on()));
                         // Everyday actions (U2), also only with the stand-in settings.
                         let ipc = |label: &'static str, call: &str| {
                             let _ = w.eval(&format!("window.__got = null; window.__TAURI_INTERNALS__.invoke({call}).then((v) => (window.__got = ['ok', v]), (e) => (window.__got = ['refused', e]))"));
