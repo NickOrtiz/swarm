@@ -3,6 +3,15 @@
 //   mote hook claude-code   Read a Claude Code hook's JSON on stdin and tell Mote what happened.
 //   mote claude-hooks       Print the settings that make Claude Code call it.
 //
+// Mote's own commands, for Hyprland key bindings and Waybar (Linux, where global shortcuts don't exist):
+//
+//   mote toggle | summon | dismiss | ask | privacy-stop
+//   mote wander|quiet|voice|captions on|off
+//   mote status             one JSON line for Waybar
+//   mote status --follow    a line now and one per change; waits for Mote when it isn't running
+//
+// Exit status for those: 0 done, 1 Mote refused it, 2 not a command, 3 Mote isn't running.
+//
 // The hook must never get in Claude Code's way: it prints nothing, gives up within about two seconds, and
 // always succeeds. It passes on what kind of event it was, the session's id and the project folder's
 // name; never prompts, answers, commands or file paths.
@@ -10,7 +19,9 @@
 #[path = "../channel.rs"]
 mod channel;
 
-use std::io::Read;
+use std::io::{BufRead, Read, Write};
+use std::process::exit;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -54,17 +65,99 @@ fn main() {
             let _ = std::io::stdin().take(8_000_000).read_to_string(&mut text);
             let sent = serde_json::from_str(&text).ok().as_ref().and_then(event).zip(channel::dir());
             if let Some((e, dir)) = sent {
-                let _ = channel::send(&dir, "event", e);
+                let _ = channel::send(&dir, e);
             }
         }
         ["claude-hooks"] => {
             let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "mote".into());
             println!("{}", serde_json::to_string_pretty(&settings(&me)).unwrap_or_default());
         }
-        _ => {
-            eprintln!("usage: mote hook claude-code | mote claude-hooks");
-            std::process::exit(2);
+        [] => {
+            println!("{USAGE}");
+            exit(2);
         }
+        ["help" | "-h" | "--help", ..] => println!("{USAGE}"),
+        words => command(&words.join(" ")),
+    }
+}
+
+const USAGE: &str = "\
+usage: mote <command>
+  toggle | summon | dismiss | ask | privacy-stop
+  wander on|off   quiet on|off   voice on|off   captions on|off
+  status [--follow]   (JSON for Waybar's custom module)
+  claude-hooks        (settings that let Claude Code tell Mote when it's done)
+All but claude-hooks are for Linux.";
+const OFF: &str = r#"{"text":"","alt":"off","class":["off"],"tooltip":"Mote isn't running"}"#;
+
+/// Send one command and print the answer.
+fn command(line: &str) {
+    if line.len() > 60 || line.contains(char::is_control) || line.starts_with('{') {
+        eprintln!("{USAGE}");
+        exit(2);
+    }
+    let Some(dir) = channel::dir() else {
+        eprintln!("mote: XDG_RUNTIME_DIR isn't set");
+        exit(3);
+    };
+    if line == "status --follow" {
+        follow(&dir);
+    }
+    let Some(mut reader) = channel::connect(&dir, line) else {
+        if line == "status" {
+            println!("{OFF}");
+            exit(0);
+        }
+        eprintln!("mote: Mote isn't running (start mote-desktop first)");
+        exit(3);
+    };
+    let _ = reader.get_ref().set_read_timeout(Some(Duration::from_secs(5)));
+    let mut reply = String::new();
+    let _ = reader.read_line(&mut reply);
+    let reply = reply.trim_end();
+    match reply.strip_prefix("error: ") {
+        Some(why) if why.starts_with("that's not a command") => {
+            eprintln!("mote: {why}\n{USAGE}");
+            exit(2);
+        }
+        Some(why) => {
+            eprintln!("mote: {why}");
+            exit(1);
+        }
+        None if reply == "ok" => {}
+        None if reply.is_empty() => {
+            eprintln!("mote: no answer");
+            exit(1);
+        }
+        None => println!("{reply}"),
+    }
+}
+
+/// Waybar keeps this running: it never exits on its own, only when Waybar stops reading.
+fn follow(dir: &std::path::Path) -> ! {
+    let mut out = std::io::stdout().lock();
+    let mut said_off = false;
+    loop {
+        if let Some(reader) = channel::connect(dir, "status --follow") {
+            said_off = false;
+            for l in reader.lines() {
+                let Ok(l) = l else { break };
+                if let Some(why) = l.strip_prefix("error: ") {
+                    eprintln!("mote: {why}");
+                    exit(1);
+                }
+                if writeln!(out, "{l}").and_then(|_| out.flush()).is_err() {
+                    exit(0);
+                }
+            }
+        }
+        if !said_off {
+            if writeln!(out, "{OFF}").and_then(|_| out.flush()).is_err() {
+                exit(0);
+            }
+            said_off = true;
+        }
+        std::thread::sleep(Duration::from_secs(2));
     }
 }
 

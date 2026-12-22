@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Swarm's menu bar app: summon Mote onto the desktop (M9.1, docs/DESKTOP.md)."
 publish = false
+# src/bin/mote.rs is the `mote` command (docs/CHANNEL.md); the app is this one.
 default-run = "mote-desktop"
 
 [build-dependencies]

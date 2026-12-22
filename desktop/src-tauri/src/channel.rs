@@ -1,11 +1,12 @@
-// The local channel (docs/CHANNEL.md): a Unix socket only the owner can reach, plus a token. One JSON
-// line in, one back. Used by the app (serve) and by the `mote` command (send), which is why nothing here
-// depends on Tauri.
+// The local channel (docs/CHANNEL.md): one Unix socket only the owner can reach. A line starting with `{`
+// is an event from another program and needs the token; any other line is one of Mote's own commands
+// (control.rs, Linux). Used by the app (serve) and by the `mote` command (send, connect), which is why
+// nothing here depends on Tauri.
 #![allow(dead_code)] // each program uses its half
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,11 +26,13 @@ pub fn dir() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/dev.swarm.mote"))
     } else {
-        Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("swarm"))
+        // The owner's runtime folder. Never /tmp.
+        let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+        runtime.is_absolute().then(|| runtime.join("swarm"))
     }
 }
 
-fn socket(dir: &Path) -> PathBuf {
+pub fn socket(dir: &Path) -> PathBuf {
     dir.join("mote.sock")
 }
 
@@ -74,20 +77,56 @@ impl Drop for Server {
     }
 }
 
-/// Listen, passing each message that carries the token to `handle` (without the token).
-pub fn serve(dir: &Path, handle: impl Fn(&Value) -> Result<(), String> + Send + 'static) -> Result<Server, String> {
+/// The folder must be a real folder, ours, and closed to everyone else.
+fn folder_ok(dir: &Path, uid: u32) -> Result<(), String> {
+    let meta = fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !meta.is_dir() {
+        return Err(format!("{} isn't a folder", dir.display()));
+    }
+    if meta.uid() != uid {
+        return Err(format!("{} belongs to someone else", dir.display()));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(format!("{} is open to other users (chmod 700 it)", dir.display()));
+    }
+    Ok(())
+}
+
+/// Bind the socket: refuses when another Mote already answers there, clears one left by a crash.
+fn bind(dir: &Path) -> Result<UnixListener, String> {
     let text = |e: std::io::Error| e.to_string();
     if !dir.exists() {
         fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(text)?;
     }
-    let path = socket(dir);
-    if UnixStream::connect(&path).is_ok() {
-        return Err("another Mote is already listening".into());
+    // On Linux the folder is the guard for commands. On macOS it's the app's own settings folder, inside
+    // the owner's Library, and only events (with the token) are taken.
+    if cfg!(target_os = "linux") {
+        folder_ok(dir, fs::metadata("/proc/self").map_err(text)?.uid())?;
     }
-    let _ = fs::remove_file(&path); // left behind by a crash
-    let token = token(dir).map_err(text)?;
-    let listener = UnixListener::bind(&path).map_err(text)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(text)?;
+    let sock = socket(dir);
+    if let Ok(meta) = fs::symlink_metadata(&sock) {
+        if UnixStream::connect(&sock).is_ok() {
+            return Err("another Mote is already listening".into());
+        }
+        if !meta.file_type().is_socket() {
+            return Err(format!("{} is there and isn't a socket", sock.display()));
+        }
+        fs::remove_file(&sock).map_err(text)?;
+    }
+    let listener = UnixListener::bind(&sock).map_err(text)?;
+    fs::set_permissions(&sock, fs::Permissions::from_mode(0o600)).map_err(text)?;
+    Ok(listener)
+}
+
+/// Listen. `event` gets each message that carries the token (without the token); `command` gets every
+/// other line and the connection, to answer and to keep if it needs to (`status --follow`).
+pub fn serve(
+    dir: &Path,
+    event: impl Fn(&Value) -> Result<(), String> + Send + 'static,
+    command: impl Fn(&str, UnixStream) -> std::io::Result<()> + Send + 'static,
+) -> Result<Server, String> {
+    let listener = bind(dir)?;
+    let token = token(dir).map_err(|e| e.to_string())?;
     let open = Arc::new(AtomicBool::new(true));
     let still = open.clone();
     std::thread::spawn(move || {
@@ -96,19 +135,26 @@ pub fn serve(dir: &Path, handle: impl Fn(&Value) -> Result<(), String> + Send + 
                 return;
             }
             let Ok(stream) = stream else { continue };
-            let _ = answer(stream, &token, &handle);
+            let _ = answer(stream, &token, &event, &command);
         }
     });
-    Ok(Server { path, open })
+    Ok(Server { path: socket(dir), open })
 }
 
-fn answer(mut stream: UnixStream, token: &str, handle: &impl Fn(&Value) -> Result<(), String>) -> std::io::Result<()> {
+fn answer(
+    mut stream: UnixStream,
+    token: &str,
+    event: &impl Fn(&Value) -> Result<(), String>,
+    command: &impl Fn(&str, UnixStream) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_write_timeout(Some(PATIENCE))?;
     let mut line = String::new();
     BufReader::new((&stream).take(MAX_LINE)).read_line(&mut line)?;
-    let result = check(&line, token).and_then(|m| handle(&m));
-    let reply = match result {
+    if !line.starts_with('{') {
+        return command(&line, stream);
+    }
+    let reply = match check(&line, token).and_then(|m| event(&m)) {
         Ok(()) => json!({ "ok": true }),
         Err(e) => json!({ "ok": false, "error": e }),
     };
@@ -127,13 +173,20 @@ fn check(line: &str, token: &str) -> Result<Value, String> {
     Ok(m)
 }
 
-/// Send one message ("event" or "command" and its value). Gives up quickly if Mote isn't there.
-pub fn send(dir: &Path, kind: &str, value: Value) -> Result<(), String> {
+/// Send one command line; the answer is read from what comes back.
+pub fn connect(dir: &Path, line: &str) -> Option<BufReader<UnixStream>> {
+    let mut stream = UnixStream::connect(socket(dir)).ok()?;
+    writeln!(stream, "{line}").ok()?;
+    Some(BufReader::new(stream))
+}
+
+/// Send one event. Gives up quickly if Mote isn't there.
+pub fn send(dir: &Path, event: Value) -> Result<(), String> {
     let token = read_token(dir).ok_or("Mote isn't set up to listen")?;
     let mut stream = UnixStream::connect(socket(dir)).map_err(|_| "Mote isn't listening")?;
     stream.set_read_timeout(Some(PATIENCE)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(PATIENCE)).map_err(|e| e.to_string())?;
-    writeln!(stream, "{}", json!({ "v": 1, "token": token, kind: value })).map_err(|e| e.to_string())?;
+    writeln!(stream, "{}", json!({ "v": 1, "token": token, "event": event })).map_err(|e| e.to_string())?;
     let mut line = String::new();
     BufReader::new((&stream).take(MAX_LINE)).read_line(&mut line).map_err(|e| e.to_string())?;
     let reply: Value = serde_json::from_str(&line).map_err(|_| "no answer")?;
@@ -151,39 +204,69 @@ mod tests {
         d
     }
 
+    fn echo(line: &str, mut c: UnixStream) -> std::io::Result<()> {
+        writeln!(c, "heard {}", line.trim_end())
+    }
+
     #[test]
     fn delivers_with_the_token_and_refuses_without() {
         let d = temp("a");
-        assert!(send(&d, "event", json!({})).is_err());
+        assert!(send(&d, json!({})).is_err());
         let (tx, rx) = mpsc::channel();
-        let server = serve(&d, move |m| tx.send(m.clone()).map_err(|e| e.to_string())).unwrap();
-        assert_eq!(send(&d, "event", json!({ "type": "completed" })), Ok(()));
+        let server = serve(&d, move |m| tx.send(m.clone()).map_err(|e| e.to_string()), echo).unwrap();
+        assert_eq!(send(&d, json!({ "type": "completed" })), Ok(()));
         assert_eq!(rx.recv().unwrap(), json!({ "v": 1, "event": { "type": "completed" } })); // no token passed on
         for f in [socket(&d), token_file(&d)] {
             assert_eq!(fs::metadata(f).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        assert_eq!(serve(&d, |_| Ok(())).err().unwrap(), "another Mote is already listening");
+        assert_eq!(serve(&d, |_| Ok(()), echo).err().unwrap(), "another Mote is already listening");
         fs::write(token_file(&d), "0".repeat(64)).unwrap();
-        assert_eq!(send(&d, "event", json!({})), Err("wrong token".into()));
+        assert_eq!(send(&d, json!({})), Err("wrong token".into()));
         assert!(rx.try_recv().is_err());
         drop(server);
         assert!(!socket(&d).exists());
-        assert_eq!(send(&d, "event", json!({})), Err("Mote isn't listening".into()));
+        assert_eq!(send(&d, json!({})), Err("Mote isn't listening".into()));
         // A socket left by a crash is replaced.
         drop(UnixListener::bind(socket(&d)).unwrap());
-        assert!(serve(&d, |_| Ok(())).is_ok());
+        assert!(serve(&d, |_| Ok(()), echo).is_ok());
+        // A plain file in its place is left alone.
+        fs::write(socket(&d), "x").unwrap();
+        assert!(serve(&d, |_| Ok(()), echo).is_err());
+        assert_eq!(fs::read_to_string(socket(&d)).unwrap(), "x");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn commands_go_their_own_way_and_never_as_events() {
+        let d = temp("c");
+        let _server = serve(&d, |_| panic!("not an event"), echo).unwrap();
+        let mut reply = String::new();
+        connect(&d, "wander on").unwrap().read_line(&mut reply).unwrap();
+        assert_eq!(reply, "heard wander on\n");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn refuses_a_folder_others_can_open() {
+        let d = temp("d");
+        fs::DirBuilder::new().mode(0o700).create(&d).unwrap();
+        let uid = fs::metadata(&d).unwrap().uid();
+        assert!(folder_ok(&d, uid).is_ok());
+        assert!(folder_ok(&d, uid + 1).is_err());
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(folder_ok(&d, uid).is_err());
         fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
     fn survives_junk() {
         let d = temp("b");
-        let _server = serve(&d, |_| Ok(())).unwrap();
+        let _server = serve(&d, |_| Ok(()), echo).unwrap();
         for junk in ["\n", "{}\n", "[1]\n", &format!("{}\n", "x".repeat(9000))] {
             let mut s = UnixStream::connect(socket(&d)).unwrap();
             let _ = s.write_all(junk.as_bytes());
         }
-        assert_eq!(send(&d, "event", json!({})), Ok(()));
+        assert_eq!(send(&d, json!({})), Ok(()));
         fs::remove_dir_all(d).unwrap();
     }
 }

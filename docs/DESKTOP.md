@@ -34,6 +34,7 @@ Menu → **Choose notes folder…**, once. Mote then answers from that folder in
 ## Everyday actions
 
 - **Open things:** "Open GitHub". Mote opens only what's on your list: menu → **Edit what Mote can open…**. One line each, `name = target`: an app, a website, or a folder (optionally `with` an app, for a project in your editor). Saving the file is enough. "What can you open?" lists the names.
+  - On Linux an app is found by its desktop file, by file name or by the name it shows (`Obsidian` is `obsidian.desktop`, `Files` is `org.gnome.Nautilus.desktop`), and opened with `gtk-launch`. Websites and folders open with `xdg-open`.
 - **Reminders:** "Remind me to stretch in 20 minutes", "Remind me tomorrow at 9 to call the shop". Mote repeats the time it understood; **Cancel** takes it back. "My reminders" lists them; "cancel the reminder about …" removes one.
   - When one is due you get a system notification, and Mote comes out and shows it, with **Snooze 10 min**. It doesn't take the keyboard.
   - During privacy stop or behind the lock screen it waits. If the app was closed or the Mac asleep, it shows late and says when it was due.
@@ -47,7 +48,9 @@ Mote can show a sign when Claude Code finishes, gets stuck or needs you.
 1. Menu → **Tell me when Claude Code is done**.
 2. Add Mote's hooks to Claude Code's settings (`~/.claude/settings.json` for every project). Print them with:
    `desktop/src-tauri/target/release/bundle/macos/Mote.app/Contents/MacOS/mote claude-hooks`
-   If the app moves, print and replace them again: they hold its full path.
+   On Linux: `mote claude-hooks`.
+
+If the app moves, print and replace them again: they hold its full path.
 
 - **"Done" only after a minute or more** of work, so quick replies you're watching don't set it off. Needing you, or stopping with a problem, always shows.
 - **Several at once become one sign** ("3 DONE").
@@ -177,9 +180,84 @@ rustup default stable
 - **Click-through:** by input region (`?clicks=region`). Only Mote and its visible controls take clicks; the shell never polls the cursor.
 - **The screen lock:** while the session is locked (Hyprlock, or any lock screen), the overlay is hidden and Mote draws nothing: 0% CPU, against about 50% summoned. It comes back as it was on unlock. The app learns of locks from Hyprland's `hyprland_lock_notify_v1` protocol (`desktop/src-tauri/src/lock.rs`); on other compositors Mote keeps drawing while locked.
 - **The keyboard:** *on demand*. The surface takes the keyboard when you click into it (Ask's text box) and gives it back when you click elsewhere.
-- **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Use the tray menu for now. Hyprland bindings come with L2's control socket.
+- **Shortcuts:** the global shortcuts (⌘⇧M, ⌥⌘⇧M) don't work on Wayland. Bind keys in Hyprland to the `mote` command instead (below).
 
-**Status:** see the L1 table in `docs/spikes/LINUX.md`.
+### Key bindings and Waybar (L2)
+
+The app listens on a local socket, `$XDG_RUNTIME_DIR/swarm/mote.sock` (`CHANNEL.md`). Only your user can open it: the folder is 0700 and the socket 0600, and a folder open to others is refused. The `mote` command sends it one command and prints the answer.
+
+| Command | Does |
+|---|---|
+| `mote toggle` | Summon or dismiss (as the tray's first item; after privacy stop, it resumes and summons) |
+| `mote summon`, `mote dismiss` | One way only, for scripts |
+| `mote ask` | Summon with the Ask box open |
+| `mote privacy-stop` | Privacy stop |
+| `mote wander on\|off`, `quiet on\|off`, `voice on\|off`, `captions on\|off` | As the tray's check items |
+| `mote status` | One JSON line in Waybar's format |
+| `mote status --follow` | A line now and one at each change. Keeps running, and shows "off" while the app isn't running |
+
+- **Nothing else is accepted.** No command opens, reads or runs anything, and no text is passed on to Mote.
+- **Privacy stop doesn't close the socket:** it's how you resume, as the tray menu is.
+- **Exit status:** 0 done, 1 refused, 2 not a command, 3 Mote isn't running.
+- **The socket after a crash:** if the app is killed, the socket file stays until the next start, which clears it. A second copy of the app doesn't take over a socket that still answers.
+
+**Install** (once, after `pnpm desktop:build --no-bundle`). Links, so a rebuild needs no reinstall:
+
+```sh
+ln -sf "$PWD/desktop/src-tauri/target/release/mote" ~/.local/bin/mote
+ln -sf "$PWD/desktop/src-tauri/target/release/mote-desktop" ~/.local/bin/mote-desktop
+```
+
+**Hyprland** 0.56 and later (`~/.config/hypr/hyprland.lua`):
+
+```lua
+hl.on("hyprland.start", function ()
+   hl.exec_cmd("mote-desktop")
+end)
+
+hl.bind("SUPER + SHIFT + M",       hl.dsp.exec_cmd("mote toggle"))
+hl.bind("SUPER + CTRL + M",        hl.dsp.exec_cmd("mote ask"))
+hl.bind("SUPER + SHIFT + ALT + M", hl.dsp.exec_cmd("mote privacy-stop"))
+```
+
+Older releases (`hyprland.conf`):
+
+```ini
+exec-once = mote-desktop
+bind = SUPER SHIFT, M, exec, mote toggle
+bind = SUPER CTRL, M, exec, mote ask
+bind = SUPER SHIFT ALT, M, exec, mote privacy-stop
+```
+
+- These match the macOS shortcuts. Check for a clash first: the stock config binds SUPER + M to exiting Hyprland, so a missed Shift ends the session. Moving the exit bind is worth it.
+- `mote ask` brings Mote out with the keyboard in Ask, on the surface's *on demand* keyboard.
+
+**Waybar** (`~/.config/waybar/config.jsonc`): add `"custom/mote"` to a `modules-` list, and:
+
+```jsonc
+"custom/mote": {
+  "exec": "mote status --follow",
+  "return-type": "json",
+  "on-click": "mote toggle",
+  "on-click-middle": "mote ask",
+  "on-click-right": "mote privacy-stop",
+  "tooltip": true
+}
+```
+
+- **The text** is ● out, ○ away, ⊘ privacy stop, ◉ listening, and empty while the app isn't running.
+- **The classes** are for your CSS. The first is one of `summoned`, `away`, `stopped`, `listening` or `off`; `quiet` and `locked` are added when they apply. AGENTS.md wants privacy and listening to be clear, so give those two a look of their own:
+
+```css
+#custom-mote { padding: 0 8px; }
+#custom-mote.away { color: #767676; }
+#custom-mote.stopped { color: #000000; background: #e6e6e6; font-weight: bold; }
+#custom-mote.listening { color: #ffffff; font-weight: bold; }
+```
+
+- The tray icon still works alongside it, for the full menu.
+
+**Status:** see the L1 table and the L2 results in `docs/spikes/LINUX.md`.
 
 ## Before merging the Linux branch (macOS check)
 

@@ -2080,7 +2080,34 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 
 **Not verified (needs a person):** the system notification actually appearing, really opening an app, site or project, a password manager's copy being refused, and a reminder after sleep or a restart.
 
-**Limits:** no repeating reminders; times and phrases are English only; "open" needs the name close to how it's written in the list; opening a folder in a certain app is macOS only.
+**Limits:** no repeating reminders; times and phrases are English only; "open" needs the name close to how it's written in the list; opening a folder in a certain app is macOS only (Linux too since L2, below).
+
+## L2: Hyprland controls, and U2 on Linux (2026-12-21, branch `l2-hyprland-controls`)
+
+`docs/spikes/LINUX.md`, L2, and the Linux half of U2 (`ASSISTANT.md`). Built on `u2-everyday`. How to set it up: `DESKTOP.md`, "Key bindings and Waybar (L2)".
+
+- **`control.rs`** (Linux only): the control socket at `$XDG_RUNTIME_DIR/swarm/mote.sock` (first with `MOTE_CONTROL_SOCKET` to override it; see "One channel" below).
+  - The folder is created 0700 and must stay so: one that is a link, someone else's, or open to others is refused. The socket is 0600.
+  - A socket that still answers means another Mote is running, and it isn't taken over. One left by a crash is cleared.
+  - One request line of at most 64 bytes, with a 2 s read timeout. `parse` knows a fixed list only. Commands run on the main thread, as the tray menu's do.
+  - `status --follow` connections (8 at most) get a line at each change, from one writer thread with a 1 s timeout, so a stuck reader can't hold up the app. `companion_status` and the lock watcher report changes; a line is sent only when it differs.
+  - The socket goes away on quit (`RunEvent::Exit`).
+- **`src/bin/mote.rs`**: the client, the standard library only (480 KB, starts at once). `default-run = "mote-desktop"` keeps `cargo run` and `tauri dev` on the app. `--follow` reconnects every 2 s and prints an "off" line while the app isn't running, so Waybar never shows a stale state.
+- **U2 on Linux (`launch.rs`):** `gtk-launch` wants a desktop file id, not an app's name, so the starter list's `Obsidian = Obsidian` failed. Names now resolve through the XDG data folders, by file name and then by `Name=`, ignoring case and hidden entries. "A folder with an app" works on Linux too (`gtk-launch <id> <folder>`).
+- **The access report** names the control socket on Linux.
+
+**Verified (2015 MacBook Pro, Arch, Hyprland 0.56.2):**
+- U1 (`main`) and U2 (`u2-everyday`) built with `pnpm desktop:build --no-bundle`, with no warnings. `pnpm check` passed (714 and 742 tests), and so did the Rust tests (8 and 13). Both self-tests passed every `CHECK` with throwaway settings:
+  - notes: `Private/` skipped, an outside edit seen, capture and undo, watching ends with privacy stop;
+  - U2: the list read, an unlisted app refused, the clipboard readable (`wl-paste`), a reminder set while away brought Mote out and was cleared;
+  - the lock pausing drawing.
+- This branch: 17 Rust tests, including the command list, the Waybar line, the folder checks, a stale and a live socket, and finding apps by file and shown name. The self-test drives the socket: `status`, an unknown command refused, `dismiss`, `toggle`, `privacy-stop` and `summon` each change what's shown, and a `--follow` connection gets a line for each. Its socket was gone after it quit.
+- By hand with the real `mote`: exit statuses, `quiet on` showing in the classes, and `--follow` going "off" when the app was killed and back to a state when it started again.
+- The director's `hyprland.lua` and Waybar config, set up as in `DESKTOP.md`: Hyprland loaded the three bindings with no config errors, and the director reports they work.
+
+**Not verified (needs a person):** the Waybar module's clicks and look in the bar; opening Obsidian from the list (`gtk-launch obsidian`); the reminder's notification through mako; a password manager's copy being refused (the check looks for KDE's `x-kde-passwordManagerHint`, which KeePassXC sets); suspend and resume (carried from L1).
+
+**Limits:** a socket left by `kill` stays until the next start, which clears it. No peer-credential check: the folder's and socket's modes are the guard.
 
 ## U4, first part: Claude Code tells Mote (2026-12-21, branch `u4-claude-code-hook`)
 
@@ -2114,3 +2141,12 @@ Design in `NEST.md`; behaviour in `BEHAVIORS.md`.
 **The director tried it and reports it works (2026-12-21).** Detailed feedback on the feel is still welcome.
 
 **Limits:** always at home; the owner can't move it until M9.5. From the far side of a wide screen the drift home takes about 15 seconds.
+
+## One channel for the hook and the Linux controls (2026-12-21, in L2's PR)
+
+The Claude Code hook and L2 were built at the same time, each with a socket and a `mote` command. On Linux both used `$XDG_RUNTIME_DIR/swarm/mote.sock`. They are now one (`CHANNEL.md`); the L2 section above describes `control.rs` as it was first built.
+
+- **`channel.rs`** owns the socket for both, with L2's stricter rules: a folder that isn't the owner's alone is refused on Linux, a live socket isn't taken over, and a file that isn't a socket is left alone.
+- **`control.rs`** keeps the command list, Waybar's line and the followers.
+- **`events.rs`** opens the channel. On Linux it is open while the app runs, and events are refused while "Tell me when Claude Code is done" is off. On macOS it is open only while that is on, and commands are refused.
+- **`MOTE_CHANNEL_DIR`** (a folder) replaces `MOTE_CONTROL_SOCKET`. With `MOTE_VAULT_CONFIG` set, the app's channel is in `channel/` beside it.

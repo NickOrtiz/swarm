@@ -104,6 +104,48 @@ pub fn edit(app: &AppHandle) {
     let _ = cmd.arg(path).status();
 }
 
+/// Linux: where installed apps' desktop files are (XDG data folders), most personal first.
+fn app_dirs() -> Vec<PathBuf> {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let home = var("XDG_DATA_HOME").map(PathBuf::from).or_else(|| var("HOME").map(|h| Path::new(&h).join(".local/share")));
+    let rest = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    home.into_iter().chain(rest.split(':').filter(|d| d.starts_with('/')).map(PathBuf::from)).map(|d| d.join("applications")).collect()
+}
+
+/// Linux: the desktop file id `gtk-launch` needs for an app the owner listed by name ("Obsidian" is
+/// obsidian.desktop): a file named so, or else one whose Name is that, ignoring case. Hidden ones don't count.
+fn desktop_id(name: &str, dirs: &[PathBuf]) -> Option<String> {
+    let files: Vec<PathBuf> = dirs
+        .iter()
+        .filter_map(|d| fs::read_dir(d).ok())
+        .flatten()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "desktop") && p.is_file())
+        .collect();
+    let entry = |p: &Path| -> Option<(String, String)> {
+        let text = fs::read_to_string(p).ok()?;
+        let mut in_entry = false;
+        let (mut shown_name, mut hidden) = (None, false);
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                in_entry = line == "[Desktop Entry]";
+            } else if in_entry {
+                if let Some(n) = line.strip_prefix("Name=") {
+                    shown_name.get_or_insert_with(|| n.trim().to_string());
+                }
+                hidden |= line == "Hidden=true";
+            }
+        }
+        let id = p.file_stem()?.to_str()?.to_string();
+        (!hidden).then(|| (id, shown_name.unwrap_or_default()))
+    };
+    let all: Vec<(String, String)> = files.iter().filter_map(|p| entry(p)).collect();
+    all.iter()
+        .find(|(id, _)| id.eq_ignore_ascii_case(name))
+        .or_else(|| all.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)))
+        .map(|(id, _)| id.clone())
+}
+
 /// The exact program and arguments; no shell is involved.
 fn command(t: &Target) -> Result<Command, String> {
     let mac = cfg!(target_os = "macos");
@@ -117,7 +159,7 @@ fn command(t: &Target) -> Result<Command, String> {
         }
         Target::App(name) => {
             c = Command::new("gtk-launch");
-            c.arg(name);
+            c.arg(desktop_id(name, &app_dirs()).ok_or("there's no app called that here")?);
         }
         Target::Folder { path, with } => {
             // An .app is a folder too, but opening one runs it: those are listed by name instead.
@@ -128,7 +170,10 @@ fn command(t: &Target) -> Result<Command, String> {
                 Some(app) if mac => {
                     c.args(["-a", app]).arg(path);
                 }
-                Some(_) => return Err("opening a folder in a certain app needs macOS for now".into()),
+                Some(app) => {
+                    c = Command::new("gtk-launch");
+                    c.arg(desktop_id(app, &app_dirs()).ok_or("there's no app called that here")?).arg(path);
+                }
                 None => {
                     c.arg(path);
                 }
@@ -200,6 +245,27 @@ mod tests {
         assert!(folder(dir.join("run.command")).is_err());
         assert!(folder(dir.join("X.app")).is_err());
         assert!(folder(dir.join("missing")).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_linux_apps_by_file_or_shown_name() {
+        let dir = std::env::temp_dir().join(format!("mote-apps-{}", std::process::id()));
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(a.join("obsidian.desktop"), "[Desktop Entry]\nName=Obsidian\nExec=obsidian %u\n").unwrap();
+        fs::write(b.join("org.gnome.Nautilus.desktop"), "[Desktop Entry]\nName=Files\n[Desktop Action new]\nName=New Window\n").unwrap();
+        fs::write(b.join("code.desktop"), "[Desktop Entry]\nName=Visual Studio Code\n").unwrap();
+        fs::write(b.join("gone.desktop"), "[Desktop Entry]\nName=Gone\nHidden=true\n").unwrap();
+        fs::write(b.join("notes.txt"), "Name=Notes").unwrap();
+        let dirs = [a, b, dir.join("missing")];
+        assert_eq!(desktop_id("Obsidian", &dirs).as_deref(), Some("obsidian"));
+        assert_eq!(desktop_id("files", &dirs).as_deref(), Some("org.gnome.Nautilus"));
+        assert_eq!(desktop_id("Visual Studio Code", &dirs).as_deref(), Some("code"));
+        for none in ["New Window", "Gone", "Notes", "Terminal"] {
+            assert_eq!(desktop_id(none, &dirs), None, "{none}");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }
