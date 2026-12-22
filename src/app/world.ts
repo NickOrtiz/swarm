@@ -69,6 +69,7 @@ import {
 } from '../knowledge';
 import type { InboxStore } from './inbox';
 import { noteCapabilities } from './note-capabilities';
+import { addDeskCapabilities, type DeskHost, type Reminder } from './desk-capabilities';
 import type { Capabilities } from '../capabilities';
 import type { CapabilityCall } from '../cognition/note-talk';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
@@ -235,7 +236,7 @@ export class World implements LabWorld {
   private readonly openSpeech: OpenSpeech | null;
   private readonly responder: Responder;
   private requestCounter = 0;
-  private replies: Array<{ id: string; response: Response; readyAt: number }> = [];
+  private replies: Array<{ id: string; response: Response; readyAt: number; followUps?: ConversationEntry['followUps'] }> = [];
   private speech: SpeechCapture | null = null;
   /** A released capture still hearing the last words (privacy stop and sleep abort it too). */
   private speechEnding: SpeechCapture | null = null;
@@ -282,6 +283,7 @@ export class World implements LabWorld {
   private inbox: InboxStore | null;
   /** What Mote can do for the owner without a model (docs/ASSISTANT.md). */
   readonly capabilities: Capabilities;
+  private readonly desk: ReturnType<typeof addDeskCapabilities>;
   /** Newer contents of the same notes folder, waiting for the current search to finish. */
   private newerVault: LoadedVault | null = null;
   private research: ResearchApi | null;
@@ -366,6 +368,8 @@ export class World implements LabWorld {
       /** Open a note in the owner's editor; absent where the host can't. */
       openNote?: (path: string) => Promise<boolean>;
     };
+    /** Everyday actions (open, reminders, clipboard); absent outside the desktop app. */
+    desk?: DeskHost;
     /** Local clock for seasons and time of day (injectable for tests). */
     clock?: () => Date;
     /** Host sound output for Mote's nonverbal voice; absent = silent (the body still moves). */
@@ -407,7 +411,9 @@ export class World implements LabWorld {
         if (v) this.vault = loadVault(v.files.filter((f) => f.path !== file.path), v.label, v.fixture, { lenient: v.lenient });
       },
       open: options.knowledge?.openNote ?? null,
+      clipboard: options.desk ? () => options.desk!.clipboard() : null,
     });
+    this.desk = addDeskCapabilities(this.capabilities, options.desk ?? null, () => this.clock());
     this.answerer = options.knowledge?.provider ?? extractiveProvider;
     this.seed = options.seed;
     this.tuning = options.tuning;
@@ -1189,14 +1195,21 @@ export class World implements LabWorld {
   }
 
   /** A short local announcement (timer done) presented like a ritual: thinking briefly, then the result. */
-  private presentRitual(result: RequestResult): void {
+  private presentRitual(result: RequestResult, followUps?: ConversationEntry['followUps']): void {
     const id = `ritual-${++this.ritualCounter}`;
     this.dispatch({ type: 'request.start', requestId: id, via: 'ritual' });
     if (this.runtime.snapshot().pendingRequest !== id) {
-      this.log({ role: 'character', text: result.message, source: result.source });
+      this.log({ role: 'character', text: result.message, source: result.source, ...(followUps ? { followUps } : {}) });
       return;
     }
-    this.replies.push({ id, response: { result }, readyAt: this.runtime.snapshot().now + 300 });
+    this.replies.push({ id, response: { result }, readyAt: this.runtime.snapshot().now + 300, ...(followUps ? { followUps } : {}) });
+  }
+
+  /** Reminders the owner set are due: show them like a finished timer. Returns the readable line. */
+  remind(due: Reminder[]): Pick<ConversationEntry, 'text' | 'followUps'> {
+    const out = this.desk.due(due);
+    this.presentRitual({ tone: 'answer', caption: 'REMINDER', message: out.message, source: 'scripted' }, out.followUps);
+    return { text: out.message, followUps: out.followUps };
   }
 
   /** Raw pointer input from the host (gestures, catch, and ambient movement). */
@@ -1216,7 +1229,7 @@ export class World implements LabWorld {
     const due = this.replies.filter((r) => r.readyAt <= now);
     if (!due.length) return;
     this.replies = this.replies.filter((r) => r.readyAt > now);
-    for (const { id, response } of due) {
+    for (const { id, response, followUps } of due) {
       if (this.runtime.snapshot().pendingRequest !== id) continue; // superseded, cancelled or abandoned
       if (response.capability) {
         void this.runCapability(id, response.capability);
@@ -1241,6 +1254,7 @@ export class World implements LabWorld {
         source: result.source,
         ...(result.symbol ? { symbol: result.symbol } : {}),
         ...(result.caption ? { caption: result.caption } : {}),
+        ...(followUps ? { followUps } : {}),
       });
       const action = response.action;
       if (isAllowedAction(action)) this.runAction(action);
@@ -1256,7 +1270,7 @@ export class World implements LabWorld {
       0,
       out.followUps ? { followUps: out.followUps } : {},
     );
-    if (call.id !== 'note.capture' || !out.noteId) return;
+    if (!['note.capture', 'note.clip'].includes(call.id) || !out.noteId) return;
     this.dispatch({ type: 'knowledge.write.completed', noteId: out.noteId, status: 'saved' });
     this.body.fileAway(this.body.knowledgeDot(out.noteId)); // filed into the brain, as research notes are
   }

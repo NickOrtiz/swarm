@@ -31,6 +31,7 @@ function setup(clicks: ClickThrough = 'cursor') {
     setPerch: (on) => (status.perch = on),
     ask: () => log.push('ask'),
     notesChanged: () => log.push('notes'),
+    remindersDue: () => log.push('reminders'),
     setEnvironment: (e) => envs.push(e),
     setVoice: (on) => (status.voice = on),
     setCaptions: (on) => (status.captions = on),

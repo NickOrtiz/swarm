@@ -18,6 +18,12 @@ fn main() {
             "vault_remove",
             "vault_open",
             "vault_watch",
+            "launch_list",
+            "launch_open",
+            "reminder_add",
+            "reminder_list",
+            "reminder_remove",
+            "clipboard_text",
         ])),
     )
     .expect("tauri build");

@@ -16,6 +16,8 @@ export interface NotePorts {
   removed(noteId: string, file: VaultFile): void;
   /** Open a note in the owner's editor; null where there is no way to. */
   open: ((path: string) => Promise<boolean>) | null;
+  /** The clipboard's text, once; null where there is no way to read it. */
+  clipboard: (() => Promise<string>) | null;
 }
 
 const MAX_TEXT = 2000;
@@ -24,28 +26,50 @@ const MAX_SAME_DAY = 20;
 export function noteCapabilities(p: NotePorts): Capabilities {
   let last: { id: string; title: string; file: VaultFile; store: InboxStore } | null = null;
 
+  /** Write a new Inbox note; the next free number if today already has one with the same opening words. */
+  async function save(text: string, kind: CaptureKind): Promise<Outcome> {
+    const store = p.inbox()!;
+    for (let n = 1; n <= MAX_SAME_DAY; n++) {
+      const { id, title, ...file } = captureNote(text, kind, isoDay(p.clock()), n);
+      if ((await store.write(file)) === 'duplicate') continue;
+      last = { id, title, file, store };
+      p.saved(id, file);
+      return { ok: true, noteId: id, message: `Saved to ${file.path} (${store.label}).`, followUps: [{ label: 'Undo', prompt: 'undo that' }] };
+    }
+    return { ok: false, message: 'Not saved: there are already many notes like that today.' };
+  }
+  const noInbox = () => (p.inbox() ? null : 'There is no Inbox to save to. Choose a notes folder first.');
+
+  const clip: Capability<true> = {
+    id: 'note.clip',
+    title: 'Save the clipboard',
+    examples: ['Save my clipboard'],
+    touches: 'Reads the clipboard once; adds a new file to Inbox',
+    unavailable: () => (p.clipboard ? noInbox() : 'I can only read the clipboard from the desktop app.'),
+    parse: () => true,
+    async run() {
+      let text: string;
+      try {
+        text = await p.clipboard!();
+      } catch (e) {
+        return { ok: false, message: typeof e === 'string' ? e : "I couldn't read the clipboard." };
+      }
+      return save(text, 'clip');
+    },
+  };
+
   const capture: Capability<{ text: string; kind: CaptureKind }> = {
     id: 'note.capture',
     title: 'Save a note',
     examples: ['Note: try the riff in drop C', 'Idea: a video about dots', 'Remember that the spare key is in the drawer'],
     touches: 'Adds a new file to Inbox',
-    unavailable: () => (p.inbox() ? null : 'There is no Inbox to save to. Choose a notes folder first.'),
+    unavailable: noInbox,
     parse(raw) {
       const r = raw as { text?: unknown; kind?: unknown } | null;
       if (typeof r?.text !== 'string' || !r.text.trim() || r.text.length > MAX_TEXT) return null;
       return { text: r.text, kind: r.kind === 'idea' ? 'idea' : 'note' };
     },
-    async run({ text, kind }): Promise<Outcome> {
-      const store = p.inbox()!;
-      for (let n = 1; n <= MAX_SAME_DAY; n++) {
-        const { id, title, ...file } = captureNote(text, kind, isoDay(p.clock()), n);
-        if ((await store.write(file)) === 'duplicate') continue; // same opening words today: next number
-        last = { id, title, file, store };
-        p.saved(id, file);
-        return { ok: true, noteId: id, message: `Saved to ${file.path} (${store.label}).`, followUps: [{ label: 'Undo', prompt: 'undo that' }] };
-      }
-      return { ok: false, message: 'Not saved: there are already many notes like that today.' };
-    },
+    run: ({ text, kind }) => save(text, kind),
   };
 
   const undo: Capability<true> = {
@@ -90,7 +114,7 @@ export function noteCapabilities(p: NotePorts): Capabilities {
     },
   };
 
-  const all = new Capabilities(p.storage, () => p.clock()).add(capture).add(undo).add(open);
+  const all = new Capabilities(p.storage, () => p.clock()).add(capture).add(clip).add(undo).add(open);
   return all
     .add<true>({
       id: 'log.show',

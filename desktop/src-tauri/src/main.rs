@@ -18,8 +18,11 @@
 // (`set_input_region`, `?clicks=region`). No cursor polling there.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod ears;
 mod environment;
+mod launch;
+mod reminders;
 mod vault;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -228,6 +231,22 @@ fn ask(app: &AppHandle) {
     command(app, "ask");
 }
 
+/// Reminders are due: Mote comes out (without taking the keyboard) and the page shows them. Not during
+/// privacy stop or while the screen is locked; they wait.
+fn show_reminders(app: &AppHandle, due: serde_json::Value) -> bool {
+    let status = app.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default();
+    if status.stopped || LOCKED.load(Ordering::Relaxed) {
+        return false;
+    }
+    if !status.summoned {
+        summon(app);
+    }
+    if let Some(w) = mote(app) {
+        let _ = w.eval(&format!("window.__swarmDesktop && window.__swarmDesktop.remindersDue({due})"));
+    }
+    true
+}
+
 /// The notes items in the menu: which folder, and whether there is one to forget.
 fn show_notes_folder(app: &AppHandle) {
     let name = vault::root().and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()));
@@ -267,11 +286,16 @@ fn access_report(app: &AppHandle) -> String {
          Microphone and speech (on this computer only): {}\n\n\
          Window positions, no titles or app names: {}\n\n\
          Cursor position, for clicks: {}\n\n\
+         Can open: {} thing(s) on your list (menu → Edit what Mote can open…)\n\n\
+         Reminders kept on this computer: {}\n\n\
+         Clipboard: read only when you ask Mote to save it\n\n\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
          Privacy stop ends all of it at once.",
         on(s.ears, s.listening),
         on(s.perch, environment::running()),
         if SHOWN.load(Ordering::Relaxed) && !REGION_CLICKS.load(Ordering::Relaxed) { "in use now" } else { "not in use" },
+        launch::count(app),
+        reminders::count(),
     )
 }
 
@@ -348,6 +372,7 @@ fn companion_status(app: AppHandle, status: Status) {
         (true, true, false) => "Answer to its name (when Mote is out)",
         (true, false, _) => "Answer to its name",
     });
+    reminders::page_ready();
     if status.summoned {
         show(&app);
     } else if status.stopped {
@@ -388,7 +413,8 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch])
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -459,6 +485,7 @@ fn main() {
             let ask_item = MenuItem::with_id(app, "ask", "Ask Mote…", true, Some("Ctrl+Cmd+M"))?;
             let notes_item = MenuItem::with_id(app, "notes", "Choose notes folder…", true, None::<&str>)?;
             let forget_item = MenuItem::with_id(app, "forget-notes", "Forget notes folder", false, None::<&str>)?;
+            let launch_item = MenuItem::with_id(app, "can-open", "Edit what Mote can open…", true, None::<&str>)?;
             let access_item = MenuItem::with_id(app, "access", "What Mote can access…", true, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
@@ -478,6 +505,7 @@ fn main() {
                     &PredefinedMenuItem::separator(app)?,
                     &notes_item,
                     &forget_item,
+                    &launch_item,
                     &access_item,
                     &PredefinedMenuItem::separator(app)?,
                     &habitat_item,
@@ -498,6 +526,7 @@ fn main() {
                 forget_notes: forget_item,
             });
             show_notes_folder(app.handle());
+            reminders::start(app.handle(), show_reminders);
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
             let tray = TrayIconBuilder::with_id("mote");
@@ -515,6 +544,7 @@ fn main() {
                             vault::forget(app);
                             show_notes_folder(app);
                         }
+                        "can-open" => launch::edit(app),
                         "access" => app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {}),
                         "stop" => privacy_stop(app),
                         // Check items flip themselves when clicked; the page's status is the truth.
@@ -655,6 +685,23 @@ fn main() {
                         report("after a capture");
                         let saved = std::fs::read_dir(root.join("Inbox")).map(|d| d.count()).unwrap_or(0);
                         println!("CHECK notes files in Inbox={saved}");
+                        // Everyday actions (U2), also only with the stand-in settings.
+                        let ipc = |label: &'static str, call: &str| {
+                            let _ = w.eval(&format!("window.__got = null; window.__TAURI_INTERNALS__.invoke({call}).then((v) => (window.__got = ['ok', v]), (e) => (window.__got = ['refused', e]))"));
+                            wait(1);
+                            let _ = w.eval_with_callback("JSON.stringify(window.__got)", move |v| println!("CHECK {label}: {v}"));
+                        };
+                        ipc("can open", "'launch_list'");
+                        ipc("open something unlisted", "'launch_open', { name: 'Terminal' }");
+                        // Whether the clipboard can be read, never what is on it.
+                        ipc("clipboard readable", "'clipboard_text').then(() => 'yes'");
+                        command(&handle, "dismiss");
+                        ipc("reminder while away", "'reminder_add', { at: Date.now() + 4000, text: 'self test' }");
+                        println!("CHECK before the reminder shown={} kept={}", shown(&handle), reminders::count());
+                        wait(6);
+                        println!("CHECK after the reminder shown={} kept={}", shown(&handle), reminders::count());
+                        let _ = w.eval_with_callback("JSON.stringify(document.querySelector('.reply').innerText)", |v| println!("CHECK reminder on screen: {v}"));
+                        wait(1);
                         let _ = w.eval("window.swarmCompanion.ask('undo that')");
                         wait(4);
                         let left = std::fs::read_dir(root.join("Inbox")).map(|d| d.count()).unwrap_or(0);

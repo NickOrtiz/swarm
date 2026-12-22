@@ -83,6 +83,8 @@ export interface CompanionControls {
   setEars(on: boolean): void;
   /** The notes folder, or something in it, changed. */
   notesChanged(): void;
+  /** Reminders came due (unchecked data from the shell). */
+  remindersDue(raw: unknown): void;
   /** What should take clicks now (region mode): Mote's padded bounds and visible controls. */
   inputRects(): InputRect[];
 }
@@ -276,6 +278,7 @@ export function connectDesktop(controls: CompanionControls, w: Window & typeof g
       command: (name: string) => bridge.command(name),
       environment: (raw: unknown) => bridge.environment(raw),
       notesChanged: () => controls.notesChanged(),
+      remindersDue: (raw: unknown) => controls.remindersDue(raw),
     },
   });
   w.setInterval(() => bridge.sync(), 250);
