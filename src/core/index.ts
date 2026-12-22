@@ -1,3 +1,4 @@
+export * from './autonomy';
 export * from './character';
 export * from './embodiment';
 export * from './events';

@@ -1,5 +1,6 @@
 import type { AmbientHabit, CharacterDefinition, GagDefinition, GuestDefinition } from './character';
 import type { RequestVia } from './events';
+import { computeDrives, DEFAULT_AUTONOMY, energyRate, explainChoice, HabitMemory, pickWeighted, scoreHabits, type AutonomyChoice, type AutonomyConfig, type Drives } from './autonomy';
 import { contextMatches, EMPTY_CONTEXT, type AmbientContext, type MusicMood } from './context';
 import type { IntentSink } from './embodiment';
 import type { GameId, GameMoment, HumorFrequency, InputEvent } from './events';
@@ -72,6 +73,8 @@ export interface RuntimeSnapshot {
   guest: string | null;
   timeScale: number;
   lastActivityAt: number;
+  /** Artificial life (M9.3): current drives and the last autonomous habit choice. */
+  autonomy: { drives: Drives; lastChoice: AutonomyChoice | null };
 }
 
 export interface RuntimeOptions {
@@ -82,6 +85,8 @@ export interface RuntimeOptions {
   initialState?: 'dormant' | 'idle';
   /** Characters that may briefly front this one's body. */
   guests?: GuestDefinition[];
+  /** Artificial-life tuning (M9.3); defaults in `DEFAULT_AUTONOMY`. */
+  autonomy?: Partial<AutonomyConfig>;
 }
 
 interface EnterExtra {
@@ -144,6 +149,11 @@ export class CharacterRuntime {
   private stayAwake = false;
   private lastAmbientAt = 0;
   private nextAmbientCheckAt = AMBIENT_CHECK_MS;
+  private readonly autonomy: AutonomyConfig;
+  private readonly habitMemory = new HabitMemory();
+  /** Separate stream for which habit, so the "whether" rolls replay as before. */
+  private readonly choiceRng: Rng;
+  private lastChoice: AutonomyChoice | null = null;
 
   private lastPointer: FocusPoint | null = null;
   private pointerTravel = 0;
@@ -169,6 +179,8 @@ export class CharacterRuntime {
   constructor(options: RuntimeOptions) {
     this.character = options.character;
     this.rng = createRng(options.seed).fork(1);
+    this.choiceRng = createRng(options.seed).fork(2);
+    this.autonomy = { ...DEFAULT_AUTONOMY, ...options.autonomy };
     this.timeScale = options.timeScale ?? 1;
     this.humor = options.character.defaultHumor;
     this.state = options.initialState ?? 'dormant';
@@ -213,6 +225,7 @@ export class CharacterRuntime {
       guest: this.state === 'guest' ? (this.guest?.id ?? null) : null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
+      autonomy: { drives: this.drives(), lastChoice: this.lastChoice },
     };
   }
 
@@ -334,6 +347,7 @@ export class CharacterRuntime {
         if (!habit) return this.drop(event.type, `unknown habit "${event.habitId}"`);
         if (!HUMOR_ALLOWED.has(this.state)) return this.drop(event.type, `suppressed while ${this.state}`);
         this.lastAmbientAt = this.now;
+        this.habitMemory.record({ id: habit.id, at: this.now, durationMs: habit.durationMs });
         return this.enter('playing', `habit ${habit.id} (requested)`, { habit });
       }
       case 'privacy.stop':
@@ -606,19 +620,37 @@ export class CharacterRuntime {
     if (this.state === 'playing' && this.current?.referenceId) this.settle('gag dismissed');
   }
 
+  private drives(): Drives {
+    return computeDrives(
+      { now: this.now, context: this.context, lastActivityAt: this.lastActivityAt, lastEventAt: Math.max(this.lastAmbientAt, this.lastActivityAt) },
+      this.habitMemory,
+      this.autonomy,
+    );
+  }
+
+  /**
+   * Autonomous play (M9.3, `COMPANIONSHIP.md` §B). Once a second while idle: one roll decides
+   * whether a habit happens (the eligible habits' chances, scaled by energy); a second, separate
+   * roll picks which, weighted by its score (context fit + drives + novelty − interruption cost).
+   * No back-to-back repeats and an hourly cap per habit.
+   */
   private maybeAmbientHabit(): void {
     while (this.nextAmbientCheckAt <= this.now) {
       this.nextAmbientCheckAt += AMBIENT_CHECK_MS;
       const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
       const eligible = this.character.ambientHabits.filter((h) => since >= h.minIntervalMs && contextMatches(h.when, this.context));
       if (!eligible.length) continue;
-      // One roll per checkpoint; the chosen habit is weighted by its chance.
-      const total = eligible.reduce((sum, h) => sum + h.chancePerSecond, 0);
-      let roll = this.rng.next();
-      if (roll >= Math.min(1, total)) continue;
-      roll *= total / Math.min(1, total);
-      const habit = eligible.find((h) => (roll -= h.chancePerSecond) < 0) ?? eligible[eligible.length - 1]!;
+      const drives = this.drives();
+      const scores = scoreHabits(eligible, drives, this.now, this.habitMemory, this.character.traits, this.autonomy);
+      const open = eligible.filter((_, i) => !scores[i]!.blocked);
+      const chance = Math.min(1, open.reduce((sum, h) => sum + h.chancePerSecond, 0) * energyRate(drives.energy, this.autonomy));
+      if (this.rng.next() >= chance) continue;
+      const pick = pickWeighted(scores, this.choiceRng.next());
+      if (!pick) continue;
+      const habit = eligible.find((h) => h.id === pick.id)!;
+      this.lastChoice = { at: this.now, habitId: habit.id, drives, scores, why: explainChoice(pick, drives) };
       this.lastAmbientAt = this.now;
+      this.habitMemory.record({ id: habit.id, at: this.now, durationMs: habit.durationMs });
       this.enter('playing', `habit ${habit.id}`, { habit });
       return;
     }

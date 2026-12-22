@@ -47,6 +47,7 @@ export const MOTE: CharacterDefinition = {
       durationMs: 4200,
       minIntervalMs: 25_000,
       chancePerSecond: 1 / 40,
+      drives: { boredom: 0.3 },
     },
     {
       // A burst of silly energy: a quick lap around the stage.
@@ -55,15 +56,17 @@ export const MOTE: CharacterDefinition = {
       durationMs: 2600,
       minIntervalMs: 25_000,
       chancePerSecond: 1 / 60,
+      drives: { energy: 0.8, boredom: 0.4 },
     },
     // ── Rare (director request, 2026-12-08). Each is about 1/1500 per idle
     // second: together, roughly one rare moment every five idle minutes.
+    // Drive weights (M9.3) are first guesses, to tune with the Laboratory and the 7-day log.
     rare('sneeze', 3200, 'builds up — ah… ah… — sneezes itself apart, regroups and looks a bit embarrassed.'),
-    rare('escape', 5200, "loses a dot that makes a break for it, chases it down across the stage and brings it home."),
-    rare('juggle', 5000, 'juggles three of its own dots, then takes a small bow.'),
-    rare('doze', 6500, 'nods off standing up, jolts awake and looks around to check nobody saw.'),
+    { ...rare('escape', 5200, "loses a dot that makes a break for it, chases it down across the stage and brings it home."), drives: { boredom: 0.5, energy: 0.3 } },
+    { ...rare('juggle', 5000, 'juggles three of its own dots, then takes a small bow.'), drives: { boredom: 0.6, social: 0.2 } },
+    { ...rare('doze', 6500, 'nods off standing up, jolts awake and looks around to check nobody saw.'), drives: { energy: -0.8 } },
     rare('hiccups', 3500, 'gets the hiccups.'),
-    { ...rare('constellation', 4200, 'drifts into a little star, admires it, and lets it go.'), symbol: 'star' },
+    { ...rare('constellation', 4200, 'drifts into a little star, admires it, and lets it go.'), symbol: 'star', drives: { energy: -0.3 } },
 
     // ── Seasons and holidays (local calendar; no network) ───────────────────
     seasonal('snowman', 'shape-snowman', 4500, 'stacks itself into a little snowman, then shakes off the snow.', { occasions: ['winter'] }),
@@ -79,7 +82,7 @@ export const MOTE: CharacterDefinition = {
     seasonal('shake-off', 'shake-off', 2600, 'shakes off the rain like a wet dog.', { weather: ['rain', 'storm'] }),
     { ...seasonal('raindrop', 'shape', 3800, 'forms a raindrop.', { weather: ['rain'] }), symbol: 'raindrop' },
     { ...seasonal('catch-snow', 'shape', 4000, 'catches a snowflake and shows it off.', { weather: ['snow'] }), symbol: 'snowflake' },
-    seasonal('sunbathe', 'sunbathe', 5000, 'melts into a warm puddle and soaks up the sun.', { weather: ['clear'], dayparts: ['morning', 'day'] }),
+    { ...seasonal('sunbathe', 'sunbathe', 5000, 'melts into a warm puddle and soaks up the sun.', { weather: ['clear'], dayparts: ['morning', 'day'] }), drives: { energy: -0.4 } },
     { ...seasonal('stargaze', 'shape', 4200, 'looks up and makes a star.', { weather: ['clear'], dayparts: ['night'] }), symbol: 'star' },
     { ...seasonal('cloud', 'shape', 4000, 'drifts into a little cloud.', { weather: ['clouds', 'fog'] }), symbol: 'cloud' },
     seasonal('thunder', 'thunder-startle', 3200, 'jumps at a thunderclap and huddles small.', { weather: ['storm'] }),

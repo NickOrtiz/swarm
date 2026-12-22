@@ -147,7 +147,9 @@ rustup default stable
 
 ## Before merging the Linux branch (macOS check)
 
-The Linux work (`l1-hyprland-overlay`) changes code the Mac app shares, and it hasn't run on a Mac yet. What to check, about 10 minutes:
+**Done 2026-12-21 on the 2020 Intel MacBook (after the merge): passed.** `pnpm check` (55 files, 658 tests), `pnpm desktop:build` with no Rust warnings, the self-test (all 8 `CHECK` lines), and the director's hand checks (menu bar icon, summon/dismiss, Wander, Ask, click-through, sound after the 1.5 s doze, privacy stop). The list stays for later shared changes.
+
+The Linux work (`l1-hyprland-overlay`) changes code the Mac app shares. What to check, about 10 minutes:
 
 1. **Build and tests:** `git pull`, `pnpm install`, `pnpm check`, then `pnpm desktop:build`. It should build with no new Rust warnings. The Linux-only code is behind `cfg(target_os = "linux")`, but the tray icon and the window setup were touched.
 2. **Self-test:** run `MOTE_SELFTEST=1` with the binary inside `Mote.app/Contents/MacOS/`. Every `CHECK` line should pass; the lock steps run only on Linux.
