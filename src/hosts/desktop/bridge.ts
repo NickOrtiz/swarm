@@ -295,8 +295,9 @@ export function parseMacEnvironment(raw: unknown): { list: MacWindowList; overla
   for (const w of m.windows.slice(0, 300)) {
     const v = w as Record<string, unknown> | null;
     const r = rect(v?.rect);
-    if (!v || !r || !num(v.layer)) return null;
-    windows.push({ ...(num(v.id) ? { id: Math.trunc(v.id) } : {}), layer: Math.trunc(v.layer), rect: r });
+    // Layers and window numbers are integers that can be large (macOS uses 2147483630 for some overlays).
+    if (!v || !r || !Number.isSafeInteger(v.layer)) return null;
+    windows.push({ ...(Number.isSafeInteger(v.id) ? { id: v.id as number } : {}), layer: v.layer as number, rect: r });
   }
   const workAreas = Array.isArray(o!.workAreas) ? o!.workAreas.slice(0, 16).map(rect) : null;
   return {

@@ -223,3 +223,7 @@ Release app, 3 runs each (2026-12-17):
 ## Icons
 
 Both come from Mote's mark, `public/favicon.svg`. To redraw them after changing the mark, run `node desktop/render-icons.mjs public/favicon.svg <folder>` (it uses headless Chrome). Then copy `app-icon.png` to `desktop/` and `tray.png` to `desktop/src-tauri/icons/`, and run `cd desktop && ../node_modules/.bin/tauri icon app-icon.png -o src-tauri/icons`.
+
+## Perching
+
+Off by default. Turn it on from the menu with "Perch on window edges" (macOS only for now). While it's on and Mote is out, the app runs `mote-windows`, a small helper bundled next to the ears. It lists on-screen window rectangles about 4 times a second. It sees no titles and no app names, and it needs no permission. The page gets those rectangles as plain numbers. Dismissing Mote, privacy stop, turning perching off, or quitting stops the helper. While perching, the overlay's drawing surface covers the screen instead of the top strip. Clicks still pass through everywhere except Mote. Details and what has been checked are in `IMPLEMENTATION.md` under "M9.2 window perching".

@@ -159,6 +159,7 @@ describe('perching: window rectangles from the shell (M9.2)', () => {
     windows: [
       { id: 77, layer: 0, rect: { x: 600, y: 300, w: 500, h: 400 } },
       { id: 12, layer: 25, rect: { x: 0, y: 0, w: 1440, h: 25 } }, // the menu bar: not a normal window
+      { id: 5249, layer: 2147483630, rect: { x: 1499, y: 1, w: 29, h: 28 } }, // a system overlay: a huge layer number, seen on a real Mac
     ],
   };
   const watches = (calls: Array<[string, Record<string, unknown> | undefined]>) => calls.filter(([c]) => c === 'environment_watch').map(([, a]) => a!.on);
