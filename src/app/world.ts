@@ -71,6 +71,7 @@ import type { InboxStore } from './inbox';
 import { noteCapabilities } from './note-capabilities';
 import { addDeskCapabilities, type DeskHost, type Reminder } from './desk-capabilities';
 import type { Capabilities } from '../capabilities';
+import { ContextInbox, parseContextEvent } from '../perception/context-events';
 import type { CapabilityCall } from '../cognition/note-talk';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
@@ -110,7 +111,11 @@ export interface ConversationEntry {
   proposal?: { noteId: string; path: string; title: string; status: ProposalStatus; store: string };
   /** What the owner may want next, as prompts ("undo that"). */
   followUps?: ReadonlyArray<{ label: string; prompt: string }>;
+  /** News from another program, not a reply. */
+  news?: true;
 }
+
+type NoteExtras = Pick<ConversationEntry, 'followUps' | 'news'>;
 
 /** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
 const MIN_THINK_MS = 700;
@@ -236,7 +241,7 @@ export class World implements LabWorld {
   private readonly openSpeech: OpenSpeech | null;
   private readonly responder: Responder;
   private requestCounter = 0;
-  private replies: Array<{ id: string; response: Response; readyAt: number; followUps?: ConversationEntry['followUps'] }> = [];
+  private replies: Array<{ id: string; response: Response; readyAt: number; extras?: NoteExtras }> = [];
   private speech: SpeechCapture | null = null;
   /** A released capture still hearing the last words (privacy stop and sleep abort it too). */
   private speechEnding: SpeechCapture | null = null;
@@ -284,6 +289,9 @@ export class World implements LabWorld {
   /** What Mote can do for the owner without a model (docs/ASSISTANT.md). */
   readonly capabilities: Capabilities;
   private readonly desk: ReturnType<typeof addDeskCapabilities>;
+  private readonly nests: boolean;
+  /** News from other programs, waiting for a good moment. */
+  private readonly news = new ContextInbox();
   /** Newer contents of the same notes folder, waiting for the current search to finish. */
   private newerVault: LoadedVault | null = null;
   private research: ResearchApi | null;
@@ -357,6 +365,8 @@ export class World implements LabWorld {
     /** Brand marks (logos) the owner keeps locally; absent = colours only. */
     brandMarks?: ReadonlyMap<string, BrandMark>;
     responder?: Responder;
+    /** Lay a nest to sleep and be quiet in (docs/NEST.md). Off on the Stage. Default on. */
+    nest?: boolean;
     /** Local knowledge source (fixture vault now; read-only real vault in M6). */
     knowledge?: {
       vault: LoadedVault;
@@ -382,6 +392,7 @@ export class World implements LabWorld {
     this.voiceOut = options.voiceOutput ?? null;
     this.voiceSig = sanitizeSignature(parseStored(options.storage.getItem(VOICE_KEY)) ?? DEFAULT_SIGNATURE);
     this.clock = options.clock ?? (() => new Date());
+    this.nests = options.nest ?? true;
     this.vault = options.knowledge?.vault ?? null;
     this.inbox = options.knowledge?.inbox ?? null;
     this.research = options.knowledge?.research ?? null;
@@ -580,6 +591,11 @@ export class World implements LabWorld {
     this.brandAsk = null;
     this.body.setViewport(this.viewport.w, this.viewport.h, this.viewport.fixedUnit);
     this.text = new TextEmbodiment(MOTE.displayName);
+    this.text.wording = (intent) => {
+      if (!this.nests) return null;
+      if (intent.kind === 'rest' && intent.variant === 'sleep') return `${MOTE.displayName} settles into its nest and sleeps.`;
+      return intent.kind === 'idle' && this.runtime?.snapshot().quiet ? `${MOTE.displayName} is resting quietly in its nest.` : null;
+    };
     this.text.onLine((l) => this.textL.forEach((f) => f(l.text, l.kind)));
     const runtime = this.runtime;
     this.voiceChannel = new MoteVoiceChannel({
@@ -683,6 +699,7 @@ export class World implements LabWorld {
     }
     this.advanceDisplayPreview();
     this.applyNewerVault();
+    this.flushNews();
     this.flushReplies();
     this.advanceKnowledge();
     this.advanceCreative();
@@ -701,6 +718,8 @@ export class World implements LabWorld {
       if (this.shownObject === this.propUp.object) this.showObject(null);
       this.propUp = null;
     }
+    const { state, quiet } = this.runtime.snapshot();
+    this.body.setNest(this.nests && (state === 'dormant' || (quiet && (state === 'idle' || state === 'waking'))));
     this.body.step(dt);
     if (this.body.filedCount !== this.filedSeen) {
       this.filedSeen = this.body.filedCount;
@@ -1195,21 +1214,36 @@ export class World implements LabWorld {
   }
 
   /** A short local announcement (timer done) presented like a ritual: thinking briefly, then the result. */
-  private presentRitual(result: RequestResult, followUps?: ConversationEntry['followUps']): void {
+  private presentRitual(result: RequestResult, extras: NoteExtras = {}): void {
     const id = `ritual-${++this.ritualCounter}`;
     this.dispatch({ type: 'request.start', requestId: id, via: 'ritual' });
     if (this.runtime.snapshot().pendingRequest !== id) {
-      this.log({ role: 'character', text: result.message, source: result.source, ...(followUps ? { followUps } : {}) });
+      this.log({ role: 'character', text: result.message, source: result.source, ...extras });
       return;
     }
-    this.replies.push({ id, response: { result }, readyAt: this.runtime.snapshot().now + 300, ...(followUps ? { followUps } : {}) });
+    this.replies.push({ id, response: { result }, readyAt: this.runtime.snapshot().now + 300, extras });
   }
 
   /** Reminders the owner set are due: show them like a finished timer. Returns the readable line. */
   remind(due: Reminder[]): Pick<ConversationEntry, 'text' | 'followUps'> {
     const out = this.desk.due(due);
-    this.presentRitual({ tone: 'answer', caption: 'REMINDER', message: out.message, source: 'scripted' }, out.followUps);
+    this.presentRitual({ tone: 'answer', caption: 'REMINDER', message: out.message, source: 'scripted' }, out.followUps ? { followUps: out.followUps } : {});
     return { text: out.message, followUps: out.followUps };
+  }
+
+  /** Something happened in another program (unchecked data from the host). At most, Mote shows a sign. */
+  contextEvent(raw: unknown): void {
+    const e = parseContextEvent(raw);
+    if (e && this.runtime.snapshot().state !== 'stopped') this.news.add(e, this.clock().getTime());
+  }
+
+  /** Show held news when Mote is free; quiet mode, a focus session, a game or an answer on show each hold it. */
+  private flushNews(): void {
+    const state = this.runtime.snapshot().state;
+    if (state === 'stopped') return this.news.clear();
+    if (this.quiet || this.player || this.preview || !['idle', 'curious', 'playing', 'music', 'dormant'].includes(state)) return;
+    const n = this.news.take(this.clock().getTime());
+    if (n) this.presentRitual({ tone: 'answer', caption: n.caption, symbol: n.symbol, message: n.message, source: 'scripted' }, { news: true });
   }
 
   /** Raw pointer input from the host (gestures, catch, and ambient movement). */
@@ -1229,7 +1263,7 @@ export class World implements LabWorld {
     const due = this.replies.filter((r) => r.readyAt <= now);
     if (!due.length) return;
     this.replies = this.replies.filter((r) => r.readyAt > now);
-    for (const { id, response, followUps } of due) {
+    for (const { id, response, extras } of due) {
       if (this.runtime.snapshot().pendingRequest !== id) continue; // superseded, cancelled or abandoned
       if (response.capability) {
         void this.runCapability(id, response.capability);
@@ -1254,7 +1288,7 @@ export class World implements LabWorld {
         source: result.source,
         ...(result.symbol ? { symbol: result.symbol } : {}),
         ...(result.caption ? { caption: result.caption } : {}),
-        ...(followUps ? { followUps } : {}),
+        ...extras,
       });
       const action = response.action;
       if (isAllowedAction(action)) this.runAction(action);
@@ -2331,6 +2365,8 @@ export class World implements LabWorld {
   setQuiet(on: boolean): void {
     if (on) this.silenceVoice();
     this.dispatch({ type: 'settings.quiet', on });
+    const { state, current } = this.runtime.snapshot();
+    if (state === 'idle' && current) this.text.perform(current); // the same rest, now described with (or without) the nest
     this.changed();
   }
 

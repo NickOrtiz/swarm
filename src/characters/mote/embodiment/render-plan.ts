@@ -403,6 +403,9 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
   // A saved note being filed into the brain: its dot glows in the accent colour as it travels.
   const filed = body.filingDot;
   const fileAmt = filed ? Math.round(filed.amount * 10) / 10 : 0;
+  // The nest: mostly the cool tone, so it reads as something the body lies in.
+  const nestAmt = Math.round(body.nestAmount * 10) / 10;
+  const nest = nestAmt > 0 ? body.nestDots : null;
   for (const p of parts) {
     if (p.vis < 0.02 || p.id === body.highlightId || (hl > 0.02 && body.alternateIds.includes(p.id))) continue;
     let alpha = Math.min(1, b * p.glow * p.vis * p.lum * p.fade);
@@ -416,7 +419,8 @@ export function planMote(body: MoteBody, widthPx: number, heightPx: number, pale
     // Quantized like the guest blend, so the canvas glow-sprite cache stays small.
     // The tint spreads outward from the dot holding the answer, so each dot has its own amount.
     const tk = Math.round(Math.max(body.tintAmountOf(p.id), body.markAmount) * 10) / 10;
-    const own = tintRgb ? mix(tones[ti]!, onDark(tintRgb), tk) : tones[ti]!;
+    const plain = nest?.has(p.id) ? mix(tones[ti]!, palette.cool, 0.8 * nestAmt) : tones[ti]!;
+    const own = tintRgb ? mix(plain, onDark(tintRgb), tk) : plain;
     const finder = finding?.has(p.id) ?? false;
     const base_ = isNeedle ? needleRgb : guestRgb ? mix(own, guestRgb, Math.round(fAmt * 10) / 10) : own;
     const filing = fileAmt > 0 && p.id === filed!.id;

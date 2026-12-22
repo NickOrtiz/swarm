@@ -90,6 +90,14 @@ Approved to build as proposed habits; feel and timing still need director review
 
 A dismissed Mote stays away, with one exception: a reminder the owner set. When it's due, Mote comes out, shows REMINDER with a readable line, and offers Snooze. It never comes out during privacy stop or behind the lock screen. Quiet mode keeps it silent but doesn't hold it back, since the owner asked for it.
 
+### News from Claude Code (2026-12-21, pending director review)
+
+DONE! (or "3 DONE") with a check, STUCK with a warning, YOUR TURN with an exclamation mark, each with a readable line. Shown only when Mote is out and free; otherwise it waits. If it has dozed off, it wakes for it.
+
+### The nest (design approved 2026-12-21, feel pending director review)
+
+Before it sleeps, Mote drifts home from wherever it is, circles once while laying a shallow bowl from some of its own dots, sinks in and breathes out. Waking, it stretches up and shakes the bowl back into itself. In quiet mode it sits up in the nest, awake; it gets up for you and settles back. Never for privacy stop, focus or the Stage. Reduced motion: no circling; dots fade from place to place. Design: `NEST.md`.
+
 ### Wandering (approved 2026-12-17, `COMPANIONSHIP.md`)
 
 | Behaviour | Description | Status |
@@ -107,6 +115,6 @@ Company without initiative. The owner turns it on (Q, the Quiet button, the menu
 
 - **Held back:** autonomous habits, gags, cursor curiosity, wandering (Mote goes home), and every sound. Going quiet ends a habit, gag or curiosity already running.
 - **Still works:** anything the owner does — pokes, touch, asking, answers (as text), focus, games, the tuner. Captions and the readable text are unaffected.
-- **Not yet:** holding context events until later (M10.1) and the nest as its resting spot (M9.4).
+- **Its nest:** with nothing to do, it sits up in its nest (below). Claude Code news waits until quiet ends.
 
 Arbitration: wandering is autonomous play (below music, above ambient). It happens only while idle or curious, and goes home at once for intentional interaction, active tasks, focus and tuning.

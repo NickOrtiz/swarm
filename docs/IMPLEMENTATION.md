@@ -2086,7 +2086,7 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 
 `docs/spikes/LINUX.md`, L2, and the Linux half of U2 (`ASSISTANT.md`). Built on `u2-everyday`. How to set it up: `DESKTOP.md`, "Key bindings and Waybar (L2)".
 
-- **`control.rs`** (Linux only): the control socket at `$XDG_RUNTIME_DIR/swarm/mote.sock` (`MOTE_CONTROL_SOCKET` overrides it, for the self-test).
+- **`control.rs`** (Linux only): the control socket at `$XDG_RUNTIME_DIR/swarm/mote.sock` (first with `MOTE_CONTROL_SOCKET` to override it; see "One channel" below).
   - The folder is created 0700 and must stay so: one that is a link, someone else's, or open to others is refused. The socket is 0600.
   - A socket that still answers means another Mote is running, and it isn't taken over. One left by a crash is cleared.
   - One request line of at most 64 bytes, with a 2 s read timeout. `parse` knows a fixed list only. Commands run on the main thread, as the tray menu's do.
@@ -2108,6 +2108,48 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 **Not verified (needs a person):** the Waybar module's clicks and look in the bar; opening Obsidian from the list (`gtk-launch obsidian`); the reminder's notification through mako; a password manager's copy being refused (the check looks for KDE's `x-kde-passwordManagerHint`, which KeePassXC sets); suspend and resume (carried from L1).
 
 **Limits:** a socket left by `kill` stays until the next start, which clears it. No peer-credential check: the folder's and socket's modes are the guard.
+
+## U4, first part: Claude Code tells Mote (2026-12-21, branch `u4-claude-code-hook`)
+
+M10.1's first integration (`COMPANIONSHIP.md` items 41–44).
+
+- **`channel.rs`**: the local socket and token (`CHANNEL.md`), without Tauri, shared by the app and the new **`mote` command** (`src/bin/mote.rs`). L2's commands are meant to use the same channel; the `command` message is reserved, not built.
+- **`events.rs`**: off until turned on from the menu; rebuilds each event from known fields.
+- **`src/perception/context-events.ts`**: checks again, merges, holds and expires. `World.flushNews` shows it when Mote is free.
+- **Hooks used:** `UserPromptSubmit` (only to time the turn), `Stop`, `StopFailure`, and `Notification` for permission and input requests. `Stop` fires after every reply, hence the one-minute rule. A `Stop` with background tasks still running, and anything from a subagent, is ignored.
+
+**Verified:** Rust tests (token, permissions of the files, junk, a stale socket, a second Mote refused; what the hook passes on); `tests/context-events.test.ts` (merging, expiry, quiet, focus, privacy stop); the app self-test runs the real `mote hook` with a hook's input, with listening off and on.
+
+**The director tried it in the release app with the hooks installed (2026-12-21): it works.**
+
+**Limits:** this computer only. Answering a permission request doesn't clear a waiting YOUR TURN; it expires, or goes when you send the next prompt.
+
+## U4, second part: the nest (2026-12-21, branch `u4-nest-build`)
+
+Design in `NEST.md`; behaviour in `BEHAVIORS.md`.
+
+- **`embodiment/nest.ts`**: the bowl's shape and the going-to-bed timing, pure. **`MoteBody.setNest`** says when a nest is wanted; the body lays it only after 0.4 s at rest, and gets up when it has something to perform or somewhere to go.
+- **`World`** wants one while asleep, or quiet with nothing to do. The runtime is unchanged, so sleep still stops the microphone and the rest at once. The Stage turns it off (`nest: false`).
+- **Companion:** sleep no longer holds Mote where it is. `Roam` and `PerchControl` take it home as they do whenever wandering isn't allowed.
+
+**Verified:**
+- `tests/nest.test.ts` and a new case in `tests/perch.test.ts`: laying, waking, waiting until home, petting, privacy stop, reduced motion, the Stage, quiet mode, focus, going home from a stroll and from an edge.
+- 759 tests and the browser smoke test pass.
+- The companion page in a headless browser, with the nap and stroll timings shortened: it dozed off mid-stroll, drifted home and slept in the nest, with no errors.
+- Cost asleep: 1.38 ms a frame against 1.25 ms without the nest, about 0.2% of a core at 15 frames a second (simulation and draw plan only).
+
+**The director tried it and reports it works (2026-12-21).** Detailed feedback on the feel is still welcome.
+
+**Limits:** always at home; the owner can't move it until M9.5. From the far side of a wide screen the drift home takes about 15 seconds.
+
+## One channel for the hook and the Linux controls (2026-12-21, in L2's PR)
+
+The Claude Code hook and L2 were built at the same time, each with a socket and a `mote` command. On Linux both used `$XDG_RUNTIME_DIR/swarm/mote.sock`. They are now one (`CHANNEL.md`); the L2 section above describes `control.rs` as it was first built.
+
+- **`channel.rs`** owns the socket for both, with L2's stricter rules: a folder that isn't the owner's alone is refused on Linux, a live socket isn't taken over, and a file that isn't a socket is left alone.
+- **`control.rs`** keeps the command list, Waybar's line and the followers.
+- **`events.rs`** opens the channel. On Linux it is open while the app runs, and events are refused while "Tell me when Claude Code is done" is off. On macOS it is open only while that is on, and commands are refused.
+- **`MOTE_CHANNEL_DIR`** (a folder) replaces `MOTE_CONTROL_SOCKET`. With `MOTE_VAULT_CONFIG` set, the app's channel is in `channel/` beside it.
 
 ## L3, slice 1: Hyprland IPC adapter (2026-12-21, branch `l3-hyprland-observation`)
 

@@ -403,7 +403,8 @@ world.onConversation(() => {
   if (!last || last.id === shownEntry) return;
   shownEntry = last.id;
   // An answer to something you asked always shows; anything else only with captions on.
-  const answer = entries[i - 1]?.role === 'owner';
+  // So does news you asked to hear (Claude Code is done).
+  const answer = entries[i - 1]?.role === 'owner' || last.news;
   // An answer from the owner's own notes offers the note itself.
   const actions = last.followUps ?? (notes && last.citations?.some((c) => !c.fixture) ? [{ label: 'Open in Obsidian', prompt: 'open it' }] : []);
   if (answer || captionsOn) showReply(last.speaker ?? world.characterName, last.text, actions);
@@ -446,8 +447,8 @@ setInterval(refresh, 500);
 // ── wandering step ──────────────────────────────────────────────────────────
 /** Called to it: anything where you're talking to it or it's working for you. */
 const RECALL: ReadonlySet<RuntimeState> = new Set(['attentive', 'listening', 'thinking', 'presenting', 'guest', 'warning', 'focus', 'tuning']);
-/** Performing or being handled where it is. */
-const HOLD: ReadonlySet<RuntimeState> = new Set(['touched', 'playing', 'celebrating', 'game', 'music', 'dormant', 'stopped']);
+/** Performing or being handled where it is. (Asleep isn't here: it drifts home to its nest.) */
+const HOLD: ReadonlySet<RuntimeState> = new Set(['touched', 'playing', 'celebrating', 'game', 'music', 'stopped']);
 // ?wander=quick: strolls start within seconds and the cursor story comes round sooner (for trying it out).
 const quick = params.get('wander') === 'quick';
 // Review sessions: ?awake (and ?wander=quick) keep it from dozing off after 3 minutes alone, so
@@ -512,7 +513,7 @@ function roamStep(dt: number): void {
   world.body.setRest({ x: p.x / W, y: p.y / H });
   // Along the top it swims: limbs reach ahead and pull it along (not when it zips home).
   // (Not while a habit or a touch holds it: the controller only follows the body then. Not in the air.)
-  world.body.setWalking(wanderOn && !HOLD.has(state) && !p.away);
+  world.body.setWalking(wanderOn && state !== 'dormant' && !HOLD.has(state) && !p.away);
   if (p.moment) touched();
   // Looking at the cursor uses the existing curious tilt: the runtime sees the pointer there.
   const now = performance.now();
@@ -557,7 +558,7 @@ function run(): void {
           state: s.state,
           sinceInputMs: performance.now() - lastInputAt,
           sinceStateMs: s.now - s.stateSince,
-          moving: lastRoam !== null && (lastRoam.heading !== 0 || lastRoam.goal !== 'home'),
+          moving: lastRoam !== null && (lastRoam.heading !== 0 || lastRoam.goal !== 'home' || (lastPerch?.away === true && s.state === 'dormant') || world.body.nestMoving),
           reducedMotion: Boolean(world.getTuning().reducedMotion),
         });
         return target;
@@ -672,7 +673,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => world.contextEvent(raw), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
