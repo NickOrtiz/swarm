@@ -2250,7 +2250,9 @@ Two desktop apps can now share one Mote over Tailscale. Off by default.
 - `desktop/travel-check.mjs`: two real copies of the app, over the Mac's Tailscale address. A wrong code refused, pairing, summoning across (about 1.6 s), a message to a dismissed Mote, restarts, a quit in the middle of a delivery, privacy stop.
 - Rust tests for the line reader, slow senders and callers from outside Tailscale; `tests/travel-host.test.ts`.
 
-**Not verified:** two different computers; anything on Linux, including the build; waking from sleep; the lock check on macOS with a locked screen; how it looks on the real desktop.
+**Director's check (2026-12-22):** the Mac and the Arch laptop, each built from this branch, are paired and it works.
+
+**Not individually confirmed:** a message waiting for a locked screen (macOS and Linux); waking from sleep; the automated tests on Linux.
 
 **Not built yet:** travelling on its own (the setting from the plan); T3 (Android).
 
