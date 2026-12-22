@@ -38,6 +38,11 @@ export type InputEvent =
   | { type: 'privacy.stop' }
   | { type: 'privacy.resume' }
   | { type: 'settings.humor'; frequency: HumorFrequency }
+  /**
+   * Quiet mode (the owner's toggle): company without initiative. No habits, gags or cursor curiosity,
+   * no wandering and no sounds; anything the owner does still gets a response.
+   */
+  | { type: 'settings.quiet'; on: boolean }
   /** The owner switched an audio input on for music or for the tuner, or off. */
   | { type: 'audio.mode'; mode: 'off' | 'music' | 'tuner' }
   /**

@@ -73,6 +73,8 @@ export interface RuntimeSnapshot {
   guest: string | null;
   timeScale: number;
   lastActivityAt: number;
+  /** Quiet mode: the owner asked for company without initiative. */
+  quiet: boolean;
   /** Artificial life (M9.3): current drives and the last autonomous habit choice. */
   autonomy: { drives: Drives; lastChoice: AutonomyChoice | null };
 }
@@ -161,6 +163,7 @@ export class CharacterRuntime {
   private curiosityRefractoryUntil = 0;
 
   private humor: HumorFrequency;
+  private quiet = false;
   private musicMode = false;
   private tunerMode = false;
   private soundActive = false;
@@ -225,6 +228,7 @@ export class CharacterRuntime {
       guest: this.state === 'guest' ? (this.guest?.id ?? null) : null,
       timeScale: this.timeScale,
       lastActivityAt: this.lastActivityAt,
+      quiet: this.quiet,
       autonomy: { drives: this.drives(), lastChoice: this.lastChoice },
     };
   }
@@ -276,7 +280,7 @@ export class CharacterRuntime {
           this.enter('dormant', 'inactivity');
           break;
         }
-        this.maybeAmbientHabit();
+        if (!this.quiet) this.maybeAmbientHabit();
         break;
       default:
         break;
@@ -358,6 +362,12 @@ export class CharacterRuntime {
         return this.enter('waking', 'privacy resumed');
       case 'settings.humor':
         this.humor = event.frequency;
+        return;
+      case 'settings.quiet':
+        if (this.quiet === event.on) return this.drop(event.type, `quiet already ${event.on ? 'on' : 'off'}`);
+        this.quiet = event.on;
+        // Going quiet ends what Mote started on its own (a habit, a gag, curiosity); a task or interaction carries on.
+        if (event.on && (this.state === 'playing' || this.state === 'curious')) this.settle('quiet mode');
         return;
       case 'speech.start':
         if (this.state !== 'attentive') return this.drop(event.type, 'speech requires attention first');
@@ -569,7 +579,7 @@ export class CharacterRuntime {
       this.emitFocus(p);
       return;
     }
-    if (this.state !== 'idle') return;
+    if (this.state !== 'idle' || this.quiet) return;
     if (this.now < this.curiosityRefractoryUntil) {
       this.pointerTravel = 0;
       return;
@@ -602,6 +612,7 @@ export class CharacterRuntime {
 
   private gagBlockedReason(gag: GagDefinition): string | null {
     if (this.humor === 'off') return 'humor off';
+    if (this.quiet) return 'quiet mode';
     if (!HUMOR_ALLOWED.has(this.state)) return `suppressed while ${this.state}`;
     const globalCooldown = this.character.timing.humorCooldownMs[this.humor];
     if (this.now - this.lastGagAt < globalCooldown) return 'humor cooldown';

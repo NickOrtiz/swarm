@@ -81,6 +81,8 @@ export interface LabWorld {
   fps(): number;
   dispatch(event: InputEvent): void;
   setHumor(f: HumorFrequency): void;
+  readonly quiet: boolean;
+  setQuiet(on: boolean): void;
 
   getTuning(): TuningValues;
   setTuning(t: TuningValues): void;

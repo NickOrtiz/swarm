@@ -95,4 +95,12 @@ Approved to build as proposed habits; feel and timing still need director review
 | Travelling styles | The swarm uses its dots in different ways to get about, one style per stroll (a long stroll may switch): **crawl** (the tentacles above), **roll** (the whole ball of bees turns, full to the middle, with bright bands riding round so you can see the top go over and under), **hop** (cartoon hops, squashing on landing and stretching in the air), **eel** (a long ribbon with a wave running down it), **inchworm** (stretches forward, then bunches up with a hump). The sway, eddies and stragglers go with all of them | Director request 2026-12-17 ("more like a swarm that can use its dots in many ways"); feel and the mix to review |
 | Cursor story | A cursor resting near the top: turns curious, walks over cautiously, stops short and looks; if it moves away, follows briefly, gives up, goes back. Long cooldown | Approved; feel to review |
 
+### Quiet mode (proposed 2026-12-21, director to review)
+
+Company without initiative. The owner turns it on (Q, the Quiet button, the menu bar menu, or the Laboratory); it stays on until turned off, through sleep and privacy stop.
+
+- **Held back:** autonomous habits, gags, cursor curiosity, wandering (Mote goes home), and every sound. Going quiet ends a habit, gag or curiosity already running.
+- **Still works:** anything the owner does — pokes, touch, asking, answers (as text), focus, games, the tuner. Captions and the readable text are unaffected.
+- **Not yet:** holding context events until later (M10.1) and the nest as its resting spot (M9.4).
+
 Arbitration: wandering is autonomous play (below music, above ambient). It happens only while idle or curious, and goes home at once for intentional interaction, active tasks, focus and tuning.

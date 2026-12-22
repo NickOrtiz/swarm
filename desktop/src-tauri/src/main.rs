@@ -46,6 +46,9 @@ struct Status {
     summoned: bool,
     stopped: bool,
     wander: bool,
+    /// Quiet mode: company without initiative or sound.
+    #[serde(default)]
+    quiet: bool,
     voice: bool,
     captions: bool,
     /// Ears are turned on (the owner's setting) and whether they are listening right now.
@@ -59,6 +62,7 @@ struct Shell {
     status: Mutex<Status>,
     toggle: MenuItem<Wry>,
     wander: CheckMenuItem<Wry>,
+    quiet: CheckMenuItem<Wry>,
     voice: CheckMenuItem<Wry>,
     captions: CheckMenuItem<Wry>,
     ears: CheckMenuItem<Wry>,
@@ -265,6 +269,7 @@ fn companion_status(app: AppHandle, status: Status) {
         (false, false) => "Summon Mote",
     });
     let _ = shell.wander.set_checked(status.wander);
+    let _ = shell.quiet.set_checked(status.quiet);
     let _ = shell.voice.set_checked(status.voice);
     let _ = shell.captions.set_checked(status.captions);
     let _ = shell.ears.set_checked(status.ears);
@@ -369,6 +374,7 @@ fn main() {
             let toggle_item = MenuItem::with_id(app, "toggle", "Summon Mote", true, Some("Cmd+Shift+M"))?;
             let stop_item = MenuItem::with_id(app, "stop", "Privacy stop", true, Some("Alt+Cmd+Shift+M"))?;
             let wander_item = CheckMenuItem::with_id(app, "wander", "Wander along the top", true, true, None::<&str>)?;
+            let quiet_item = CheckMenuItem::with_id(app, "quiet", "Quiet", true, false, None::<&str>)?;
             let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
             let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
             // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
@@ -382,6 +388,7 @@ fn main() {
                     &stop_item,
                     &PredefinedMenuItem::separator(app)?,
                     &wander_item,
+                    &quiet_item,
                     &voice_item,
                     &captions_item,
                     &ears_item,
@@ -395,6 +402,7 @@ fn main() {
                 status: Mutex::new(Status { wander: true, voice: true, ..Status::default() }),
                 toggle: toggle_item,
                 wander: wander_item,
+                quiet: quiet_item,
                 voice: voice_item,
                 captions: captions_item,
                 ears: ears_item.clone(),
@@ -413,6 +421,7 @@ fn main() {
                         "stop" => privacy_stop(app),
                         // Check items flip themselves when clicked; the page's status is the truth.
                         "wander" => command(app, if state(|s| s.wander) { "wander-off" } else { "wander-on" }),
+                        "quiet" => command(app, if state(|s| s.quiet) { "quiet-off" } else { "quiet-on" }),
                         "voice" => command(app, if state(|s| s.voice) { "voice-off" } else { "voice-on" }),
                         "captions" => command(app, if state(|s| s.captions) { "captions-off" } else { "captions-on" }),
                         "ears" => command(app, if state(|s| s.ears) { "ears-off" } else { "ears-on" }),

@@ -1562,7 +1562,7 @@ Step 1 of the revised order in `COMPANIONSHIP.md` (item 55): get the browser bui
 **Not verified / limitations**
 - No desktop shell yet: real click-through, a global shortcut and the menu bar icon are the spike's job. Headless numbers aren't real CPU.
 - Dismissing ends a running focus session or catch game, because sleep does (existing rule). Whether focus should keep going in the menu bar icon is a decision for the app build.
-- No quiet mode exists in the runtime yet (item 36 lists it in the menu); the companion has no Quiet button for now.
+- No quiet mode exists in the runtime yet (item 36 lists it in the menu); the companion has no Quiet button for now. *(Built 2026-12-21: see Quiet mode below.)*
 - Push-to-talk isn't wired in the companion; ears (by name) and typing are.
 - Mote is drawn about 100 px across in a 260 px corner; the director approved the size for now (2026-12-17).
 - Pour-out and stream-back rituals are proposals, not built; summon and dismiss use the existing wake and sleep.
@@ -1940,3 +1940,23 @@ Calmer and more varied. Most of the drop comes from the hourly cap: stray partic
 - **Test timing:** the inner-universe test "Mote's total light stays steady…" got its own 15 s timeout. On `main` it already took 3.4–4.3 s of its 5 s in a full parallel run (1.4 s alone), and timed out now and then on this branch.
 
 **Not done:** the stroll and approach numbers (`IMPLEMENTATION.md`, Wandering) aren't sliders yet; wandering doesn't read drives; quiet mode; the four proposed gags.
+
+## Quiet mode (2026-12-21, branch `quiet-mode`, proposed behaviour)
+
+The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app's menu lists Quiet (`COMPANIONSHIP.md` item 36). Behaviour in `BEHAVIORS.md`, Quiet mode, for the director to review.
+
+- **Runtime:** a `settings.quiet` event (validated) and `snapshot().quiet`. While on: no autonomous habits, gags dropped ("quiet mode"), no curiosity from pointer movement. Turning it on settles a running habit, gag or curiosity. It survives sleep and privacy stop. Requested habits (Laboratory buttons) and all owner interactions still work.
+- **World:** `setQuiet()`. Quiet is a voice-quiet reason, so every sound is held, and turning it on cuts a sound in progress.
+- **Companion:** a Quiet button and the Q key, saved between visits (`swarm.companion.quiet`). Wandering stays home while quiet. The `?stats` line says so.
+- **Desktop:** `quiet` in the status the page sends, the `quiet-on` and `quiet-off` commands, and a Quiet check item in the menu bar menu (after Wander).
+- **Laboratory:** a Quiet mode checkbox under Triggers.
+
+**Verified:**
+- 6 new tests in `tests/autonomy.test.ts`: no habits for an hour while quiet and back afterwards; going quiet ends a habit; the cursor doesn't stir curiosity; gags dropped; pokes, attention and focus still work; it survives privacy stop and sleep; event validation. The bridge test covers the new command and status field.
+- `pnpm check`: 56 files, 677 tests.
+- `pnpm desktop:build`: no Rust warnings. The self-test: all 8 `CHECK` lines, and the status line carries `quiet`.
+- In the browser (headless Chrome, `companion.html?wander=quick&awake`): Q turns it on, the button shows pressed, wandering goes home, the explanation shows, no console errors.
+
+**Not tested by hand:** the menu bar's Quiet item in the running app.
+
+**Not done:** holding context events while quiet (M10.1 doesn't exist yet); the nest (M9.4).
