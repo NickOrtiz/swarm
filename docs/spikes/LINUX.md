@@ -1,6 +1,6 @@
 # Linux and Hyprland: feasibility, architecture and milestones (proposal)
 
-**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is done (Tauri plus layer shell, merged 2026-12-18): results below, under "L1 results". L2 is built, and the key bindings work by hand; the Waybar module and suspend still need a look: "L2 results". L3 has started: "L3 results so far". Elsewhere the research is from documentation and existing projects.
+**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is done (Tauri plus layer shell, merged 2026-12-18): results below, under "L1 results". L2 is built and checked by hand: "L2 results". L3 has started: "L3 results so far". Elsewhere the research is from documentation and existing projects.
 
 **Target:** Arch Linux, Hyprland on Wayland, Waybar, Wofi, Hyprpaper, Hyprlock, Hypridle, Ghostty, Fish, Obsidian, on a 2015 MacBook. The director treats Hyprland as a first-class desktop target and is willing to shape the desktop around Mote.
 
@@ -235,7 +235,7 @@ On the 2015 MacBook Pro (Iris 6100), Arch, Hyprland 0.56.2. Requirements and set
 | Sound | ✅ with `gst-plugins-good`: a `mote-desktop` stream plays through PipeWire, and the output monitor recorded the summon sound (peak about 7,500 of 32,767 at 50% volume). Audio starts without a click (`running`). Without the package, WebKit reports `autoaudiosink not found`, and its audio context stays `suspended` |
 | CPU and memory: summoned, wandering, dismissed | ✅ measured, on AC, with the top strip: WebGL about 45% of a core idle and 39–45% wandering, 0.3% dismissed; Canvas 2D about 71%. Full screen it was 54% and 57%. Table in `docs/DESKTOP.md` |
 | Battery | ✅ measured (table in `docs/DESKTOP.md`): 12.7 W without Mote, 14.0 W dismissed, 21.2 W summoned idle, 28.8 W wandering. That's 4.7 h of battery without Mote, 2.8 h with it out and idle, and 2.1 h wandering. Dismissed cost 1.3 W, from an audio context left running; that's fixed, and dismissed is now the same as without Mote (12.8 W) |
-| Asleep (suspend and resume) | ⏳ not tested; carried into L2. Locking, the nearest case, works |
+| Asleep (suspend and resume) | ✅ in L2 (below). Locking, the nearest case, works |
 | **Decision:** Tauri plus layer shell, or the dedicated GTK host | ✅ **Tauri plus layer shell** (director, 2026-12-17). See "L1 decision" below |
 
 **Learned:**
@@ -311,10 +311,10 @@ On the same machine, built on U2 (`u2-everyday`). Setup: `docs/DESKTOP.md`, "Key
 | U2 reminders: the system notification on Linux | ✅ 2026-12-22: a reminder came due and mako showed "Mote: reminder" from `mote-desktop` with its text (director saw it); Mote came out to show it, and the reminder was then cleared |
 | Control socket, owner-only, fixed command list | ✅ `$XDG_RUNTIME_DIR/swarm/mote.sock`, folder 0700, socket 0600; unknown commands refused; a live socket isn't taken over, a stale one is cleared |
 | `mote` command | ✅ toggle, summon, dismiss, ask, privacy stop, wander/quiet/voice/captions, status; exit statuses for scripts |
-| Waybar `custom/mote` with status classes and click actions | ✅ `mote status --follow` streams a line per change and shows "off" while the app isn't running, then picks it up again. ⏳ In the bar itself: hand check |
+| Waybar `custom/mote` with status classes and click actions | ✅ `mote status --follow` streams a line per change and shows "off" while the app isn't running, then picks it up again. In the bar: icon, clicks and tooltip fine by hand (director, 2026-12-22) |
 | `hyprland.conf` binding examples | ✅ in `DESKTOP.md`, in 0.56's Lua and the older syntax. The director's config uses them, and they work (director, 2026-12-21) |
 | Docs for setting up the desktop around Mote | ✅ `DESKTOP.md` |
-| Asleep (suspend and resume), carried from L1 | ⏳ hand check: summoned and dismissed, then a reminder due during sleep |
+| Asleep (suspend and resume), carried from L1 | ✅ fine by hand (director, 2026-12-22) |
 | Claude Code's hooks on Linux, over the one channel (after the merge with `main`) | ✅ 2026-12-22. The hooks in `~/.claude/settings.json` call `~/.local/bin/mote hook claude-code`; Claude Code's debug log shows them run on prompt and stop, and the app answers `{"ok":true}`. With "Tell me when Claude Code is done" on and Mote out, the director saw **DONE!** "Claude Code is done in swarm". One bug fixed: turning the setting on failed on a machine with no config folder yet ("Mote can't listen for Claude Code"). "Needs you" too: a `permission_prompt` notification through `mote hook` brought up **YOUR TURN** "Claude Code is asking for permission in swarm" (director). A real session stopping for permission sends the same message, but wasn't tried |
 
 **Learned:**
