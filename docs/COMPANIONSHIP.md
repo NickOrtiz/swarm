@@ -221,7 +221,7 @@ Mote isn't the window it's drawn in. It's state that one body at a time is lent:
 
 | Milestone | Delivers | Gate |
 |---|---|---|
-| M9.3 — Artificial life (slice 1 built 2026-12-21: drives, scoring, novelty, caps; see `IMPLEMENTATION.md`) | Scored habit selection, three drives, novelty memory, Laboratory display and tuning, first proposed gags (item 17) | Seeded replay is identical; 8-hour simulation has no repeat loops; quiet, focus and privacy always win; works offline; 7-day log reviewed |
+| M9.3 — Artificial life (built 2026-12-21: drives, scoring, novelty, caps, Laboratory, quiet mode, proposed gags, social nearness in wandering; see `IMPLEMENTATION.md`; the 7-day log remains) | Scored habit selection, three drives, novelty memory, Laboratory display and tuning, first proposed gags (item 17) | Seeded replay is identical; 8-hour simulation has no repeat loops; quiet, focus and privacy always win; works offline; 7-day log reviewed |
 | M9.1 — Desktop presence | Spike report, then a floating overlay that lets clicks through, menu-bar controls, global shortcut | Clicks pass through empty space; pause or dismiss at once; no special permissions; CPU and memory measured; 8-hour stability; browser build unchanged |
 | M9.2 — Environment | Surface, boundary, occluder and anchor; perching, riding, falling, fallback | Perches on a window edge, follows it, recovers when it closes; reproducible from test layouts |
 | M9.4 — Objects | Registry, ball lying out, hourglass, nest; plain alternatives | Objects trigger existing actions only; Mote uses them by itself and on request |

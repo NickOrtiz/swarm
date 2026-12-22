@@ -1974,3 +1974,19 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
   - In the browser (headless Chrome, Laboratory buttons): frames of each read as intended, with no console errors.
 - **Tuned on the way:** the first split (0.62× halves, 0.85 apart) overlapped in the middle. Widened to 0.55× and 1.05.
 - **Not done:** a real ledge for the failed jump (needs M9.2 window edges); no new sounds (they use the voice's existing habit sounds).
+
+## Wandering reads the social drive (2026-12-21, branch `wander-social`)
+
+`COMPANIONSHIP.md` items 7 and 9: social "pushes toward drifting nearer", and is capped so it may drift nearer or keep to itself, never call for you.
+
+- **`socialNearness(drives, traits, gain)`** (`autonomy.ts`): social × gain × 2.5 × attention-seeking / 100, clamped to 0..1. For Mote that's 0.5 after 10 minutes alone, and 0 right after an interaction. The gain is the Laboratory's "Life · social pull".
+- **`Roam`** (`src/spatial/roam.ts`): a new `nearness` input, clamped to `maxNearness` (0.5). When a stroll leg is picked, its end leans that far toward the cursor's x, aiming for a spot `socialGapPx` (160) short on the side Mote comes from. If the lean would land inside the gap, it stops at the gap instead. It uses no random numbers, and the stroll chance, speeds and the cursor story are unchanged. A cursor anywhere on screen counts (you're usually working lower down, where it doesn't start the cursor story). A cursor over the controls counts as no cursor.
+- **Companion:** passes `world.wanderNearness()` to the roam each frame. `?stats` shows nearness and social.
+
+**Verified:**
+- `tests/roam.test.ts` (3 new): no nearness walks exactly as before; with nearness, stroll ends are on average more than 20% closer to the cursor and the number of strolls stays within 5%; a fixed random source shows it stopping at the gap, on its own side.
+- `tests/autonomy.test.ts` (1 new): nearness grows with social, is capped by attention-seeking (0 at attention-seeking 0), and follows the Laboratory gain.
+- `pnpm check`: 57 files, 690 tests.
+- In the browser (`companion.html?wander=quick&awake&stats`): strolls run, the readout shows nearness, no console errors.
+
+**Limits:** the stroll count drifts slightly with nearness, because walking times change when the random draws happen. The Laboratory's social pull above 1 can't push nearness past 0.5 (the roam's cap). Nearness only applies along the top lane; window edges come with M9.2.

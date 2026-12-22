@@ -21,6 +21,9 @@ import type { Rng } from '../core/rng';
  * - **Stays put** while being handled or performing in place; afterwards, where it was put down
  *   becomes its spot.
  * - Never wanders when wandering is off, with reduced motion, or when not idle.
+ * - **Nearness** (the social drive, M9.3 item 9): the longer the owner has been away, the more a
+ *   stroll leans toward where their cursor is, stopping a polite gap short. It only changes where a
+ *   stroll goes: never how often, how fast, or any sound or sign. It never calls for anyone.
  */
 export type RoamGoal = 'home' | 'stroll' | 'linger' | 'return' | 'investigate' | 'peek' | 'follow' | 'shrug';
 
@@ -59,6 +62,10 @@ export interface RoamConfig {
   followMs: number;
   shrugMs: number;
   cursorCooldownMs: number;
+  /** Most of the way a stroll may lean toward the owner's cursor (nearness is clamped to this). */
+  maxNearness: number;
+  /** A leaning stroll stops at least this far from the cursor (px along the lane). */
+  socialGapPx: number;
 }
 
 export const DEFAULT_ROAM: RoamConfig = {
@@ -83,6 +90,8 @@ export const DEFAULT_ROAM: RoamConfig = {
   followMs: 2600,
   shrugMs: 1300,
   cursorCooldownMs: 90_000,
+  maxNearness: 0.5,
+  socialGapPx: 160,
 };
 
 export interface RoamInput {
@@ -99,6 +108,11 @@ export interface RoamInput {
   bodyX?: number;
   /** The cursor in lane coordinates (y: px below the lane, may be negative), or null if unknown. */
   cursor: { x: number; y: number } | null;
+  /**
+   * 0..1 — how far a stroll leans toward the cursor (from the social drive, already capped by the
+   * character's attention-seeking; see `socialNearness`). 0 or absent: strolls as before.
+   */
+  nearness?: number;
 }
 
 export interface RoamOutput {
@@ -129,6 +143,8 @@ export class Roam {
   /** What it was doing before the cursor caught its eye, to go back to. */
   private resumeTo: 'stroll' | 'home' = 'home';
   private width = 0;
+  private nearness = 0;
+  private ownerX: number | null = null;
 
   constructor(
     private readonly rng: Rng,
@@ -164,6 +180,8 @@ export class Roam {
     }
     let moment: RoamOutput['moment'] = null;
     this.trackCursor(i.cursor);
+    this.nearness = Math.max(0, Math.min(this.cfg.maxNearness, i.nearness ?? 0));
+    this.ownerX = i.cursor?.x ?? null;
 
     if (i.hold) {
       // Handled or performing: stay where the body is; that becomes its spot.
@@ -250,6 +268,15 @@ export class Roam {
     let to = this.x;
     for (let k = 0; k < 6 && Math.abs(to - this.x) < minLeg; k++) to = this.cfg.marginPx + this.rng.next() * span;
     if (Math.abs(to - this.x) < minLeg) to = this.x - minLeg;
+    // Nearness: lean toward the owner's cursor, stopping a polite gap short on the near side.
+    // Uses no random numbers, so the same seed walks the same rhythm with or without it.
+    if (this.nearness > 0 && this.ownerX !== null) {
+      const side = this.x >= this.ownerX ? 1 : -1;
+      const spot = this.ownerX + side * this.cfg.socialGapPx;
+      const leaned = to + (spot - to) * this.nearness;
+      // Never end up closer than the gap because of the lean.
+      to = Math.abs(leaned - this.ownerX) < this.cfg.socialGapPx ? (Math.abs(to - this.ownerX) < this.cfg.socialGapPx ? to : spot) : leaned;
+    }
     this.legs++;
     this.set('stroll', to);
   }

@@ -70,7 +70,7 @@ import {
 import type { InboxStore } from './inbox';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
-import { glanceOf, MAX_RETRIEVED, parseRequestResult, simulateAutonomy, verdictOf, type AutonomyReport, type RequestResult, type SimulationReport } from '../core';
+import { glanceOf, MAX_RETRIEVED, parseRequestResult, simulateAutonomy, socialNearness, verdictOf, type AutonomyReport, type RequestResult, type SimulationReport } from '../core';
 
 /** A cited note, as shown in the conversation panel (plain text only). */
 export interface Citation {
@@ -2263,6 +2263,11 @@ export class World implements LabWorld {
 
   getMoteTuning(): MoteTuning {
     return { ...this.tuning };
+  }
+
+  /** How far wandering leans toward the owner right now (the social drive, capped by attention-seeking). */
+  wanderNearness(): number {
+    return socialNearness(this.runtime.snapshot().autonomy.drives, MOTE.traits, this.tuning.lifeSocial);
   }
 
   /** Artificial life right now (M9.3): drives, every habit's standing, the last choice. */

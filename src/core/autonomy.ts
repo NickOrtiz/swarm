@@ -272,3 +272,11 @@ export interface SimulationReport {
   /** Drives at the end of each simulated hour. */
   hourly: Drives[];
 }
+
+/**
+ * How far wandering may lean toward the owner (0..1) from the social drive: up to 2.5 ×
+ * attention-seeking / 100 (Mote, at 20: half the way). Nearness only moves where a stroll goes.
+ */
+export function socialNearness(drives: Drives, traits: Record<string, number>, gain = 1): number {
+  return clamp01(drives.social * gain * 2.5 * driveWeightLimit('social', traits));
+}
