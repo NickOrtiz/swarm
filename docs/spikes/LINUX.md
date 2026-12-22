@@ -314,11 +314,13 @@ On the same machine, built on U2 (`u2-everyday`). Setup: `docs/DESKTOP.md`, "Key
 | `hyprland.conf` binding examples | ✅ in `DESKTOP.md`, in 0.56's Lua and the older syntax. The director's config uses them, and they work (director, 2026-12-21) |
 | Docs for setting up the desktop around Mote | ✅ `DESKTOP.md` |
 | Asleep (suspend and resume), carried from L1 | ⏳ hand check: summoned and dismissed, then a reminder due during sleep |
+| Claude Code's hooks on Linux, over the one channel (after the merge with `main`) | ✅ 2026-12-22. The hooks in `~/.claude/settings.json` call `~/.local/bin/mote hook claude-code`; Claude Code's debug log shows them run on prompt and stop, and the app answers `{"ok":true}`. With "Tell me when Claude Code is done" on and Mote out, the director saw **DONE!** "Claude Code is done in swarm". One bug fixed: turning the setting on failed on a machine with no config folder yet ("Mote can't listen for Claude Code"). ⏳ "Needs you" (a permission prompt): hand check |
 
 **Learned:**
 - The socket's folder mode is the guard, as for Hyprland's own sockets. A peer-credential check would add `unsafe` code for no gain on a one-user laptop.
 - The client is a second binary in the same crate (`src/bin/mote.rs`, standard library only). The Tauri CLI builds both, and `default-run` keeps `tauri dev` on the app.
 - Privacy stop leaves the socket open on purpose: it's how the owner resumes, as with the tray menu.
+- **Testing the hook:** a turn under a minute isn't announced (`WORTH_SAYING_MS`, `src/perception/context-events.ts`), so a quick prompt shows nothing, by design. Use a turn over a minute, or send a bare stop with no start before it: `echo '{"hook_event_name":"Stop","session_id":"test-1","cwd":"'$PWD'"}' | mote hook claude-code`.
 
 ## L3 results so far (2026-12-21, branch `l3-hyprland-observation`)
 
