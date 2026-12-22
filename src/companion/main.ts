@@ -157,7 +157,8 @@ function setPerch(on: boolean, explain = false): void {
   if (explain) {
     showReply(
       'Perch',
-      !on ? 'Perching is off: Mote stays along the top.' : environment ? 'Perching: now and then Mote hops onto the top edge of a window, rides along if it moves, and comes back. E to turn off.' : 'Perching is on, but this page has no desktop to perch on (the menu bar app gives it one; ?env=demo tries it here).',
+      // In the app the window list arrives a moment after perching turns on, so don't say "no desktop" there.
+      !on ? 'Perching is off: Mote stays along the top.' : environment || inDesktop ? 'Perching: now and then Mote hops onto the top edge of a window, rides along if it moves, and comes back. E to turn off.' : 'Perching is on, but this page has no desktop to perch on (the menu bar app gives it one; ?env=demo tries it here).',
     );
   }
 }
