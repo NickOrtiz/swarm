@@ -17,6 +17,7 @@ import type { Utterance } from '../communication/sound';
 import { MoteVoiceChannel, type VoiceDecision } from '../characters/mote/voice/channel';
 import { DEFAULT_SIGNATURE, sanitizeSignature, type VoiceSignature } from '../characters/mote/voice/voice';
 import {
+  autonomyFromTuning,
   MOTE,
   MOTE_TUNING_CONTROLS,
   MoteBody,
@@ -69,7 +70,7 @@ import {
 import type { InboxStore } from './inbox';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
-import { glanceOf, MAX_RETRIEVED, parseRequestResult, verdictOf, type RequestResult } from '../core';
+import { glanceOf, MAX_RETRIEVED, parseRequestResult, simulateAutonomy, verdictOf, type AutonomyReport, type RequestResult, type SimulationReport } from '../core';
 
 /** A cited note, as shown in the conversation panel (plain text only). */
 export interface Citation {
@@ -535,7 +536,7 @@ export class World implements LabWorld {
     this.text?.dispose();
     this.seed = seed;
     this.guest?.reset();
-    this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID] });
+    this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID], autonomy: autonomyFromTuning(this.tuning) });
     this.body = new MoteBody(seed, this.tuning);
     // Searching its own notes, Mote becomes a turning brain and the finders hop through it.
     this.body.setSearchForm(brainPoints(this.body.particles.length));
@@ -2252,6 +2253,17 @@ export class World implements LabWorld {
     return { ...this.tuning };
   }
 
+  /** Artificial life right now (M9.3): drives, every habit's standing, the last choice. */
+  autonomy(): AutonomyReport {
+    return this.runtime.autonomyReport();
+  }
+
+  /** Fast-forward: a headless copy, awake and alone, with the current tuning and context. The live world is untouched. */
+  simulateAutonomy(hours: number): SimulationReport {
+    const { context } = this.runtime.snapshot();
+    return simulateAutonomy(MOTE, { seed: this.seed, hours, autonomy: autonomyFromTuning(this.tuning), context });
+  }
+
   /** Testing aid: keep the character from dozing off after inactivity (review sessions). */
   setStayAwake(on: boolean): void {
     this.runtime.setStayAwake(on);
@@ -2262,6 +2274,7 @@ export class World implements LabWorld {
     this.body.setTuning(this.tuning);
     this.body.setSearchForm(brainPoints(this.body.particles.length)); // density may have changed
     this.runtime.setTimeScale(this.tuning.timing);
+    this.runtime.setAutonomy(autonomyFromTuning(this.tuning));
     this.changed();
   }
 

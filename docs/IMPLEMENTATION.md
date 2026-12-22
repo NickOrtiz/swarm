@@ -1898,7 +1898,7 @@ The first Linux run of the menu bar app, on the target machine (Arch, Hyprland).
   - **Energy:** by daypart (morning 0.6, day 0.55, evening 0.45, night 0.3, none 0.5), minus fatigue from habits in the last hour (0.004 per second performed, halving every 10 minutes). Scales the habit rate from 0.6× (energy 0) to 1.4× (energy 1), so 0.5 keeps the old rate.
   - **Boredom:** half time with nothing happening (full at 5 minutes), half repetition among the last 6 habits. Raises the weight of novelty.
   - **Social:** time since the owner's last interaction (full at 10 minutes). A habit's social weight is clamped to attention-seeking / 100 (Mote: ±0.2), the bible's cap.
-  - **Score** = context fit (0.5 if the habit has a `when` that matches) + drive influence (weights × centred drives) + novelty (1 − e^(−time since played / 10 min), × (1 + boredom)) − interruption cost (only habits marked `interruptible: false`, none yet).
+  - **Score** = context fit (0.5 if the habit has a `when` that matches) + drive influence (weight × drive; energy is centred on 0.5 so sleepy and lively both pull, boredom and social pull only when present) + novelty (1 − e^(−time since played / 10 min), × (1 + boredom)) − interruption cost (only habits marked `interruptible: false`, none yet).
   - **Selection:** one roll decides *whether* (as before, the eligible habits' chances, scaled by energy). A second roll on its own seeded stream decides *which*, by chance × e^(1.5 × score). No back-to-back repeats, and at most 12 plays of a habit in any hour (rare habits: 2).
 - **Habit fields added** (item 11, only these): `drives`, `noveltyDecayMs`, `interruptible`.
 - **Mote's drive weights** (first guesses, `definition.ts`): zoomies energy +0.8 and boredom +0.4; stray particle boredom +0.3; escape boredom +0.5 and energy +0.3; juggle boredom +0.6 and social +0.2; doze energy −0.8; constellation energy −0.3; sunbathe energy −0.4.
@@ -1922,3 +1922,21 @@ Calmer and more varied. Most of the drop comes from the hourly cap: stray partic
 - Social has no habit that uses it much yet. Its real job, drifting nearer or keeping away, belongs to wandering (`src/spatial/roam.ts`), which doesn't read drives yet.
 - The weights, rates and caps are guesses until the Laboratory sliders (slice 2) and the 7-day log tune them.
 - The four proposed gags (item 17) aren't built.
+
+## M9.3 artificial life, slice 2: the Laboratory (2026-12-21, branch `m9.3-lab`)
+
+`COMPANIONSHIP.md` §B item 13.
+
+- **Laboratory → "Artificial life (M9.3)"**, below Tuning:
+  - drive meters (energy, boredom, social) with a plain word for each, and the habit rate energy gives;
+  - the last autonomous choice and the "why" line;
+  - a table of the habits in context now: ready, waiting out the cooldown, blocked as a repeat, or capped. Each row shows its share of the next pick and its score parts (fit, mood, novelty, cost) and plays this hour against the cap. Habits for another season or weather are counted, not listed;
+  - **Fast-forward 1 h / 8 h:** a headless copy of the runtime (`simulateAutonomy`, `src/core/simulate.ts`), awake and alone with the current seed, tuning and context. It reports habits per hour, back-to-back repeats, plays per habit and the drives at each hour. The live world isn't touched. That's why this is a simulation rather than speeding up the live clock: an hour of performances would flood the body.
+- **Sliders** (Tuning, "Life ·", saved in presets like the rest of Mote's tuning): energy, boredom and social pull (gain 0–2 on each drive's influence; social stays capped at attention-seeking 20 whatever the gain), novelty (0–2) and the hourly cap for everyday habits (2–40). Energy's gain also widens or narrows how far energy moves the habit rate around 1×. They reach the runtime through `autonomyFromTuning` and `CharacterRuntime.setAutonomy`. Older presets load with the defaults.
+- **Runtime:** `autonomyReport()` (read-only, uses no rolls), `setAutonomy()` and `getAutonomy()`.
+- **Changed from slice 1:** boredom and social no longer count against a habit when they're low. Only energy is centred, because sleepy and lively both mean something. The Laboratory showed the problem: with variety working, boredom stays near 0, and centring gave juggle a mood score of −0.68 (a 0% share) almost all the time. Now it's +0.02.
+- **Seen in the browser** (headless Chrome, dev build): the section renders, refreshes and fast-forwards with no console errors; `pnpm smoke` passes.
+- **Verified:** `tests/autonomy.test.ts` now has 14 tests. New: the simulation is seeded and adds up; a lower cap gives fewer habits; the social cap holds at gain 2; the report's statuses and shares; slider sanitizing and mapping. `pnpm check` passes twice in a row: 56 files, 672 tests.
+- **Test timing:** the inner-universe test "Mote's total light stays steady…" got its own 15 s timeout. On `main` it already took 3.4–4.3 s of its 5 s in a full parallel run (1.4 s alone), and timed out now and then on this branch.
+
+**Not done:** the stroll and approach numbers (`IMPLEMENTATION.md`, Wandering) aren't sliders yet; wandering doesn't read drives; quiet mode; the four proposed gags.

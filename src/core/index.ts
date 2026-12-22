@@ -7,5 +7,6 @@ export * from './rng';
 export * from './runtime';
 export * from './requests';
 export * from './scenario';
+export * from './simulate';
 export * from './validate';
 export * from './context';

@@ -1,3 +1,4 @@
+import type { AutonomyConfig } from '../../core';
 /**
  * Mote's physical tuning. These are Mote-specific (particle) controls; the
  * shared core never sees them. All values are director-tunable in the
@@ -32,6 +33,15 @@ export type MoteTuning = {
   links: number;
   /** 0..1 — look: colour variety (white → blue-white, a few neon pink/green). */
   colors: number;
+  /** Artificial life (M9.3), applied by the runtime: gain on each drive's pull, 0..2. */
+  lifeEnergy: number;
+  lifeBoredom: number;
+  /** Still capped by attention-seeking, whatever the gain. */
+  lifeSocial: number;
+  /** 0..2 — how much freshness counts. */
+  lifeNovelty: number;
+  /** Most plays of an everyday habit in any hour. */
+  lifeCap: number;
   /** Reduced motion: smaller amplitudes, no jitter, critically damped. */
   reducedMotion: boolean;
 };
@@ -61,6 +71,11 @@ export const MOTE_TUNING_CONTROLS: TuningControl[] = [
   { key: 'glow', label: 'Glow', min: 0, max: 1, step: 0.01, hint: 'soft light around each dot' },
   { key: 'links', label: 'Links', min: 0, max: 1, step: 0.01, hint: 'lines between neighbouring dots' },
   { key: 'colors', label: 'Colour variety', min: 0, max: 1, step: 0.01, hint: 'blue-white range and a few neon dots' },
+  { key: 'lifeEnergy', label: 'Life · energy pull', min: 0, max: 2, step: 0.05, hint: 'how much energy sways which habit (and how often)' },
+  { key: 'lifeBoredom', label: 'Life · boredom pull', min: 0, max: 2, step: 0.05, hint: 'how much boredom sways which habit' },
+  { key: 'lifeSocial', label: 'Life · social pull', min: 0, max: 2, step: 0.05, hint: 'how much time alone sways which habit (capped by attention-seeking 20)' },
+  { key: 'lifeNovelty', label: 'Life · novelty', min: 0, max: 2, step: 0.05, hint: 'preference for habits it hasn’t done lately' },
+  { key: 'lifeCap', label: 'Life · hourly cap', min: 2, max: 40, step: 1, hint: 'most plays of one everyday habit in an hour' },
 ];
 
 export const DEFAULT_TUNING: MoteTuning = {
@@ -78,6 +93,11 @@ export const DEFAULT_TUNING: MoteTuning = {
   glow: 0.5,
   links: 0.5,
   colors: 0.5,
+  lifeEnergy: 1,
+  lifeBoredom: 1,
+  lifeSocial: 1,
+  lifeNovelty: 1,
+  lifeCap: 12,
   reducedMotion: false,
 };
 
@@ -94,6 +114,18 @@ export function sanitizeTuning(raw: unknown, fallback: MoteTuning = DEFAULT_TUNI
     }
   }
   out.density = Math.round(out.density);
+  out.lifeCap = Math.round(out.lifeCap);
   if (typeof r.reducedMotion === 'boolean') out.reducedMotion = r.reducedMotion;
   return out;
+}
+
+/** The artificial-life part of the tuning, for the runtime (M9.3). */
+export function autonomyFromTuning(t: MoteTuning): Partial<AutonomyConfig> {
+  return {
+    driveGain: { energy: t.lifeEnergy, boredom: t.lifeBoredom, social: t.lifeSocial },
+    // Energy's gain also widens or narrows how much it changes the habit rate around 1×.
+    energyRate: [1 - 0.4 * t.lifeEnergy, 1 + 0.4 * t.lifeEnergy],
+    noveltyWeight: t.lifeNovelty,
+    maxPerHour: t.lifeCap,
+  };
 }
