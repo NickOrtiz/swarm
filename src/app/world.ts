@@ -68,6 +68,9 @@ import {
   type VaultFile,
 } from '../knowledge';
 import type { InboxStore } from './inbox';
+import { noteCapabilities } from './note-capabilities';
+import type { Capabilities } from '../capabilities';
+import type { CapabilityCall } from '../cognition/note-talk';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
 import { glanceOf, MAX_RETRIEVED, parseRequestResult, simulateAutonomy, socialNearness, verdictOf, type AutonomyReport, type RequestResult, type SimulationReport } from '../core';
@@ -104,6 +107,8 @@ export interface ConversationEntry {
   ideas?: IdeaView[];
   /** A provisional Inbox note drafted from research. */
   proposal?: { noteId: string; path: string; title: string; status: ProposalStatus; store: string };
+  /** What the owner may want next, as prompts ("undo that"). */
+  followUps?: ReadonlyArray<{ label: string; prompt: string }>;
 }
 
 /** Minimum visible "thinking" before a local, instant reply is shown (pacing only). */
@@ -275,6 +280,10 @@ export class World implements LabWorld {
   private readonly clock: () => Date;
   vault: LoadedVault | null;
   private inbox: InboxStore | null;
+  /** What Mote can do for the owner without a model (docs/ASSISTANT.md). */
+  readonly capabilities: Capabilities;
+  /** Newer contents of the same notes folder, waiting for the current search to finish. */
+  private newerVault: LoadedVault | null = null;
   private research: ResearchApi | null;
   /** External research is off until the owner enables it. */
   researchEnabled: boolean;
@@ -354,6 +363,8 @@ export class World implements LabWorld {
       research?: ResearchApi;
       /** Current-context source (M8): releases for one watched repo. */
       topical?: (repo: string, now: Date) => Promise<TopicalItem[]>;
+      /** Open a note in the owner's editor; absent where the host can't. */
+      openNote?: (path: string) => Promise<boolean>;
     };
     /** Local clock for seasons and time of day (injectable for tests). */
     clock?: () => Date;
@@ -378,6 +389,25 @@ export class World implements LabWorld {
     this.proactive = options.storage.getItem(PROACTIVE_KEY) === 'on';
     this.publicMode = options.storage.getItem(PUBLIC_KEY) === 'on';
     if (this.vault && this.inbox) this.vault = this.withInbox(this.vault);
+    this.capabilities = noteCapabilities({
+      storage: options.storage,
+      clock: () => this.clock(),
+      vault: () => this.vault,
+      inbox: () => this.inbox,
+      current: () => {
+        const s = this.lastSearch;
+        const hit = s?.assessment.results[s.focus];
+        return hit ? (this.vault?.index.notes.get(hit.id) ?? null) : null;
+      },
+      saved: (_id, file) => {
+        if (this.vault) this.vault = this.addFiles(this.vault, [file]);
+      },
+      removed: (_id, file) => {
+        const v = this.vault;
+        if (v) this.vault = loadVault(v.files.filter((f) => f.path !== file.path), v.label, v.fixture, { lenient: v.lenient });
+      },
+      open: options.knowledge?.openNote ?? null,
+    });
     this.answerer = options.knowledge?.provider ?? extractiveProvider;
     this.seed = options.seed;
     this.tuning = options.tuning;
@@ -646,6 +676,7 @@ export class World implements LabWorld {
       this.runtime.advance(dt);
     }
     this.advanceDisplayPreview();
+    this.applyNewerVault();
     this.flushReplies();
     this.advanceKnowledge();
     this.advanceCreative();
@@ -1187,6 +1218,10 @@ export class World implements LabWorld {
     this.replies = this.replies.filter((r) => r.readyAt > now);
     for (const { id, response } of due) {
       if (this.runtime.snapshot().pendingRequest !== id) continue; // superseded, cancelled or abandoned
+      if (response.capability) {
+        void this.runCapability(id, response.capability);
+        continue;
+      }
       if (response.knowledge && this.vault) {
         this.startKnowledge(id, response.knowledge);
         continue;
@@ -1210,6 +1245,20 @@ export class World implements LabWorld {
       const action = response.action;
       if (isAllowedAction(action)) this.runAction(action);
     }
+  }
+
+  /** Do it, then say what happened: the reply waits for the real outcome. */
+  private async runCapability(id: string, call: CapabilityCall): Promise<void> {
+    const out = await this.capabilities.run(call.id, call.input);
+    this.finishWith(
+      id,
+      { tone: out.ok ? 'acknowledge' : 'uncertain', symbol: out.ok ? 'check' : 'question', message: out.message.slice(0, 2000), source: 'scripted' },
+      0,
+      out.followUps ? { followUps: out.followUps } : {},
+    );
+    if (call.id !== 'note.capture' || !out.noteId) return;
+    this.dispatch({ type: 'knowledge.write.completed', noteId: out.noteId, status: 'saved' });
+    this.body.fileAway(this.body.knowledgeDot(out.noteId)); // filed into the brain, as research notes are
   }
 
   // ── knowledge (M5): real local retrieval, choreographed ─────────────────
@@ -1727,11 +1776,30 @@ export class World implements LabWorld {
   /** Switch the knowledge source (e.g. the owner's vault folder, or back to the fixture vault). */
   setKnowledge(vault: LoadedVault, inbox: InboxStore | null): void {
     if (this.job) this.cancelRequest();
+    this.newerVault = null;
     this.inbox = inbox;
     this.vault = inbox ? this.withInbox(vault) : vault;
     this.lastSearch = null;
     this.lastAssessed = null;
     this.drafts.clear();
+    this.changed();
+  }
+
+  /** The same folder, read again: takes over once no search is using the old contents. */
+  refreshKnowledge(vault: LoadedVault): void {
+    this.newerVault = vault;
+    this.applyNewerVault();
+  }
+
+  private applyNewerVault(): void {
+    if (!this.newerVault || this.job || this.creative || this.topical) return;
+    const vault = this.newerVault;
+    this.newerVault = null;
+    this.vault = this.inbox ? this.withInbox(vault) : vault;
+    // A result that is gone can't be shown again or opened.
+    const gone = (s: { assessment: Assessment } | null) => s?.assessment.results.some((r) => !vault.index.notes.has(r.id)) ?? false;
+    if (gone(this.lastSearch)) this.lastSearch = null;
+    if (gone(this.lastAssessed)) this.lastAssessed = null;
     this.changed();
   }
 
@@ -1771,7 +1839,7 @@ export class World implements LabWorld {
     return result;
   }
 
-  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal' | 'ideas' | 'topical'> = {}): void {
+  private finishWith(id: string, raw: RequestResult, more = 0, extras: Pick<ConversationEntry, 'links' | 'proposal' | 'ideas' | 'topical' | 'followUps'> = {}): void {
     let result: RequestResult;
     try {
       result = parseRequestResult(raw);

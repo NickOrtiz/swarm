@@ -69,6 +69,8 @@ export interface CompanionControls {
   hitTest(x: number, y: number): boolean;
   status(): DesktopStatus;
   summon(): void;
+  /** Summon with the Ask box open. */
+  ask(): void;
   dismiss(): void;
   privacyStop(): void;
   setWander(on: boolean): void;
@@ -79,12 +81,15 @@ export interface CompanionControls {
   setVoice(on: boolean): void;
   setCaptions(on: boolean): void;
   setEars(on: boolean): void;
+  /** The notes folder, or something in it, changed. */
+  notesChanged(): void;
   /** What should take clicks now (region mode): Mote's padded bounds and visible controls. */
   inputRects(): InputRect[];
 }
 
 export type DesktopCommand =
   | 'summon'
+  | 'ask'
   | 'dismiss'
   | 'toggle'
   | 'privacy-stop'
@@ -102,6 +107,7 @@ export type DesktopCommand =
   | 'ears-off';
 export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'summon',
+  'ask',
   'dismiss',
   'toggle',
   'privacy-stop',
@@ -183,6 +189,9 @@ export class DesktopBridge {
     switch (name as DesktopCommand) {
       case 'summon':
         c.summon();
+        break;
+      case 'ask':
+        c.ask();
         break;
       case 'dismiss':
         c.dismiss();
@@ -266,6 +275,7 @@ export function connectDesktop(controls: CompanionControls, w: Window & typeof g
       cursor: (x: number, y: number) => bridge.cursor(x, y),
       command: (name: string) => bridge.command(name),
       environment: (raw: unknown) => bridge.environment(raw),
+      notesChanged: () => controls.notesChanged(),
     },
   });
   w.setInterval(() => bridge.sync(), 250);

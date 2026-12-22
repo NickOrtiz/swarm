@@ -29,6 +29,8 @@ function setup(clicks: ClickThrough = 'cursor') {
     setWander: (on) => (status.wander = on),
     setQuiet: (on) => (status.quiet = on),
     setPerch: (on) => (status.perch = on),
+    ask: () => log.push('ask'),
+    notesChanged: () => log.push('notes'),
     setEnvironment: (e) => envs.push(e),
     setVoice: (on) => (status.voice = on),
     setCaptions: (on) => (status.captions = on),

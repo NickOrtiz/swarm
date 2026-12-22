@@ -60,6 +60,13 @@ html.transparent, html.transparent body.companion-page { background: transparent
 .reply .who { color: var(--muted); font-size: 11px; display: block; margin-bottom: 2px; }
 .reply[hidden], .ask[hidden], .chips[hidden], .stats[hidden], .tools[hidden] { display: none; }
 
+.reply-actions { display: flex; gap: 6px; margin-top: 6px; }
+.reply-actions[hidden] { display: none; }
+.reply-actions button {
+  font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 2px 8px; cursor: pointer;
+}
+
 .ask { width: 320px; padding: 4px; display: flex; }
 .ask input {
   flex: 1; font: inherit; color: inherit; background: transparent; border: 0; outline: none; padding: 5px 7px;

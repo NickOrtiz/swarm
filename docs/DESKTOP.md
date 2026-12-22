@@ -11,6 +11,9 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 | Do | How |
 |---|---|
 | Summon or dismiss Mote | ⌘⇧M, or menu → Summon / Dismiss Mote |
+| Ask Mote from anywhere | ⌃⌘M, or menu → Ask Mote… (it comes out with the Ask box open) |
+| Give it your notes | menu → Choose notes folder… (see Your notes) |
+| See everything it can access | menu → What Mote can access… |
 | Privacy stop (everything stops at once) | ⌥⌘⇧M, or menu → Privacy stop. Summoning resumes |
 | Let it wander along the top, or keep it home | menu → Wander along the top |
 | Voice on or off (on to start) | menu → Voice |
@@ -18,6 +21,15 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 | Answer to its name (ears; off to start) | menu → Answer to its name. Listens only while Mote is out; say "Mote, …" |
 | Open the Habitat | menu → Open the Habitat (its own window) |
 | Quit | menu → Quit Mote |
+
+## Your notes
+
+Menu → **Choose notes folder…**, once. Mote then answers from that folder instead of its sample notes, and remembers it after a restart. **Forget notes folder** undoes the choice; your files stay as they are.
+
+- **Save:** "Note: …", "Idea: …", "Take a note that …", "Remember that …". It becomes a new file in `Inbox/`. Mote says so only after the write; **Undo** (or "undo that") takes it back, unless you've changed it since.
+- **Open:** "Open it" after an answer (or the button under it), or "Open my note about …". Obsidian must know the folder as a vault: in Obsidian, Open folder as vault, once.
+- **What did you do today?** shows the action log. "Clear the action log" empties it.
+- **Limits:** see the table in `ASSISTANT.md`. Edits show up within a second or so while Mote is out, and on the next summon otherwise.
 
 ## Ears
 
@@ -188,7 +200,7 @@ If a sound is clipped after the pause in step 4, the 1.5 s doze is too short for
 ## Limits (first build)
 
 - **One display:** the overlay covers the primary display only, sized at launch. Changing displays or resolution needs a relaunch.
-- **No notes folder yet:** the notes folder picker isn't available in the system web view, so the Habitat window can't open a notes folder from the desktop app; it works in the browser.
+- **Notes in the Habitat window:** the notes folder reaches Mote on the desktop only; the app's Habitat window still shows the sample notes.
 - **Ears:** macOS only. The helper is unsigned (fine for a personal build).
 - **Not tested by hand yet:** click-through feel, transparency, the shortcuts with other apps focused, ears with a real microphone (the permission prompts, recognition, the orange dot), and the full 8-hour soak. The self-test covers summon, dismiss and privacy stop.
 - **CPU:** about 30% of one core while summoned on the 2020 Intel MacBook, idle or wandering (it was about 46% before Mote drew with WebGL; see below). Dismissed: about 0.2%, the window hidden and nothing drawn.
