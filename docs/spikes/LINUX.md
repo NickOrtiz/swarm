@@ -1,6 +1,6 @@
 # Linux and Hyprland: feasibility, architecture and milestones (proposal)
 
-**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is under way on the target machine: results below, under "L1 results". Elsewhere the research is from documentation and existing projects.
+**Status:** approved by the director, 2026-12-17: the milestone order L0 → L1 → L2 → L3, app category, desktop control as a separate permission (L4), and the control socket for shortcuts. Rules updated in `COMPANIONSHIP.md` (items 20, 27, 34). L0 is built (see `docs/IMPLEMENTATION.md`, "L0: host-neutral desktop contracts"). L1 is done (Tauri plus layer shell, merged 2026-12-18): results below, under "L1 results". L2 is built, and the key bindings work by hand; the Waybar module and suspend still need a look: "L2 results". Elsewhere the research is from documentation and existing projects.
 
 **Target:** Arch Linux, Hyprland on Wayland, Waybar, Wofi, Hyprpaper, Hyprlock, Hypridle, Ghostty, Fish, Obsidian, on a 2015 MacBook. The director treats Hyprland as a first-class desktop target and is willing to shape the desktop around Mote.
 
@@ -300,6 +300,25 @@ Per thread, from `/proc`, release build, summoned and idle with WebGL, 20 s samp
   Lowering it is follow-up work, not a reason to change hosts. The untried ideas are a separate small surface for the controls, and the frame rate and the simulation's cost.
 - **Carried into L2:** suspend and resume, and the Linux adapter's Hyprland IPC and control socket.
 - **What merging needs:** the shared page changes (audio dozing and resting) checked on macOS. The checklist is in `docs/DESKTOP.md`, "Before merging the Linux branch".
+
+## L2 results (2026-12-21, branch `l2-hyprland-controls`)
+
+On the same machine, built on U2 (`u2-everyday`). Setup: `docs/DESKTOP.md`, "Key bindings and Waybar (L2)". Details: `docs/IMPLEMENTATION.md`, "L2".
+
+| Check | Result |
+|---|---|
+| U1 (notes) and U2 (everyday actions) build and pass their self-tests on Linux | ✅ no warnings, every `CHECK`. One Linux bug found and fixed: apps on the list didn't open (`gtk-launch` wants `obsidian`, not `Obsidian`) |
+| Control socket, owner-only, fixed command list | ✅ `$XDG_RUNTIME_DIR/swarm/mote.sock`, folder 0700, socket 0600; unknown commands refused; a live socket isn't taken over, a stale one is cleared |
+| `mote` command | ✅ toggle, summon, dismiss, ask, privacy stop, wander/quiet/voice/captions, status; exit statuses for scripts |
+| Waybar `custom/mote` with status classes and click actions | ✅ `mote status --follow` streams a line per change and shows "off" while the app isn't running, then picks it up again. ⏳ In the bar itself: hand check |
+| `hyprland.conf` binding examples | ✅ in `DESKTOP.md`, in 0.56's Lua and the older syntax. The director's config uses them, and they work (director, 2026-12-21) |
+| Docs for setting up the desktop around Mote | ✅ `DESKTOP.md` |
+| Asleep (suspend and resume), carried from L1 | ⏳ hand check: summoned and dismissed, then a reminder due during sleep |
+
+**Learned:**
+- The socket's folder mode is the guard, as for Hyprland's own sockets. A peer-credential check would add `unsafe` code for no gain on a one-user laptop.
+- The client is a second binary in the same crate (`src/bin/mote.rs`, standard library only). The Tauri CLI builds both, and `default-run` keeps `tauri dev` on the app.
+- Privacy stop leaves the socket open on purpose: it's how the owner resumes, as with the tray menu.
 
 ## Decisions (all approved, 2026-12-17)
 

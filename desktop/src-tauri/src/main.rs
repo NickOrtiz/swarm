@@ -37,6 +37,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[cfg(target_os = "linux")]
+mod control;
+#[cfg(target_os = "linux")]
 mod lock;
 #[cfg(target_os = "linux")]
 mod wayland;
@@ -174,6 +176,11 @@ fn screen_locked(app: &AppHandle, locked: bool) {
         println!("LOCK {}", if locked { "locked" } else { "unlocked" });
     }
     LOCKED.store(locked, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    {
+        let status = app.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default();
+        control::changed(&status, locked);
+    }
     if locked {
         hide(app);
         return;
@@ -289,6 +296,7 @@ fn access_report(app: &AppHandle) -> String {
          Can open: {} thing(s) on your list (menu → Edit what Mote can open…)\n\n\
          Reminders kept on this computer: {}\n\n\
          Clipboard: read only when you ask Mote to save it\n\n\
+         {}\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
          Privacy stop ends all of it at once.",
         on(s.ears, s.listening),
@@ -296,7 +304,35 @@ fn access_report(app: &AppHandle) -> String {
         if SHOWN.load(Ordering::Relaxed) && !REGION_CLICKS.load(Ordering::Relaxed) { "in use now" } else { "not in use" },
         launch::count(app),
         reminders::count(),
+        control_report(),
     )
+}
+
+/// Linux: the control socket that key bindings and Waybar use (`mote`, L2).
+fn control_report() -> String {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(p) = control::path().filter(|p| p.exists()) {
+            return format!(
+                "Control socket, for key bindings and Waybar: {}\n   Only you can use it. It takes Mote's own commands (summon, dismiss, privacy stop…), nothing else.\n\n",
+                p.display()
+            );
+        }
+    }
+    String::new()
+}
+
+/// A command from the control socket, run as the tray menu would run it.
+#[cfg(target_os = "linux")]
+fn run_control(app: &AppHandle, action: control::Action) {
+    match action {
+        control::Action::Toggle => toggle(app),
+        control::Action::Summon => summon(app),
+        control::Action::Dismiss => command(app, "dismiss"),
+        control::Action::Ask => ask(app),
+        control::Action::PrivacyStop => privacy_stop(app),
+        control::Action::Page(name) => command(app, name),
+    }
 }
 
 fn open_habitat(app: &AppHandle) {
@@ -373,6 +409,10 @@ fn companion_status(app: AppHandle, status: Status) {
         (true, false, _) => "Answer to its name",
     });
     reminders::page_ready();
+    #[cfg(target_os = "linux")]
+    {
+        control::changed(&status, LOCKED.load(Ordering::Relaxed));
+    }
     if status.summoned {
         show(&app);
     } else if status.stopped {
@@ -527,6 +567,24 @@ fn main() {
             });
             show_notes_folder(app.handle());
             reminders::start(app.handle(), show_reminders);
+            // Linux: the control socket, for Hyprland key bindings and Waybar (`mote`, L2).
+            #[cfg(target_os = "linux")]
+            {
+                let acts = app.handle().clone();
+                let reads = app.handle().clone();
+                let started = control::start(
+                    move |action| {
+                        let h = acts.clone();
+                        let _ = acts.run_on_main_thread(move || run_control(&h, action));
+                    },
+                    move || (reads.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default(), LOCKED.load(Ordering::Relaxed)),
+                );
+                match started {
+                    Ok(p) if std::env::var("MOTE_SELFTEST").is_ok() => println!("CONTROL listening at {}", p.display()),
+                    Ok(_) => {}
+                    Err(why) => eprintln!("mote: no control socket ({why}); key bindings and the Waybar module won't reach Mote"),
+                }
+            }
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
             let tray = TrayIconBuilder::with_id("mote");
@@ -566,8 +624,8 @@ fn main() {
                 })
                 .build(app)?;
 
-            // Global shortcuts need X11 or macOS; on Wayland they fail, and the menu (and, from L2, the
-            // control socket with Hyprland `exec` bindings) is the way in. Not fatal there.
+            // Global shortcuts need X11 or macOS; on Wayland they fail, and the menu and the control
+            // socket (`mote`, with Hyprland `exec` bindings) are the way in. Not fatal there.
             let shortcuts = app.global_shortcut();
             for key in [toggle_key, stop_key, ask_key] {
                 if let Err(e) = shortcuts.register(key) {
@@ -575,7 +633,7 @@ fn main() {
                     if key != ask_key && !REGION_CLICKS.load(Ordering::Relaxed) {
                         return Err(e.into());
                     }
-                    eprintln!("mote: global shortcut unavailable ({e}); use the menu");
+                    eprintln!("mote: global shortcut unavailable ({e}); use the menu{}", if cfg!(target_os = "linux") { " or `mote`" } else { "" });
                 }
             }
 
@@ -763,6 +821,51 @@ fn main() {
                             wait(2);
                         }
                     }
+                    // Linux: the control socket, as a key binding or Waybar would use it (`mote`).
+                    #[cfg(target_os = "linux")]
+                    {
+                        use std::io::{BufRead, BufReader, Write};
+                        use std::os::unix::net::UnixStream;
+                        let ask = |line: &str| -> String {
+                            let Some(mut c) = control::path().and_then(|p| UnixStream::connect(p).ok()) else { return "no socket".into() };
+                            let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
+                            let _ = writeln!(c, "{line}");
+                            let mut reply = String::new();
+                            let _ = BufReader::new(c).read_line(&mut reply);
+                            reply.trim_end().to_string()
+                        };
+                        let follower = control::path().and_then(|p| UnixStream::connect(p).ok()).map(|mut c| {
+                            let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+                            let _ = writeln!(c, "status --follow");
+                            BufReader::new(c)
+                        });
+                        let mut follower = follower;
+                        let mut next = |label: &str| {
+                            let mut line = String::new();
+                            if let Some(f) = follower.as_mut() {
+                                let _ = f.read_line(&mut line);
+                            }
+                            println!("CHECK control follow {label}: {}", line.trim_end());
+                        };
+                        next("at start");
+                        println!("CHECK control status: {}", ask("status"));
+                        println!("CHECK control unknown command: {}", ask("open Terminal"));
+                        println!("CHECK control dismiss: {}", ask("dismiss"));
+                        wait(3);
+                        println!("CHECK control after dismiss shown={}", shown(&handle));
+                        next("after dismiss");
+                        println!("CHECK control toggle: {}", ask("toggle"));
+                        wait(3);
+                        println!("CHECK control after toggle shown={}", shown(&handle));
+                        next("after toggle");
+                        println!("CHECK control privacy stop: {}", ask("privacy-stop"));
+                        wait(2);
+                        println!("CHECK control after privacy stop shown={}", shown(&handle));
+                        next("after privacy stop");
+                        println!("CHECK control summon: {}", ask("summon"));
+                        wait(3);
+                        println!("CHECK control after summon shown={}", shown(&handle));
+                    }
                     handle.exit(0);
                 });
             }
@@ -786,6 +889,14 @@ fn main() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Mote's menu bar app");
+        .build(tauri::generate_context!())
+        .expect("Mote's menu bar app")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "linux")]
+                {
+                    control::stop();
+                }
+            }
+        });
 }
