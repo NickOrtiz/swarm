@@ -1,30 +1,24 @@
-// The control socket (L2, docs/spikes/LINUX.md): how Hyprland key bindings and Waybar reach Mote on
-// Linux, where global shortcuts don't exist. The `mote` command (src/bin/mote.rs) sends one line and
-// reads one line back.
+// Mote's own commands over the local channel (channel.rs, docs/CHANNEL.md): how Hyprland key bindings and
+// Waybar reach Mote on Linux, where global shortcuts don't exist (L2, docs/spikes/LINUX.md). The `mote`
+// command (src/bin/mote.rs) sends one line and reads one line back.
 //
-// - Where: $XDG_RUNTIME_DIR/swarm/mote.sock (MOTE_CONTROL_SOCKET overrides it, for the self-test).
-//   The folder is the owner's only (0700) and so is the socket (0600); a folder that isn't is refused.
 // - What: a fixed list of commands (`parse`). Nothing else is accepted, nothing is passed on as text,
 //   and no command opens, reads or runs anything: they do what the tray menu does.
 // - `status` answers one JSON line in Waybar's format; `status --follow` keeps the connection and
 //   sends a new line whenever it changes.
 // - Privacy stop doesn't close it: it is how the owner resumes Mote, as the tray menu is.
 
-use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
-use std::time::Duration;
 
 use serde_json::json;
 
 use super::Status;
 
-/// The longest request line; anything longer is refused unread.
-const MAX_LINE: u64 = 64;
+/// The longest command; anything longer is refused.
+const MAX_LINE: usize = 64;
 /// At most this many `status --follow` connections (one Waybar per monitor, with room to spare).
 const MAX_FOLLOWERS: usize = 8;
 
@@ -101,59 +95,9 @@ pub fn waybar(s: &Status, locked: bool) -> String {
     json!({ "text": text, "alt": main, "class": class, "tooltip": tooltip.join("\n") }).to_string()
 }
 
-/// Where the socket goes: the override, or the owner's runtime folder. Never /tmp.
-pub fn path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("MOTE_CONTROL_SOCKET") {
-        return Some(p.into());
-    }
-    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    runtime.is_absolute().then(|| runtime.join("swarm").join("mote.sock"))
-}
-
-/// The folder must be a real folder, ours, and closed to everyone else.
-fn folder_ok(dir: &Path, uid: u32) -> Result<(), String> {
-    let meta = fs::symlink_metadata(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    if !meta.is_dir() {
-        return Err(format!("{} isn't a folder", dir.display()));
-    }
-    if meta.uid() != uid {
-        return Err(format!("{} belongs to someone else", dir.display()));
-    }
-    if meta.mode() & 0o077 != 0 {
-        return Err(format!("{} is open to other users (chmod 700 it)", dir.display()));
-    }
-    Ok(())
-}
-
-fn my_uid() -> Option<u32> {
-    fs::metadata("/proc/self").ok().map(|m| m.uid())
-}
-
-/// Bind the socket: refuses when another Mote already answers there, clears one left by a crash.
-fn bind(sock: &Path) -> Result<UnixListener, String> {
-    let dir = sock.parent().ok_or("no folder for the socket")?;
-    if !dir.exists() {
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| e.to_string())?;
-    }
-    folder_ok(dir, my_uid().ok_or("who am I?")?)?;
-    if let Ok(meta) = fs::symlink_metadata(sock) {
-        if UnixStream::connect(sock).is_ok() {
-            return Err("another Mote is already running".into());
-        }
-        if !meta.file_type().is_socket() {
-            return Err(format!("{} is there and isn't a socket", sock.display()));
-        }
-        fs::remove_file(sock).map_err(|e| e.to_string())?;
-    }
-    let listener = UnixListener::bind(sock).map_err(|e| e.to_string())?;
-    fs::set_permissions(sock, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-    Ok(listener)
-}
-
 static FOLLOWERS: Mutex<Vec<UnixStream>> = Mutex::new(Vec::new());
 static LAST: Mutex<String> = Mutex::new(String::new());
 static NEWS: Mutex<Option<Sender<String>>> = Mutex::new(None);
-static BOUND: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// The status may have changed: followers get a new line if it did. Never blocks the caller.
 pub fn changed(s: &Status, locked: bool) {
@@ -165,22 +109,23 @@ pub fn changed(s: &Status, locked: bool) {
     }
 }
 
-/// Start listening. `act` runs each command (on the main thread, as the tray menu's do); `status`
-/// gives the current Status and whether the screen is locked. Returns the socket's path, or why not.
+/// What answers a command. `act` runs it (on the main thread, as the tray menu's do); `status` gives the
+/// current Status and whether the screen is locked.
 pub fn start(
     act: impl Fn(Action) + Send + 'static,
     status: impl Fn() -> (Status, bool) + Send + 'static,
-) -> Result<PathBuf, String> {
-    let sock = path().ok_or("XDG_RUNTIME_DIR isn't set")?;
-    let listener = bind(&sock)?;
-    *BOUND.lock().map_err(|_| "busy")? = Some(sock.clone());
+) -> impl Fn(&str, UnixStream) -> std::io::Result<()> + Send + 'static {
     let (s, locked) = status();
-    *LAST.lock().map_err(|_| "busy")? = waybar(&s, locked);
+    if let Ok(mut last) = LAST.lock() {
+        *last = waybar(&s, locked);
+    }
 
     // Followers are written to from here only, each with a short timeout, so a stuck reader can't hold
     // anything up; one that can't keep up is dropped (Waybar starts the command again).
     let (tx, rx) = channel::<String>();
-    *NEWS.lock().map_err(|_| "busy")? = Some(tx);
+    if let Ok(mut news) = NEWS.lock() {
+        *news = Some(tx);
+    }
     std::thread::spawn(move || {
         for line in rx {
             let Ok(mut last) = LAST.lock() else { continue };
@@ -195,24 +140,14 @@ pub fn start(
         }
     });
 
-    std::thread::spawn(move || {
-        for conn in listener.incoming() {
-            let Ok(conn) = conn else { continue };
-            let _ = serve(conn, &act, &status);
-        }
-    });
-    Ok(sock)
+    move |line, conn| serve(line, conn, &act, &status)
 }
 
-fn serve(mut conn: UnixStream, act: &impl Fn(Action), status: &impl Fn() -> (Status, bool)) -> std::io::Result<()> {
-    conn.set_read_timeout(Some(Duration::from_secs(2)))?;
-    conn.set_write_timeout(Some(Duration::from_secs(1)))?;
-    let mut line = String::new();
-    BufReader::new((&conn).take(MAX_LINE + 1)).read_line(&mut line)?;
-    if line.len() as u64 > MAX_LINE || !line.ends_with('\n') {
+fn serve(line: &str, mut conn: UnixStream, act: &impl Fn(Action), status: &impl Fn() -> (Status, bool)) -> std::io::Result<()> {
+    if line.len() > MAX_LINE || !line.ends_with('\n') {
         return writeln!(conn, "error: that's not a command Mote knows");
     }
-    match parse(&line) {
+    match parse(line) {
         None => writeln!(conn, "error: that's not a command Mote knows (try `mote help`)"),
         Some(Request::Act(a)) => {
             act(a);
@@ -235,13 +170,10 @@ fn serve(mut conn: UnixStream, act: &impl Fn(Action), status: &impl Fn() -> (Sta
     }
 }
 
-/// On quit: close the followers and take the socket away.
+/// On quit: let the followers go.
 pub fn stop() {
     if let Ok(mut followers) = FOLLOWERS.lock() {
         followers.clear();
-    }
-    if let Some(sock) = BOUND.lock().ok().and_then(|mut b| b.take()) {
-        let _ = fs::remove_file(sock);
     }
 }
 
@@ -277,27 +209,33 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_folder_others_can_open() {
-        let dir = std::env::temp_dir().join(format!("mote-control-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-        let uid = my_uid().unwrap();
-        assert!(folder_ok(&dir, uid).is_ok());
-        assert!(folder_ok(&dir, uid + 1).is_err());
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(folder_ok(&dir, uid).is_err());
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-
-        // A socket left by a crash is cleared; a live one isn't taken over; a plain file is left alone.
-        let sock = dir.join("mote.sock");
-        drop(UnixListener::bind(&sock).unwrap());
-        let live = bind(&sock).unwrap();
-        assert!(bind(&sock).unwrap_err().contains("already running"));
-        assert_eq!(fs::metadata(&sock).unwrap().mode() & 0o777, 0o600);
-        drop(live);
-        fs::remove_file(&sock).unwrap();
-        fs::write(&sock, "x").unwrap();
-        assert!(bind(&sock).is_err());
-        fs::remove_dir_all(&dir).unwrap();
+    fn answers_and_follows_over_a_connection() {
+        use std::io::{BufRead, BufReader};
+        let (tx, rx) = channel();
+        let answer = start(move |a| tx.send(a).unwrap(), || (Status { summoned: true, ..Status::default() }, false));
+        let say = |line: &str| {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            ours.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+            answer(line, theirs).unwrap();
+            BufReader::new(ours)
+        };
+        let read = |r: &mut BufReader<UnixStream>| {
+            let mut l = String::new();
+            r.read_line(&mut l).unwrap();
+            l
+        };
+        assert_eq!(read(&mut say("toggle\n")), "ok\n");
+        assert_eq!(rx.recv().unwrap(), Action::Toggle);
+        for bad in ["open Terminal\n", "toggle", &format!("{}\n", "x".repeat(80))] {
+            assert!(read(&mut say(bad)).starts_with("error: that's not a command"), "{bad:?}");
+        }
+        assert!(rx.try_recv().is_err());
+        assert!(read(&mut say("status\n")).contains("summoned"));
+        let mut f = say("status --follow\n");
+        assert!(read(&mut f).contains("summoned"));
+        changed(&Status { stopped: true, ..Status::default() }, false);
+        assert!(read(&mut f).contains("stopped"));
+        stop();
+        assert_eq!(read(&mut f), ""); // let go
     }
 }

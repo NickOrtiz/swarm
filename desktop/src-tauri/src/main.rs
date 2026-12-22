@@ -18,9 +18,11 @@
 // (`set_input_region`, `?clicks=region`). No cursor polling there.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod channel;
 mod clipboard;
 mod ears;
 mod environment;
+mod events;
 mod launch;
 mod reminders;
 mod vault;
@@ -36,7 +38,9 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-#[cfg(target_os = "linux")]
+// (Its tests run on macOS too.)
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod control;
 #[cfg(target_os = "linux")]
 mod lock;
@@ -80,6 +84,7 @@ struct Shell {
     ears: CheckMenuItem<Wry>,
     notes: MenuItem<Wry>,
     forget_notes: MenuItem<Wry>,
+    claude_code: CheckMenuItem<Wry>,
 }
 
 /// Whether the overlay is showing (cursor reports run only then).
@@ -238,6 +243,14 @@ fn ask(app: &AppHandle) {
     command(app, "ask");
 }
 
+/// Listen for Claude Code, or stop. The check mark follows what actually happened.
+fn hear_claude_code(app: &AppHandle, on: bool) {
+    if let Err(why) = events::set(app, on) {
+        app.dialog().message(format!("Mote can't listen for Claude Code: {why}.")).title("Claude Code").kind(MessageDialogKind::Warning).show(|_| {});
+    }
+    let _ = app.state::<Shell>().claude_code.set_checked(events::on());
+}
+
 /// Reminders are due: Mote comes out (without taking the keyboard) and the page shows them. Not during
 /// privacy stop or while the screen is locked; they wait.
 fn show_reminders(app: &AppHandle, due: serde_json::Value) -> bool {
@@ -296,6 +309,7 @@ fn access_report(app: &AppHandle) -> String {
          Can open: {} thing(s) on your list (menu → Edit what Mote can open…)\n\n\
          Reminders kept on this computer: {}\n\n\
          Clipboard: read only when you ask Mote to save it\n\n\
+         Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
          {}\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
          Privacy stop ends all of it at once.",
@@ -304,15 +318,18 @@ fn access_report(app: &AppHandle) -> String {
         if SHOWN.load(Ordering::Relaxed) && !REGION_CLICKS.load(Ordering::Relaxed) { "in use now" } else { "not in use" },
         launch::count(app),
         reminders::count(),
-        control_report(),
+        if events::on() { "listening" } else { "off" },
+        control_report(app),
     )
 }
 
 /// Linux: the control socket that key bindings and Waybar use (`mote`, L2).
-fn control_report() -> String {
+fn control_report(app: &AppHandle) -> String {
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
     #[cfg(target_os = "linux")]
     {
-        if let Some(p) = control::path().filter(|p| p.exists()) {
+        if let Some(p) = events::dir(app).map(|d| channel::socket(&d)).filter(|p| p.exists()) {
             return format!(
                 "Control socket, for key bindings and Waybar: {}\n   Only you can use it. It takes Mote's own commands (summon, dismiss, privacy stop…), nothing else.\n\n",
                 p.display()
@@ -320,6 +337,20 @@ fn control_report() -> String {
         }
     }
     String::new()
+}
+
+/// What answers `mote`'s commands (L2).
+#[cfg(target_os = "linux")]
+fn commands(app: &AppHandle) -> impl Fn(&str, std::os::unix::net::UnixStream) -> std::io::Result<()> + Send + 'static {
+    let acts = app.clone();
+    let reads = app.clone();
+    control::start(
+        move |action| {
+            let h = acts.clone();
+            let _ = acts.run_on_main_thread(move || run_control(&h, action));
+        },
+        move || (reads.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default(), LOCKED.load(Ordering::Relaxed)),
+    )
 }
 
 /// A command from the control socket, run as the tray menu would run it.
@@ -526,6 +557,7 @@ fn main() {
             let notes_item = MenuItem::with_id(app, "notes", "Choose notes folder…", true, None::<&str>)?;
             let forget_item = MenuItem::with_id(app, "forget-notes", "Forget notes folder", false, None::<&str>)?;
             let launch_item = MenuItem::with_id(app, "can-open", "Edit what Mote can open…", true, None::<&str>)?;
+            let claude_item = CheckMenuItem::with_id(app, "claude-code", "Tell me when Claude Code is done", true, false, None::<&str>)?;
             let access_item = MenuItem::with_id(app, "access", "What Mote can access…", true, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
@@ -546,6 +578,7 @@ fn main() {
                     &notes_item,
                     &forget_item,
                     &launch_item,
+                    &claude_item,
                     &access_item,
                     &PredefinedMenuItem::separator(app)?,
                     &habitat_item,
@@ -564,27 +597,12 @@ fn main() {
                 ears: ears_item.clone(),
                 notes: notes_item,
                 forget_notes: forget_item,
+                claude_code: claude_item,
             });
             show_notes_folder(app.handle());
             reminders::start(app.handle(), show_reminders);
-            // Linux: the control socket, for Hyprland key bindings and Waybar (`mote`, L2).
-            #[cfg(target_os = "linux")]
-            {
-                let acts = app.handle().clone();
-                let reads = app.handle().clone();
-                let started = control::start(
-                    move |action| {
-                        let h = acts.clone();
-                        let _ = acts.run_on_main_thread(move || run_control(&h, action));
-                    },
-                    move || (reads.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default(), LOCKED.load(Ordering::Relaxed)),
-                );
-                match started {
-                    Ok(p) if std::env::var("MOTE_SELFTEST").is_ok() => println!("CONTROL listening at {}", p.display()),
-                    Ok(_) => {}
-                    Err(why) => eprintln!("mote: no control socket ({why}); key bindings and the Waybar module won't reach Mote"),
-                }
-            }
+            events::restore(app.handle());
+            let _ = app.state::<Shell>().claude_code.set_checked(events::on());
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
             let tray = TrayIconBuilder::with_id("mote");
@@ -602,6 +620,7 @@ fn main() {
                             vault::forget(app);
                             show_notes_folder(app);
                         }
+                        "claude-code" => hear_claude_code(app, !events::on()),
                         "can-open" => launch::edit(app),
                         "access" => app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {}),
                         "stop" => privacy_stop(app),
@@ -743,6 +762,32 @@ fn main() {
                         report("after a capture");
                         let saved = std::fs::read_dir(root.join("Inbox")).map(|d| d.count()).unwrap_or(0);
                         println!("CHECK notes files in Inbox={saved}");
+                        // Claude Code (U4), through the real `mote` command and a hook's own input.
+                        let hook = |what: &str| {
+                            let program = std::env::current_exe().map(|p| p.with_file_name("mote")).unwrap_or_default();
+                            let child = std::process::Command::new(program)
+                                .args(["hook", "claude-code"])
+                                .env("MOTE_CHANNEL_DIR", events::dir(&handle).unwrap_or_default())
+                                .stdin(std::process::Stdio::piped())
+                                .spawn();
+                            let Ok(mut child) = child else { return println!("CHECK hook couldn't run") };
+                            if let Some(mut i) = child.stdin.take() {
+                                let _ = std::io::Write::write_all(&mut i, format!(r#"{{"hook_event_name":"{what}","session_id":"self-test","cwd":"/x/Self test"}}"#).as_bytes());
+                            }
+                            println!("CHECK hook {what} ok={}", child.wait().is_ok_and(|s| s.success()));
+                        };
+                        let on_screen = |label: &'static str| {
+                            let _ = w.eval_with_callback("JSON.stringify(document.querySelector('.reply').innerText)", move |v| println!("CHECK {label}: {v}"));
+                            wait(1);
+                        };
+                        hook("Stop");
+                        wait(5);
+                        on_screen("with Claude Code off (should be unchanged)");
+                        println!("CHECK listening={:?}", events::set(&handle, true).map(|_| events::on()));
+                        hook("Stop");
+                        wait(5);
+                        on_screen("with Claude Code on");
+                        println!("CHECK off again={:?}", events::set(&handle, false).map(|_| events::on()));
                         // Everyday actions (U2), also only with the stand-in settings.
                         let ipc = |label: &'static str, call: &str| {
                             let _ = w.eval(&format!("window.__got = null; window.__TAURI_INTERNALS__.invoke({call}).then((v) => (window.__got = ['ok', v]), (e) => (window.__got = ['refused', e]))"));
@@ -826,15 +871,16 @@ fn main() {
                     {
                         use std::io::{BufRead, BufReader, Write};
                         use std::os::unix::net::UnixStream;
+                        let socket = || events::dir(&handle).map(|d| channel::socket(&d));
                         let ask = |line: &str| -> String {
-                            let Some(mut c) = control::path().and_then(|p| UnixStream::connect(p).ok()) else { return "no socket".into() };
+                            let Some(mut c) = socket().and_then(|p| UnixStream::connect(p).ok()) else { return "no socket".into() };
                             let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
                             let _ = writeln!(c, "{line}");
                             let mut reply = String::new();
                             let _ = BufReader::new(c).read_line(&mut reply);
                             reply.trim_end().to_string()
                         };
-                        let follower = control::path().and_then(|p| UnixStream::connect(p).ok()).map(|mut c| {
+                        let follower = socket().and_then(|p| UnixStream::connect(p).ok()).map(|mut c| {
                             let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
                             let _ = writeln!(c, "status --follow");
                             BufReader::new(c)
@@ -893,6 +939,7 @@ fn main() {
         .expect("Mote's menu bar app")
         .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {
+                events::close();
                 #[cfg(target_os = "linux")]
                 {
                     control::stop();

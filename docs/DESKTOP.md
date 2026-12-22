@@ -41,6 +41,23 @@ Menu → **Choose notes folder…**, once. Mote then answers from that folder in
   - "Remind me in 10 minutes", with nothing to remember, is still the plain timer.
 - **Clipboard:** "Save my clipboard" makes an Inbox note of the copied text.
 
+## Claude Code
+
+Mote can show a sign when Claude Code finishes, gets stuck or needs you.
+
+1. Menu → **Tell me when Claude Code is done**.
+2. Add Mote's hooks to Claude Code's settings (`~/.claude/settings.json` for every project). Print them with:
+   `desktop/src-tauri/target/release/bundle/macos/Mote.app/Contents/MacOS/mote claude-hooks`
+   On Linux: `mote claude-hooks`.
+
+If the app moves, print and replace them again: they hold its full path.
+
+- **"Done" only after a minute or more** of work, so quick replies you're watching don't set it off. Needing you, or stopping with a problem, always shows.
+- **Several at once become one sign** ("3 DONE").
+- **It waits** through quiet mode, focus, games and answers, and while Mote is away. It never comes out for this. News expires after an hour (15 minutes for "needs you"), or when you return to that session.
+- **Privacy stop** refuses news and forgets any that was waiting.
+- The hook runs in the background, prints nothing and always succeeds, so it can't hold up Claude Code.
+
 ## Ears
 
 Mote can answer to its name in the desktop app, through a small native helper (`desktop/src-tauri/ears/main.swift`, bundled as `mote-ears`). The system web view has no on-device speech of its own.
@@ -167,7 +184,7 @@ rustup default stable
 
 ### Key bindings and Waybar (L2)
 
-The app listens on a control socket, `$XDG_RUNTIME_DIR/swarm/mote.sock`. Only your user can open it: the folder is 0700 and the socket 0600, and a folder open to others is refused. The `mote` command sends it one command and prints the answer.
+The app listens on a local socket, `$XDG_RUNTIME_DIR/swarm/mote.sock` (`CHANNEL.md`). Only your user can open it: the folder is 0700 and the socket 0600, and a folder open to others is refused. The `mote` command sends it one command and prints the answer.
 
 | Command | Does |
 |---|---|
