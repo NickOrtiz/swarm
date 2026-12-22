@@ -105,6 +105,7 @@ Use source types for local experiments, official documentation, human notes and 
 ## Retention policy
 
 - Automatically stage low-risk, sourced, reusable public technical findings to the personal Inbox when the user enables that policy. The default can be this scoped write permission, not unlimited write access. Newly staged notes can be retrieved with a provisional label.
+- **The owner's own words (director, 2026-12-21):** "Note: …" saves to the Inbox at once, because the command is the approval. It is confirmed only after the write and can be undone.
 - Require review for changes to canonical notes, conflicting findings, personal data, significant decisions, destructive operations, and any professional-to-personal knowledge transfer. Offer a clear diff.
 - Don't store credentials, raw ambient audio, unrelated third-party private information, copyrighted source text in bulk, confidential client material, or private conversations by default.
 - Do not treat agent conversations as knowledge by themselves. Distill useful, independently verifiable learnings. Retain source citations, not fabricated bibliographies.

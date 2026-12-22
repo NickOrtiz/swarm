@@ -126,7 +126,7 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
     - **What Tauri needs:** a cursor workaround for click-through (built and measured), a private-API flag for transparency, and native adapters for ears and the notes folder.
 
     Electron remains the fallback if click-through feels wrong in use.
-34. **No special macOS permissions.** Window *positions* only, never titles, so no Screen Recording prompt. No Input Monitoring.
+34. **No special macOS permissions.** *(Replaced 2026-12-21, director: special permissions are fine when a feature needs them, as long as the owner can see everything Mote has access to. See `ASSISTANT.md`. Perching still needs none.)* Window *positions* only, never titles, so no Screen Recording prompt. No Input Monitoring.
     - **App category (director decision, 2026-12-17):** opt-in, Mote may know the focused window's *category* (editor, terminal, browser, notes, media, other), mapped locally from the window's class by a list the owner edits. Mote never sees the raw class or the title, and the category is never stored or sent anywhere. See `docs/spikes/LINUX.md`.
 35. **A desktop host adapter owns all native code.** It gives the runtime plain rectangles and events. Mote never knows a surface is a window. Native handles stay inside the adapter.
 36. **First desktop demo:**
