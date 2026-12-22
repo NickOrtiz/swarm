@@ -80,9 +80,9 @@ describe('dependency boundaries', () => {
     }
   });
 
-  it('shared play logic (timers, gestures, games) is host- and character-independent', () => {
+  it('shared play and travel logic is host- and character-independent', () => {
     const banned = /\b(document|window|navigator|fetch|XMLHttpRequest|WebSocket|localStorage|Date\.now|performance\.now)\b/;
-    for (const f of files(join(SRC, 'play'))) {
+    for (const f of [...files(join(SRC, 'play')), ...files(join(SRC, 'travel'))]) {
       for (const target of resolvedImports(f)) {
         expect(/^(characters|hosts|laboratory|habitat|app)/.test(target), `${relative(ROOT, f)} imports ${target}`).toBe(false);
       }

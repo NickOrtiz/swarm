@@ -10,6 +10,7 @@ import { FACES } from './faces';
 import type { Utterance } from '../../../communication/sound';
 import { sampleTrack, voiceTrack, type VoiceFrame, type VoiceTrack } from '../voice/motion';
 import { hourglassLayout, sandAbove, sandSlot, streamPoint, STREAM_DOTS, type HourglassLayout } from './hourglass';
+import { ARRIVE_S, arriving, gathering, leaving, LEAVE_S, noteHeld, noteLayout, noteOpen, NOTE_RANK, ribbon, type NoteSpot } from './transit';
 import { BED_S, bedMove, laid, LAY_S, NEST_STILL_S, nestLayout, type NestSlot } from './nest';
 
 /** A point on the presentation surface, normalized (0..1, y down). */
@@ -267,6 +268,8 @@ export class MoteBody implements Embodiment, AudioReactive {
   private focus = { x: 0, y: 0 };
   private ringPhase = 0;
   private ringRank: Float64Array = new Float64Array(0);
+  /** Leaving for another device, gone, or arriving from one (transit.ts). Null: simply here. */
+  private transit: { mode: 'out' | 'gone' | 'in'; start: number; edge: { x: number; y: number }; rank: Float64Array; note: Map<number, NoteSpot> | null } | null = null;
   /** Sim time, seconds. */
   private fixedUnit: number | null = null;
   time = 0;
@@ -797,7 +800,103 @@ export class MoteBody implements Embodiment, AudioReactive {
       q.lag = 0;
     }
     this.flight = null;
+    this.transit = null;
     this.trailHead = -1; // the path history starts again from here
+  }
+
+  /**
+   * Leave for another device: gather, then stream off the screen past `edge` (a surface point on or
+   * beyond it), perhaps holding a message. Takes `LEAVE_S`; afterwards nothing shows until `arriveFrom`
+   * or `placeAt`. With reduced motion it fades instead.
+   */
+  leaveBy(edge: SurfacePoint, options: { note?: boolean } = {}): void {
+    this.startTransit('out', edge, options.note ?? false);
+  }
+
+  /** Arrive from another device: stream in from past `edge` and gather at the resting spot. A note opens then. */
+  arriveFrom(edge: SurfacePoint, options: { note?: boolean } = {}): void {
+    this.startTransit('in', edge, options.note ?? false);
+  }
+
+  /** Between devices: 'out' leaving, 'gone' not on this screen, 'in' arriving (or holding up a note). */
+  get transitMode(): 'out' | 'gone' | 'in' | null {
+    return this.transit?.mode ?? null;
+  }
+
+  /** 0..1: how much of the body is on this screen, for its light and shadow. */
+  get presence(): number {
+    const tr = this.transit;
+    if (!tr) return 1;
+    if (tr.mode === 'gone') return 0;
+    const t = this.time - tr.start;
+    return tr.mode === 'out' ? 1 - leaving(t, 0.5) : 1 - arriving(t, 0.5);
+  }
+
+  /** The dots holding a message (for tests). */
+  get noteDots(): readonly number[] {
+    return [...(this.transit?.note?.keys() ?? [])];
+  }
+
+  private startTransit(mode: 'out' | 'in', at: SurfacePoint, note: boolean): void {
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) return;
+    const c = this.center;
+    if (mode === 'in') {
+      Object.assign(c, { x: this.rest.x, y: this.rest.y, vx: 0, vy: 0 });
+      this.trailHead = -1;
+    }
+    this.travel = null;
+    this.flight = null;
+    // A little beyond the screen's edge, so the last dots are out of sight.
+    const w = this.toWorld(at);
+    const d = Math.hypot(w.x - c.x, w.y - c.y) || 1;
+    const edge = { x: w.x + ((w.x - c.x) / d) * 0.8, y: w.y + ((w.y - c.y) / d) * 0.8 };
+    // Dots nearest the edge go first; the rest follow in a loose line. Coming in, the far side fills first.
+    const rank = new Float64Array(this.particles.length);
+    const ux = (edge.x - c.x) / (Math.hypot(edge.x - c.x, edge.y - c.y) || 1);
+    const uy = (edge.y - c.y) / (Math.hypot(edge.x - c.x, edge.y - c.y) || 1);
+    for (const p of this.particles) rank[p.id] = clamp01(0.5 - 0.4 * (p.hx * ux + p.hy * uy) + 0.2 * (hash01(p.id, 91) - 0.5));
+    let held: Map<number, NoteSpot> | null = null;
+    if (note) {
+      const free = this.particles.filter((p) => p.id !== this.ballId && !this.puffIds.includes(p.id));
+      held = nearestAssignment(free, noteLayout().map((s) => ({ ...s.shut, ...s }))) as unknown as Map<number, NoteSpot>;
+    }
+    this.transit = { mode, start: this.time, edge, rank, note: held };
+    if (mode === 'in') {
+      const calm = this.tuning.reducedMotion; // fades in where it rests
+      for (const p of this.particles) Object.assign(p, { x: calm ? c.x + p.hx : edge.x, y: calm ? c.y + p.hy : edge.y, vx: 0, vy: 0, lag: 0, fade: 0 });
+    }
+  }
+
+  /** A dot's place while leaving or arriving, given where it would otherwise be. */
+  private transitSpot(id: number, x: number, y: number, reduced: boolean): { x: number; y: number; fade: number; note: number } {
+    const tr = this.transit!;
+    if (tr.mode === 'gone') return reduced ? { x, y, fade: 0, note: 0 } : { x: tr.edge.x, y: tr.edge.y, fade: 0, note: 0 };
+    const c = this.center;
+    const t = this.time - tr.start;
+    const out = tr.mode === 'out';
+    const spot = tr.note?.get(id);
+    const rank = spot ? NOTE_RANK : tr.rank[id]!;
+    let note = 0;
+    if (spot) {
+      note = out ? gathering(t) : noteHeld(t);
+      const o = out ? 0 : noteOpen(t);
+      x = lerp(x, c.x + lerp(spot.shut.x, spot.open.x, o), note);
+      y = lerp(y, c.y - 1.4 + lerp(spot.shut.y, spot.open.y, o) - 0.3 * o, note);
+    } else if (out && !reduced) {
+      const k = 1 - 0.3 * gathering(t);
+      x = c.x + (x - c.x) * k;
+      y = c.y + (y - c.y) * k;
+    }
+    // Reduced motion: everything stays in its place and fades.
+    if (reduced) return { x, y, fade: out ? 1 - smooth(clamp01(t / LEAVE_S)) : smooth(clamp01(t / ARRIVE_S)), note };
+    const away = out ? leaving(t, rank) : arriving(t, rank);
+    const dx = tr.edge.x - c.x;
+    const dy = tr.edge.y - c.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const wave = ribbon(away, rank, this.time);
+    // The body's shape narrows into the ribbon: the note keeps its own.
+    const home = spot ? { x: lerp(x, x + dx, away), y: lerp(y, y + dy, away) } : { x: lerp(x, tr.edge.x, away), y: lerp(y, tr.edge.y, away) };
+    return { x: home.x + (-dy / d) * wave, y: home.y + (dx / d) * wave, fade: 1 - smooth(clamp01((away - 0.9) / 0.1)), note };
   }
 
   /**
@@ -835,7 +934,7 @@ export class MoteBody implements Embodiment, AudioReactive {
   private updateNest(dt: number, reduced: boolean): void {
     const { kind, variant } = this.perf.intent;
     const asleep = kind === 'rest' && variant === 'sleep';
-    const free = !this.travel && !this.flight && !this.formation && this.obj3dAmt < 0.01 && this.obj3dWant === 0 && this.markWant === 0 && !this.filing && !this.pointWorld;
+    const free = !this.transit && !this.travel && !this.flight && !this.formation && this.obj3dAmt < 0.01 && this.obj3dWant === 0 && this.markWant === 0 && !this.filing && !this.pointWorld;
     // Waking keeps the bowl until the shake, which sweeps it back up.
     const waking = kind === 'wake' && this.nestHold > 0 && this.time - this.perf.startedAt < WAKE_SHAKE * ((this.perf.intent.durationMs ?? 0) / 1000);
     const off = Math.hypot(this.center.x - this.rest.x, this.center.y - this.rest.y);
@@ -1814,6 +1913,12 @@ export class MoteBody implements Embodiment, AudioReactive {
     this.toyAmt += ((toyOut ? 1 : 0) - this.toyAmt) * Math.min(1, dt * 6);
     if (!toyOut && this.toyAmt < 0.005) this.toyAmt = 0;
     const toy = smooth(this.toyAmt);
+    const transit = this.transit;
+    if (transit) {
+      const t = this.time - transit.start;
+      if (transit.mode === 'out' && t >= LEAVE_S) transit.mode = 'gone';
+      if (transit.mode === 'in' && t >= ARRIVE_S && (!transit.note || noteHeld(t) === 0)) this.transit = null;
+    }
 
     for (const p of this.particles) {
       // Resting silhouette, breathing and internal drift.
@@ -2359,10 +2464,21 @@ export class MoteBody implements Embodiment, AudioReactive {
         p.fade = lerp(p.fade, 1, toy);
         p.lum += (2 - p.lum) * Math.min(1, dt * 8) * toy;
       }
+      // Leaving, gone or arriving wins over everything else the dot might be doing.
+      let streaming = false;
+      if (this.transit) {
+        const at = this.transitSpot(p.id, tx2, ty2, reduced);
+        tx2 = at.x;
+        ty2 = at.y;
+        streaming = !reduced;
+        p.fade = at.fade;
+        p.vis += (1 - p.vis) * Math.min(1, dt * 10);
+        if (at.note > 0) p.lum += (2.2 * at.note + p.lum * (1 - at.note) - p.lum) * Math.min(1, dt * 12);
+      }
       // Leaders are snappier, so they visibly go first and the rest chase.
       // The limb's leader darts (snappy); its school follows on looser springs.
       const limbStiff = limbDot ? 1 + limbK * (limbDot[1] === 0 ? 1.6 : 1.2) : 1;
-      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1) * (isBall ? 4 : 1) * limbStiff;
+      const w = w0 * p.stiffness * (leader >= 0 ? 1 + travel : 1) * (juggled ? 2.2 : 1) * (isBall ? 4 : 1) * (streaming ? 2.6 : 1) * limbStiff;
       p.vx += (w * w * (tx2 - p.x) - 2 * z0 * w * p.vx) * dt;
       p.vy += (w * w * (ty2 - p.y) - 2 * z0 * w * p.vy) * dt;
       if (jitter > 0) {
@@ -2489,6 +2605,7 @@ export class MoteBody implements Embodiment, AudioReactive {
   // ── construction & formations ────────────────────────────────────────────
 
   private build(): void {
+    if (this.transit?.mode !== 'gone') this.transit = null;
     const n = Math.round(this.tuning.density);
     const rng = createRng(this.seed).fork(3);
     const parts: Particle[] = [];

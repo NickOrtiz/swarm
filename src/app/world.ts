@@ -1237,6 +1237,11 @@ export class World implements LabWorld {
     return { text: out.message, followUps: out.followUps };
   }
 
+  /** A plain "no", hummed with a shake of the head, and why (it can't go to that device, for one). */
+  decline(message: string): void {
+    this.presentRitual({ tone: 'answer', verdict: 'no', message, source: 'scripted' });
+  }
+
   /** Something happened in another program (unchecked data from the host). At most, Mote shows a sign. */
   contextEvent(raw: unknown): void {
     const e = parseContextEvent(raw);
