@@ -1960,3 +1960,17 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 **Not tested by hand:** the menu bar's Quiet item in the running app.
 
 **Not done:** holding context events while quiet (M10.1 doesn't exist yet); the nest (M9.4).
+
+## Proposed gags (2026-12-21, branch `proposed-gags`)
+
+`COMPANIONSHIP.md` item 17, the last part of M9.3's build list. What each does, and its drive weights: `BEHAVIORS.md`, Proposed gags.
+
+- **Performances** (`performances.ts`, `rarePose`): `failed-jump`, `hide-peek`, `daydream` and `shadow-box`. They're pure and keyframed, built from existing pose fields (squash, stretch, offsets, faces, signs) and following the gag structure rule (item 19).
+- **One new body capability, `split`** (with `jab`) in `Pose`. The body moves odd dots to a right half and even dots to a left half, each a 0.55× copy of the shape, with their centres 2.1 body units apart. The half `jab` names lunges at the other, which rocks back. Lunges are 0.4× with reduced motion. Particles are conserved; nothing is added.
+- **Habits:** four rare habits in `definition.ts`, with descriptions for the text alternative and first-guess drive weights.
+- **Verified:**
+  - `tests/gags.test.ts` (7 tests): each is a rare, described habit that starts and settles at rest; failed jump goes crouch → peak → splat → embarrassed face; hide and peek is nearly invisible when hidden and grins at the end; daydream forms a shape chosen per request (deterministic, and varied across requests); shadow boxing splits, jabs both ways and rejoins; in the body, two clusters with an empty middle, back together afterwards.
+  - `pnpm check`: 57 files, 683 tests.
+  - In the browser (headless Chrome, Laboratory buttons): frames of each read as intended, with no console errors.
+- **Tuned on the way:** the first split (0.62× halves, 0.85 apart) overlapped in the middle. Widened to 0.55× and 1.05.
+- **Not done:** a real ledge for the failed jump (needs M9.2 window edges); no new sounds (they use the voice's existing habit sounds).

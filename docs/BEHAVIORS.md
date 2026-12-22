@@ -75,16 +75,16 @@ New states and expressions built for the owner's play and utility requests. Beha
 
 Arbitration: touch is accepted from resting states only (idle, curious, celebrating, playing, music, focus). It is never accepted during tasks, listening, warnings or privacy stop. A running game or focus session is the resting state that interruptions return to. Gags and habits stay suppressed in both.
 
-### Proposed gags (2026-12-16, `COMPANIONSHIP.md` item 17; not built)
+### Proposed gags (2026-12-16, `COMPANIONSHIP.md` item 17; built 2026-12-21)
 
-Approved to build as proposed habits; feel and timing still need director review once built.
+Approved to build as proposed habits; feel and timing still need director review. Built as rare habits (about 1 in 1500 per idle second each, at most 2 an hour), so they come up on their own; the Laboratory's rare-behaviour buttons play them on demand. Each runs setup → anticipation → action → reaction → settle.
 
-| Gag | Description |
-|---|---|
-| Failed jump | Tries to reach a ledge, misses, regroups |
-| Hide and peek | Slips out of view, then peeks back |
-| Daydreaming | While resting, dots drift into a recognizable shape and dissolve |
-| Shadow boxing | Splits into two small opponents, then rejoins |
+| Gag | Description | As built |
+|---|---|---|
+| Failed jump | Tries to reach a ledge, misses, regroups | Eyes something up high, crouches, leaps and hangs straining at the top, drops with a splat, regroups with a brief embarrassed face, one last look up. No real ledge yet (window edges come with M9.2). Energy +0.6 |
+| Hide and peek | Slips out of view, then peeks back | Glances both ways, ducks: sinks and goes nearly dark. Peeks back up and looks left and right, ducks again, pops up with a goofy grin. Boredom +0.3, social +0.2 |
+| Daydreaming | While resting, dots drift into a recognizable shape and dissolve | Slows and drifts off; a cloud, heart, star, note, sun or light bulb forms (chosen per performance), hangs, dissolves; a small jolt back. Energy −0.6, boredom +0.3 |
+| Shadow boxing | Splits into two small opponents, then rejoins | Divides into two small boxers (odd and even dots) that trade six jabs, lunge at once, bonk back together, shake it off. Lunges are smaller with reduced motion. Energy +0.5, boredom +0.4 |
 
 ### Wandering (approved 2026-12-17, `COMPANIONSHIP.md`)
 
