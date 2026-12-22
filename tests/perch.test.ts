@@ -194,3 +194,24 @@ describe('perching on edges (M9.2)', () => {
     expect(trace(5)).not.toEqual(trace(6));
   });
 });
+
+describe('hop arcs', () => {
+  it('peak a lift above the higher end and never leave the top of the screen', () => {
+    const p = new PerchControl(createRng(2), QUICK);
+    let wins = [editor];
+    let highest = Infinity;
+    runUntil(p, 30_000, () => input(env(wins)), (o) => {
+      if (o.goal === 'hop') highest = Math.min(highest, o.y);
+      return o.goal === 'perched';
+    });
+    expect(highest).toBeGreaterThanOrEqual(LANE_Y - DEFAULT_PERCH.hopLiftPx - 1);
+    expect(highest).toBeLessThan(LANE_Y - DEFAULT_PERCH.hopLiftPx + 15);
+    wins = [];
+    let top = Infinity;
+    runUntil(p, 10_000, () => input(env(wins)), (o) => {
+      if (o.goal === 'return') top = Math.min(top, o.y);
+      return o.goal === 'lane';
+    });
+    expect(top).toBeGreaterThanOrEqual(R - 0.5);
+  });
+});

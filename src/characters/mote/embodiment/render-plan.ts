@@ -222,7 +222,7 @@ const LINK_BUCKETS = 5;
 const MAX_LINKS = 3;
 
 export function planMote(body: MoteBody, widthPx: number, heightPx: number, palette: MotePalette = DEFAULT_PALETTE, options: PlanOptions = {}): MotePlan {
-  const u = unitPx(widthPx, heightPx);
+  const u = body.fixedUnitPx ?? unitPx(widthPx, heightPx);
   const cam = body.camera;
   const zoom = cam.zoom;
   // World → screen, with the camera centring on (and magnifying) a focus point.

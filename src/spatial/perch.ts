@@ -110,6 +110,8 @@ export class PerchControl {
   private sitUntil = 0;
   private readyAt = 0;
   private arc: Arc | null = null;
+  /** The highest a hop may go (the body's top stays on screen). */
+  private minY = 0;
 
   constructor(
     private readonly rng: Rng,
@@ -128,6 +130,7 @@ export class PerchControl {
       this.y = i.laneY;
       this.readyAt = this.now + this.cfg.cooldownMs / 3;
     }
+    this.minY = i.radiusPx;
     let moment: PerchOutput['moment'] = null;
     const env = i.env && !i.env.context.fullscreen && !i.env.context.locked ? i.env : null;
 
@@ -302,10 +305,11 @@ export class PerchControl {
     const a = this.arc!;
     a.t = Math.min(a.ms, a.t + dtMs);
     const s = a.t / a.ms;
-    const top = Math.min(a.from.y, to.y) - this.cfg.hopLiftPx;
-    // A quadratic Bézier through a control point above the higher end: up, over, down.
+    // Up, over, down: a quadratic Bézier whose highest point is exactly `top` (lift above the higher
+    // end, never above the screen), whatever the two heights.
+    const top = Math.max(this.minY, Math.min(a.from.y, to.y) - this.cfg.hopLiftPx);
     const cx = (a.from.x + to.x) / 2;
-    const cy = 2 * top - (a.from.y + to.y) / 2;
+    const cy = top - Math.sqrt(Math.max(0, (a.from.y - top) * (to.y - top)));
     const u = 1 - s;
     const nx = u * u * a.from.x + 2 * u * s * cx + s * s * to.x;
     const ny = u * u * a.from.y + 2 * u * s * cy + s * s * to.y;

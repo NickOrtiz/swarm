@@ -27,6 +27,12 @@ html.transparent, html.transparent body.companion-page { background: transparent
    under the menu bar icon it comes from. Its things hang below home. */
 #mote { position: fixed; left: 0; top: 0; width: 100vw; height: 260px; display: block; touch-action: none; cursor: default; }
 #mote.over { cursor: pointer; }
+/* Perching (M9.2): the canvas covers the screen so Mote can sit on window edges below the strip. */
+.tall #mote { height: 100vh; }
+/* ?env=demo: stand-in windows to perch on in a browser tab. */
+.env-demo { position: fixed; z-index: 20; box-sizing: border-box; border: 1px solid rgba(160, 190, 255, 0.35); border-radius: 8px; background: rgba(20, 28, 44, 0.72); color: rgba(220, 230, 255, 0.7); font: 12px var(--mono, monospace); padding: 8px 10px; cursor: grab; user-select: none; touch-action: none; }
+.env-demo[hidden] { display: none; }
+.env-demo-close { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: inherit; font-size: 16px; cursor: pointer; }
 .dismissed #mote { opacity: 0; }
 .dock {
   position: fixed; right: 16px; top: 190px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
