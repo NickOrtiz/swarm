@@ -85,6 +85,8 @@ export interface CompanionControls {
   notesChanged(): void;
   /** Reminders came due (unchecked data from the shell). */
   remindersDue(raw: unknown): void;
+  /** Something happened in another program the owner lets Mote hear from (unchecked data). */
+  contextEvent(raw: unknown): void;
   /** What should take clicks now (region mode): Mote's padded bounds and visible controls. */
   inputRects(): InputRect[];
 }
@@ -279,6 +281,7 @@ export function connectDesktop(controls: CompanionControls, w: Window & typeof g
       environment: (raw: unknown) => bridge.environment(raw),
       notesChanged: () => controls.notesChanged(),
       remindersDue: (raw: unknown) => controls.remindersDue(raw),
+      contextEvent: (raw: unknown) => controls.contextEvent(raw),
     },
   });
   w.setInterval(() => bridge.sync(), 250);

@@ -34,6 +34,7 @@
 | Apps, websites and folders | When you say "open …" | Only what's on the list you write (menu → Edit what Mote can open…). Never files, scripts or commands |
 | Reminders | When you set one | Kept on this computer until shown or cancelled. The text also appears in a system notification |
 | Clipboard | Once, when you say "save my clipboard" | Never watched. Anything a password manager marked as secret is refused |
+| Claude Code on this computer | Only with "Tell me when Claude Code is done" on | Hears that a session started, finished, failed or needs you, plus the project folder's name. Never prompts, answers or commands. Can only show a sign. Local socket with a token (`CHANNEL.md`), never the network |
 | Microphone and speech | Only with "Answer to its name" on, while Mote is out | On-device; nothing kept |
 | Window rectangles | Only with perching on, while Mote is out | Positions only, no titles or app names |
 | Cursor position | While Mote is out | For click-through; not kept |
