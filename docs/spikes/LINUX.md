@@ -307,7 +307,7 @@ On the same machine, built on U2 (`u2-everyday`). Setup: `docs/DESKTOP.md`, "Key
 
 | Check | Result |
 |---|---|
-| U1 (notes) and U2 (everyday actions) build and pass their self-tests on Linux | ✅ no warnings, every `CHECK`. One Linux bug found and fixed: apps on the list didn't open (`gtk-launch` wants `obsidian`, not `Obsidian`) |
+| U1 (notes) and U2 (everyday actions) build and pass their self-tests on Linux | ✅ no warnings, every `CHECK`. One Linux bug found and fixed: apps on the list didn't open (`gtk-launch` wants `obsidian`, not `Obsidian`). Since the fix, "open Obsidian" opens it (director, 2026-12-22) |
 | U2 reminders: the system notification on Linux | ✅ 2026-12-22: a reminder came due and mako showed "Mote: reminder" from `mote-desktop` with its text (director saw it); Mote came out to show it, and the reminder was then cleared |
 | Control socket, owner-only, fixed command list | ✅ `$XDG_RUNTIME_DIR/swarm/mote.sock`, folder 0700, socket 0600; unknown commands refused; a live socket isn't taken over, a stale one is cleared |
 | `mote` command | ✅ toggle, summon, dismiss, ask, privacy stop, wander/quiet/voice/captions, status; exit statuses for scripts |
