@@ -2034,3 +2034,33 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 - Windows are polled at 4 Hz, so riding a fast-dragged window lags by up to a quarter second.
 - Edges are top edges only (no sides or title-bar inset).
 - Linux has no perching yet.
+
+## U1: the owner's notes on the desktop (2026-12-21, branch `u1-notes`)
+
+`ASSISTANT.md`, U1, on macOS. The desktop app used the sample notes and browser storage until now.
+
+- **`desktop/src-tauri/src/vault.rs`** holds the folder's real path (saved in the app's config folder). The page sees relative paths only and has five commands: read, write, remove, open, watch.
+  - Reads `.md` files; skips hidden folders, `Private` at any depth and every symlink. Caps: 3,000 files, 100 KB each, 20 MB in all.
+  - Writes only new `Inbox/<name>.md` files (`create_new`, so it can't overwrite or follow a link). Undo removes a file only if its text is still what Mote wrote.
+  - Refuses the home folder, anything above it, and the whole disk.
+  - Watching (`notify` crate) runs only while Mote is out. Privacy stop ends it natively. A burst of changes is reported once, after 0.4 s.
+- **`src/hosts/desktop/notes.ts`** is the page side, and the `InboxStore` for the folder. It watches before it reads, so an edit in between isn't missed.
+- **`src/capabilities/`**: the registry and the action log. First entries (`src/app/note-capabilities.ts`): save a note, undo, open a note, show and clear the log. Timers weren't moved into it; they work as they are.
+- **`World`**: a reply to a capability waits for its real outcome. New contents of the same folder wait for a running search to finish.
+- **New dependencies:** `tauri-plugin-dialog` (the folder picker and the access window) and `notify` (file watching).
+- `MOTE_VAULT_CONFIG` points the app at a stand-in setting, for tests. The self-test's notes steps run only with it.
+
+**Verified:**
+- Rust tests: reading, symlinks, `Private`, path escapes, a linked `Inbox`, no overwriting, undo.
+- `tests/notes.test.ts`: phrases, note format, the registry and log, and ask → cite → open → save → undo through `World`.
+- The debug app's self-test on a throwaway folder: read, an outside edit noticed, capture written, undo, watching stopped by privacy stop.
+- Rebuilding the index: 29 ms for 100 notes of 300 words, 184 ms for 1,000, 494 ms for 3,000.
+
+**Not verified (needs a person):** the folder picker, the access window, ⌃⌘M with another app in front, a note opening in Obsidian, and the choice surviving a restart of the release app.
+
+**Limits:**
+- The whole index is rebuilt on each change, on the page's main thread: a visible hitch is likely above about 1,000 notes.
+- After asking with ⌃⌘M, the keyboard stays with Mote until you click elsewhere.
+- Undo covers only the last saved note since the app started.
+- Search thresholds are still tuned on the sample notes.
+- Linux builds the same code but hasn't been tried.

@@ -13,6 +13,11 @@ fn main() {
             "ears_start",
             "ears_stop",
             "environment_watch",
+            "vault_read",
+            "vault_write",
+            "vault_remove",
+            "vault_open",
+            "vault_watch",
         ])),
     )
     .expect("tauri build");

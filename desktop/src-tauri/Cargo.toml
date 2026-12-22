@@ -13,6 +13,8 @@ tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-dialog = "2"
+notify = "9.0.1"
 
 # Linux overlay (L1): GTK for the layer surface and its input region; must match Tauri's gtk.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1,5 +1,6 @@
 import type { AmbientContext, RequestResult } from '../core';
 import type { WeatherReading } from '../perception/weather';
+import type { CapabilityCall } from './note-talk';
 
 /**
  * A responder turns an owner prompt into a validated result plus, optionally,
@@ -50,6 +51,8 @@ export interface Response {
   /** The reply — or, when `knowledge` is set, the fallback if no knowledge source is loaded. */
   result: RequestResult;
   action?: AllowedAction;
+  /** Something to do for the owner (docs/ASSISTANT.md). The real outcome replaces `result`, once it's known. */
+  capability?: CapabilityCall;
   /** The prompt needs the knowledge orchestrator: a real search, or the next already-retrieved result. */
   knowledge?: { kind: 'search'; query: string } | { kind: 'next' } | { kind: 'create'; query: string; more?: boolean } | { kind: 'ideas' } | { kind: 'topical' };
 }

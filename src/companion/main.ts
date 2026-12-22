@@ -13,7 +13,8 @@ import { CanvasSurface, GlCanvasSurface } from '../hosts/browser/canvas';
 import { h } from '../hosts/browser/dom';
 import { bindPointer, bindShortcuts } from '../hosts/browser/input';
 import { startLoop } from '../hosts/browser/loop';
-import { connectDesktop } from '../hosts/desktop/bridge';
+import { connectDesktop, tauriInvoke } from '../hosts/desktop/bridge';
+import { DesktopNotes } from '../hosts/desktop/notes';
 import { desktopListener } from '../hosts/desktop/ears';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
@@ -51,7 +52,17 @@ const voicePlayer = new SoundPlayer();
 // The desktop app can restart audio without a click, so its audio also dozes between sounds: a running
 // context streams silence, about 11% of a core on the 2015 MacBook (docs/spikes/LINUX.md).
 if (params.has('desktop')) voicePlayer.setDoze(1500);
-const world = new World({
+// In the desktop app: the notes folder the owner chose (menu → Choose notes folder…). Until there is one,
+// the labelled sample notes, as in a browser tab.
+const invoke = tauriInvoke();
+const localInbox = new LocalInbox(storage);
+const notes: DesktopNotes | null = invoke
+  ? new DesktopNotes(invoke, (vault, sameFolder) => {
+      if (vault && sameFolder) world.refreshKnowledge(vault);
+      else world.setKnowledge(vault ?? loadFixtureVault(), vault ? notes : localInbox);
+    })
+  : null;
+const world: World = new World({
   seed: Number(params.get('seed') ?? 1) >>> 0,
   tuning: prefersReduced ? { ...saved, reducedMotion: true } : { ...saved },
   storage,
@@ -61,7 +72,7 @@ const world = new World({
   // In the desktop app, its native on-device ears; in a browser, the browser's (if on-device).
   openListener: desktopListener() ?? onDeviceListener(),
   brandMarks: localMarks(),
-  knowledge: { vault: loadFixtureVault(), inbox: new LocalInbox(storage), research: wikipedia, topical: fetchReleases },
+  knowledge: { vault: loadFixtureVault(), inbox: localInbox, research: wikipedia, topical: fetchReleases, ...(notes ? { openNote: (path: string) => notes.open(path) } : {}) },
 });
 
 if (params.has('transparent')) document.documentElement.classList.add('transparent');
@@ -111,7 +122,8 @@ const root = document.getElementById('companion')!;
 let canvas = h('canvas', { id: 'mote', role: 'img', 'aria-label': `${world.characterName}, your companion` });
 const who = h('span', { class: 'who' });
 const replyText = h('span');
-const reply = h('div', { class: 'reply solid', role: 'status', 'aria-live': 'polite', hidden: true }, who, replyText);
+const replyActions = h('div', { class: 'reply-actions', hidden: true });
+const reply = h('div', { class: 'reply solid', role: 'status', 'aria-live': 'polite', hidden: true }, who, replyText, replyActions);
 const input = h('input', { type: 'text', 'aria-label': `Ask ${world.characterName}`, placeholder: `Ask ${world.characterName}…`, autocomplete: 'off' });
 const ask = h('form', { class: 'ask solid', hidden: true }, input);
 const chipListening = h('button', { class: 'chip solid listening', type: 'button', title: 'Listening for its name. Click to stop.', hidden: true }, 'listening');
@@ -362,9 +374,19 @@ window.addEventListener('keydown', wakeAudio, { capture: true });
 
 // ── readable text: the newest answer, or the caption of what the dots show ──
 let replyTimer = 0;
-function showReply(speaker: string, text: string): void {
+function showReply(speaker: string, text: string, actions: ReadonlyArray<{ label: string; prompt: string }> = []): void {
   who.textContent = speaker;
   replyText.textContent = text;
+  replyActions.replaceChildren(
+    ...actions.map((a) => {
+      const act = () => {
+        const err = world.submitPrompt(a.prompt, 'typed');
+        if (err) showReply(world.characterName, err);
+      };
+      return h('button', { type: 'button', onclick: act }, a.label);
+    }),
+  );
+  replyActions.hidden = !actions.length;
   reply.hidden = false;
   clearTimeout(replyTimer);
   replyTimer = window.setTimeout(() => (reply.hidden = true), 30_000);
@@ -379,7 +401,9 @@ world.onConversation(() => {
   shownEntry = last.id;
   // An answer to something you asked always shows; anything else only with captions on.
   const answer = entries[i - 1]?.role === 'owner';
-  if (answer || captionsOn) showReply(last.speaker ?? world.characterName, last.text);
+  // An answer from the owner's own notes offers the note itself.
+  const actions = last.followUps ?? (notes && last.citations?.some((c) => !c.fixture) ? [{ label: 'Open in Obsidian', prompt: 'open it' }] : []);
+  if (answer || captionsOn) showReply(last.speaker ?? world.characterName, last.text, actions);
   else narration.textContent = last.text;
 });
 world.onText((text, kind) => {
@@ -613,7 +637,10 @@ explainStayingHome();
 
 // The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
 const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, perch: perchOn, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
-const api = { summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, perch: () => lastPerch, environment: () => environment, setWander, setPerch, setEnvironment, status };
+const api = {
+  /** Which notes Mote is using, and how many (for the self-test). */
+  notes: () => [world.vault?.label ?? null, world.vault?.index.size ?? 0],
+  ask: (text: string) => world.submitPrompt(text, 'typed'), summon, dismiss, privacyStop, hitTest, bounds, isSummoned: () => summoned, roam: () => lastRoam, perch: () => lastPerch, environment: () => environment, setWander, setPerch, setEnvironment, status };
 if (envDemo) mountEnvDemo(root, setEnvironment);
 Object.assign(window, { swarmCompanion: api });
 /** Region mode (Wayland): what takes clicks. Mote's padded bounds, with room for a frame or two of motion, and visible controls. */
@@ -629,7 +656,9 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+// The notes are read and watched only while Mote is out.
+if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
 if (import.meta.env.DEV) Object.assign(window, { swarm: world });
 

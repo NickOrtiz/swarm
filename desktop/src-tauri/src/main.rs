@@ -20,6 +20,7 @@
 
 mod ears;
 mod environment;
+mod vault;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -29,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[cfg(target_os = "linux")]
@@ -71,6 +73,8 @@ struct Shell {
     voice: CheckMenuItem<Wry>,
     captions: CheckMenuItem<Wry>,
     ears: CheckMenuItem<Wry>,
+    notes: MenuItem<Wry>,
+    forget_notes: MenuItem<Wry>,
 }
 
 /// Whether the overlay is showing (cursor reports run only then).
@@ -210,8 +214,65 @@ fn toggle(app: &AppHandle) {
 fn privacy_stop(app: &AppHandle) {
     ears::stop(); // the microphone closes now, not when the page gets round to it
     environment::stop();
+    vault::stop();
     command(app, "privacy-stop");
     hide(app);
+}
+
+/// Bring Mote out with the Ask box open and the keyboard in it.
+fn ask(app: &AppHandle) {
+    summon(app);
+    if let Some(w) = mote(app) {
+        let _ = w.set_focus();
+    }
+    command(app, "ask");
+}
+
+/// The notes items in the menu: which folder, and whether there is one to forget.
+fn show_notes_folder(app: &AppHandle) {
+    let name = vault::root().and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let shell = app.state::<Shell>();
+    let _ = shell.forget_notes.set_enabled(name.is_some());
+    let _ = shell.notes.set_text(match name {
+        Some(n) => format!("Notes folder: {n}…"),
+        None => "Choose notes folder…".into(),
+    });
+}
+
+fn choose_notes_folder(app: &AppHandle) {
+    let handle = app.clone();
+    app.dialog().file().set_title("Choose the folder of notes Mote may read").pick_folder(move |picked| {
+        let Some(folder) = picked.and_then(|p| p.into_path().ok()) else { return };
+        match vault::choose(&handle, &folder) {
+            Ok(()) => show_notes_folder(&handle),
+            Err(why) => handle.dialog().message(why).title("Notes folder").kind(MessageDialogKind::Warning).show(|_| {}),
+        }
+    });
+}
+
+/// Everything Mote can access, as it is right now (docs/ASSISTANT.md, "What Mote can access").
+fn access_report(app: &AppHandle) -> String {
+    let s = app.state::<Shell>().status.lock().map(|s| *s).unwrap_or_default();
+    let on = |on: bool, now: bool| if now { "in use now" } else if on { "on, while Mote is out" } else { "off" };
+    let notes = match vault::root() {
+        Some(r) => format!(
+            "{}\n   Reads its Markdown notes, except folders named Private. Adds new notes to Inbox; never edits yours.\n   Watching for changes: {}",
+            r.display(),
+            if vault::watching() { "yes" } else { "no (only while Mote is out)" }
+        ),
+        None => "none chosen".into(),
+    };
+    format!(
+        "Notes folder: {notes}\n\n\
+         Microphone and speech (on this computer only): {}\n\n\
+         Window positions, no titles or app names: {}\n\n\
+         Cursor position, for clicks: {}\n\n\
+         Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
+         Privacy stop ends all of it at once.",
+        on(s.ears, s.listening),
+        on(s.perch, environment::running()),
+        if SHOWN.load(Ordering::Relaxed) && !REGION_CLICKS.load(Ordering::Relaxed) { "in use now" } else { "not in use" },
+    )
 }
 
 fn open_habitat(app: &AppHandle) {
@@ -306,6 +367,7 @@ fn companion_status(app: AppHandle, status: Status) {
 
 fn main() {
     let toggle_key = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyM);
+    let ask_key = Shortcut::new(Some(Modifiers::SUPER | Modifiers::CONTROL), Code::KeyM);
     let stop_key = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT | Modifiers::ALT), Code::KeyM);
 
     tauri::Builder::default()
@@ -319,14 +381,19 @@ fn main() {
                         privacy_stop(app);
                     } else if *shortcut == toggle_key {
                         toggle(app);
+                    } else if *shortcut == ask_key {
+                        ask(app);
                     }
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
+
+            vault::restore(app.handle());
 
             // Linux with layer shell: the overlay becomes a layer surface (sized by its anchors, not here).
             #[cfg(target_os = "linux")]
@@ -389,12 +456,17 @@ fn main() {
             let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
             // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
             let ears_item = CheckMenuItem::with_id(app, "ears", "Answer to its name", ears::AVAILABLE, false, None::<&str>)?;
+            let ask_item = MenuItem::with_id(app, "ask", "Ask Mote…", true, Some("Ctrl+Cmd+M"))?;
+            let notes_item = MenuItem::with_id(app, "notes", "Choose notes folder…", true, None::<&str>)?;
+            let forget_item = MenuItem::with_id(app, "forget-notes", "Forget notes folder", false, None::<&str>)?;
+            let access_item = MenuItem::with_id(app, "access", "What Mote can access…", true, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
             let menu = Menu::with_items(
                 app,
                 &[
                     &toggle_item,
+                    &ask_item,
                     &stop_item,
                     &PredefinedMenuItem::separator(app)?,
                     &wander_item,
@@ -403,6 +475,10 @@ fn main() {
                     &voice_item,
                     &captions_item,
                     &ears_item,
+                    &PredefinedMenuItem::separator(app)?,
+                    &notes_item,
+                    &forget_item,
+                    &access_item,
                     &PredefinedMenuItem::separator(app)?,
                     &habitat_item,
                     &PredefinedMenuItem::separator(app)?,
@@ -418,7 +494,10 @@ fn main() {
                 voice: voice_item,
                 captions: captions_item,
                 ears: ears_item.clone(),
+                notes: notes_item,
+                forget_notes: forget_item,
             });
+            show_notes_folder(app.handle());
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
             let tray = TrayIconBuilder::with_id("mote");
@@ -430,6 +509,13 @@ fn main() {
                     let state = |f: fn(&Status) -> bool| app.state::<Shell>().status.lock().map(|s| f(&s)).unwrap_or(false);
                     match event.id().as_ref() {
                         "toggle" => toggle(app),
+                        "ask" => ask(app),
+                        "notes" => choose_notes_folder(app),
+                        "forget-notes" => {
+                            vault::forget(app);
+                            show_notes_folder(app);
+                        }
+                        "access" => app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {}),
                         "stop" => privacy_stop(app),
                         // Check items flip themselves when clicked; the page's status is the truth.
                         "wander" => command(app, if state(|s| s.wander) { "wander-off" } else { "wander-on" }),
@@ -442,6 +528,7 @@ fn main() {
                         "quit" => {
                             ears::stop();
                             environment::stop();
+                            vault::stop();
                             app.exit(0)
                         }
                         _ => {}
@@ -452,12 +539,13 @@ fn main() {
             // Global shortcuts need X11 or macOS; on Wayland they fail, and the menu (and, from L2, the
             // control socket with Hyprland `exec` bindings) is the way in. Not fatal there.
             let shortcuts = app.global_shortcut();
-            for key in [toggle_key, stop_key] {
+            for key in [toggle_key, stop_key, ask_key] {
                 if let Err(e) = shortcuts.register(key) {
-                    if !REGION_CLICKS.load(Ordering::Relaxed) {
+                    // Another app may already own the Ask shortcut; the menu still has it.
+                    if key != ask_key && !REGION_CLICKS.load(Ordering::Relaxed) {
                         return Err(e.into());
                     }
-                    eprintln!("mote: global shortcut unavailable on Wayland ({e}); use the menu");
+                    eprintln!("mote: global shortcut unavailable ({e}); use the menu");
                 }
             }
 
@@ -550,6 +638,33 @@ fn main() {
                         }
                         wait(3);
                         println!("CHECK {step} shown={}", shown(&handle));
+                    }
+                    // The notes folder, only with a stand-in one (MOTE_VAULT_CONFIG), never the owner's.
+                    if let (Some(root), Ok(_), Some(w)) = (vault::root(), std::env::var("MOTE_VAULT_CONFIG"), mote(&handle)) {
+                        let report = |label: &'static str| {
+                            let _ = w.eval_with_callback("JSON.stringify(window.swarmCompanion.notes())", move |v| println!("CHECK notes {label} [label, count]: {v}"));
+                            wait(1);
+                        };
+                        report("at start");
+                        println!("CHECK notes watching={}", vault::watching());
+                        let _ = std::fs::write(root.join("Added.md"), "# Added outside Mote\n\nHello.");
+                        wait(2);
+                        report("after an outside edit");
+                        let _ = w.eval("window.swarmCompanion.ask('Note: self test capture')");
+                        wait(4);
+                        report("after a capture");
+                        let saved = std::fs::read_dir(root.join("Inbox")).map(|d| d.count()).unwrap_or(0);
+                        println!("CHECK notes files in Inbox={saved}");
+                        let _ = w.eval("window.swarmCompanion.ask('undo that')");
+                        wait(4);
+                        let left = std::fs::read_dir(root.join("Inbox")).map(|d| d.count()).unwrap_or(0);
+                        println!("CHECK notes files in Inbox after undo={left}");
+                        println!("ACCESS {}", access_report(&handle).replace('\n', " | "));
+                        privacy_stop(&handle);
+                        wait(1);
+                        println!("CHECK notes watching after privacy stop={}", vault::watching());
+                        summon(&handle);
+                        wait(2);
                     }
                     // Perching (macOS): turn it on, check window rectangles reach the page and the canvas goes tall,
                     // turn it off. (Whether Mote then hops is a hand check: it needs the page drawing.)
