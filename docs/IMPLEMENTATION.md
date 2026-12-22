@@ -2105,7 +2105,9 @@ The M9.3 gate needs "quiet, focus and privacy always win", and the menu bar app'
 - By hand with the real `mote`: exit statuses, `quiet on` showing in the classes, and `--follow` going "off" when the app was killed and back to a state when it started again.
 - The director's `hyprland.lua` and Waybar config, set up as in `DESKTOP.md`: Hyprland loaded the three bindings with no config errors, and the director reports they work.
 
-**Not verified (needs a person):** the Waybar module's clicks and look in the bar; opening Obsidian from the list (`gtk-launch obsidian`); the reminder's notification through mako; a password manager's copy being refused (the check looks for KDE's `x-kde-passwordManagerHint`, which KeePassXC sets); suspend and resume (carried from L1).
+**Checked by hand since (director, 2026-12-22):** the Waybar module in the bar; opening Obsidian from the list; the reminder's notification through mako; Claude Code's "done" and "needs you" signs; suspend and resume (carried from L1). Details are in `LINUX.md`, "L2 results".
+
+**Not verified:** a password manager's copy being refused (the check looks for KDE's `x-kde-passwordManagerHint`, which KeePassXC sets).
 
 **Limits:** a socket left by `kill` stays until the next start, which clears it. No peer-credential check: the folder's and socket's modes are the guard.
 

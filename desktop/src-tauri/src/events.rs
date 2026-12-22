@@ -76,6 +76,10 @@ pub fn set(app: &AppHandle, want: bool) -> Result<(), String> {
     let mark = super::vault::config_file(app, "hear-claude-code").ok_or("no config folder")?;
     if want {
         open(app)?;
+        // The config folder may not exist yet (nothing else saved so far, as on a fresh Linux install).
+        if let Some(folder) = mark.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        }
         std::fs::write(mark, "").map_err(|e| e.to_string())?;
         ON.store(true, Ordering::Relaxed);
     } else {
