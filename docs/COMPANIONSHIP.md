@@ -93,7 +93,7 @@ Big parts of the proposal are already built. Extend them rather than rebuilding 
 ## D. Objects and habitat
 
 21. Ball and hourglass already exist as performances. The new part is **objects that stay in the world**. Example: a ball lying in the Habitat that Mote sometimes plays with by itself, and that you can click to start catch.
-22. **Nest:** the first truly new object. A resting spot Mote goes back to for sleep and quiet mode.
+22. **Nest:** a resting spot Mote goes back to for sleep and quiet mode. *(Director, 2026-12-21: made of its own dots, not a separate object that stays in the world. See `NEST.md`.)*
 23. **A tiny object registry:** id, purpose, which existing action it triggers (catch, focus, sleep), and which places support it. Objects call existing actions and never get their own logic.
 24. Every object has a plain button or keyboard alternative.
 25. The larger list (notebook, radio, telescope, lightbulb, calendar, treasure chest) waits until ball, hourglass and nest prove they help.

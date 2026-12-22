@@ -1,6 +1,6 @@
-# The nest (proposed 2026-12-21, pending director review)
+# The nest (approved 2026-12-21)
 
-**Status: a proposal; nothing here is built.** It covers `COMPANIONSHIP.md` item 22 ("a resting spot Mote goes back to for sleep and quiet mode") and the second half of U4 in `ASSISTANT.md`.
+**Status: the director approved this design and its three recommendations (2026-12-21).** How it feels still needs review once built. It covers `COMPANIONSHIP.md` item 22 ("a resting spot Mote goes back to for sleep and quiet mode") and the second half of U4 in `ASSISTANT.md`.
 
 > Before it sleeps, Mote goes home and makes a nest out of itself.
 
@@ -40,7 +40,7 @@ Today Mote falls asleep wherever it happens to be: halfway along a stroll, or on
 
 **In words:** the text description says "Mote is asleep in its nest" or "Mote is resting quietly in its nest".
 
-## Decisions for the director
+## Decisions (director, 2026-12-21: all as recommended)
 
 1. **Its own dots, or a separate object?** *Recommended: its own dots.* Items 21–22 imagined an object that stays in the world. On the desktop, that would leave an empty bowl floating over your windows whenever Mote strolls. The cost is that there's no empty nest to see or click.
 2. **Should quiet mode use the nest while awake?** *Recommended: yes.* It's the only visible sign that quiet is on without opening the menu.
