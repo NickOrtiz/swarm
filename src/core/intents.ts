@@ -45,6 +45,8 @@ export interface ExpressionIntent {
   durationMs?: number;
   /** Short text a body may render as a sign (e.g. "REALLY?"). Always also shown as readable text. */
   caption?: string;
+  /** A second sign, shown after the caption (which device, for one). */
+  detail?: string;
   /** Semantic symbol to express (check, question, light bulb…). */
   symbol?: SymbolId;
   /** present/uncertain: the gist of an answer to a yes-or-no question (yes, no, not sure). */

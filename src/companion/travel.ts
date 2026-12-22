@@ -1,4 +1,5 @@
-import { parseTravelRequest, placesFrom, Traveler, WHY, type Block, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
+import type { ContextEvent, HeldEvent, Machine } from '../perception/context-events';
+import { NewsRelay, parseNewsMessage, parseTravelRequest, placesFrom, Traveler, WHY, type Block, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
 
 /**
  * The companion's side of travelling between the owner's devices (docs/TRAVEL.md): keeps a `Traveler`
@@ -22,6 +23,8 @@ export interface TravelHostOptions {
   /** Mote is out on this screen. */
   here(): boolean;
   on(event: TravelEvent): void;
+  /** Tell the owner here about something in another program. */
+  news(event: ContextEvent, machine?: Machine, age?: number): void;
   /** Something keeps it here for now (a running timer). */
   tied?(): boolean;
   /** Travelling on its own at once rather than now and then. */
@@ -34,19 +37,23 @@ interface Device {
 }
 
 /** The shell's message, rebuilt from known fields. */
-export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; devices: Device[]; idleMs: number | null } | null {
+export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; name: string; news: boolean; devices: Device[]; idleMs: number | null } | null {
   const m = raw as Record<string, unknown> | null;
   if (typeof m !== 'object' || m === null || !Array.isArray(m.devices)) return null;
   const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x);
   const devices = (m.devices as Array<Record<string, unknown> | null>).slice(0, 16).flatMap((d) => (d && id(d.id) && typeof d.name === 'string' && d.name && d.name.length <= 80 ? [{ id: d.id, name: d.name }] : []));
   // Only with travelling on its own on; how long since this computer was used.
   const idleMs = m.own === true && typeof m.idle === 'number' && m.idle >= 0 ? m.idle * 1000 : null;
-  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, devices, idleMs };
+  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, name: typeof m.name === 'string' ? m.name.slice(0, 80) : '', news: m.news === true, devices, idleMs };
 }
 
 export class TravelHost {
   private traveler: Traveler | null = null;
   private devices: Device[] = [];
+  private relay: NewsRelay | null = null;
+  private me: Device = { id: '', name: '' };
+  /** Claude Code updates are shared between the devices (this one's setting). */
+  private shares = false;
   private locked = false;
   private idleMs: number | null = null;
   private key = '';
@@ -93,12 +100,19 @@ export class TravelHost {
     this.locked = s.locked;
     this.idleMs = s.idleMs;
     this.devices = s.devices;
+    this.me = { id: s.me ?? '', name: s.name };
+    if (s.news !== this.shares) {
+      this.shares = s.news;
+      this.traveler?.changed();
+    }
     const key = s.on && s.devices.length ? [s.me, ...s.devices.map((d) => d.id).sort()].join() : '';
     if (key !== this.key) {
       this.key = key;
       if (this.traveler) this.dismissed = this.traveler.isDismissed;
       this.traveler = key ? this.start(s.me!, s.devices) : null;
     }
+    if (this.shares && this.traveler) this.relay ??= this.startRelay(s.me!);
+    else this.endRelay(now);
     this.tick(now);
   }
 
@@ -106,6 +120,7 @@ export class TravelHost {
     const t = this.traveler;
     if (!t) return;
     t.update(now);
+    this.relay?.update(now);
     const blocked = this.blocked();
     if (blocked !== this.wasBlocked) {
       this.wasBlocked = blocked;
@@ -122,7 +137,23 @@ export class TravelHost {
       return;
     }
     this.traveler.update(now);
-    this.traveler.receive(from, m);
+    const news = parseNewsMessage(m);
+    if (!news) this.traveler.receive(from, m);
+    else if (this.devices.some((d) => d.id === from)) this.relay?.receive(from, news, now);
+  }
+
+  /** Something happened in a program on this device: told where Mote is, if the devices share that. */
+  event(e: ContextEvent, now: number): void {
+    if (this.relay) this.relay.add(e, now);
+    else this.o.news(e);
+  }
+
+  /** Mote is leaving with these untold. */
+  untold(held: ReadonlyArray<HeldEvent & { machine?: Machine }>, now: number): void {
+    for (const h of held) {
+      if (this.relay) this.relay.add(h.event, now, h.machine?.id, h.age);
+      else this.o.news(h.event, h.machine, h.age);
+    }
   }
 
   /** The owner wants Mote here. An `arrive` event follows, at once if no other device has it. */
@@ -152,6 +183,7 @@ export class TravelHost {
   /** Privacy stop: nothing more is said or heard until the shell opens the connection again. */
   stop(): void {
     this.traveler = null;
+    this.relay = null;
     this.key = '';
   }
 
@@ -169,6 +201,31 @@ export class TravelHost {
     const r = t.tell(ask.to, ask.text);
     if (!r.ok) return { text: WHY[r.error](name), no: true };
     return { text: r.going ? `Taking it to the ${name}.` : `${WHY[r.why!](name)} Mote will take it over when it can.`, no: false };
+  }
+
+  private machine(id: string): Machine {
+    const here = id === this.me.id;
+    return { id, here, name: here ? this.me.name : this.name(id) };
+  }
+
+  private startRelay(id: string): NewsRelay {
+    return new NewsRelay({
+      id,
+      newId: () => this.o.newId(),
+      send: (to, m) => this.o.send(to, JSON.stringify(m)),
+      here: () => this.traveler?.phase === 'here',
+      holder: () => this.traveler?.newsHolder() ?? null,
+      elsewhere: () => (this.traveler?.elsewhere().length ?? 0) > 0,
+      seekOwner: () => this.traveler?.seekOwner() ?? false,
+      show: ({ device, age, ...e }) => this.o.news(e, this.machine(device), age),
+    });
+  }
+
+  /** The setting is off, or the connection is gone: what was waiting is told here. */
+  private endRelay(now: number): void {
+    const held = this.relay?.drain(now) ?? [];
+    this.relay = null;
+    for (const { device, age, ...e } of held) this.o.news(e, this.machine(device), age);
   }
 
   private save(state: string): void {
@@ -210,6 +267,7 @@ export class TravelHost {
       busy: () => this.o.busy(),
       on: (e) => this.o.on(e),
       idle: () => this.idleMs,
+      news: () => this.shares,
       tied: () => this.o.tied?.() ?? false,
       ...(this.o.quick ? { own: QUICK } : {}),
       restore: this.saved,

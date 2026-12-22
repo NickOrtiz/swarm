@@ -60,6 +60,8 @@ export interface TravelerOptions {
   idle?(): number | null;
   /** Something keeps it here for now (a running timer). */
   tied?(): boolean;
+  /** This device takes the others' news from other programs. */
+  news?(): boolean;
   /** 0 to 1, for when it feels like going. */
   random?(): number;
   /** Other timings, for trying it out. */
@@ -88,6 +90,7 @@ interface Peer {
   at: number;
   blocked: Block | null;
   welcome: boolean;
+  news: boolean;
 }
 
 interface Trip {
@@ -124,7 +127,7 @@ export class Traveler {
   private moodAt = 0;
 
   constructor(private readonly o: TravelerOptions) {
-    for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null, welcome: false });
+    for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null, welcome: false, news: false });
     if (o.here) this.phase_ = 'here';
     this.dismissed = o.dismissed ?? false;
     const s = parseSaved(o.restore);
@@ -278,7 +281,7 @@ export class Traveler {
     if ('at' in m) this.newest = Math.max(this.newest, m.at);
     switch (m.t) {
       case 'hello': {
-        Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked, welcome: m.welcome });
+        Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked, welcome: m.welcome, news: m.news });
         if (back) this.hello(); // it may not know about this device yet either
         if (trip && this.phase_ === 'sent' && m.arrived === trip.id) return this.delivered(trip);
         if (!m.here) return;
@@ -358,22 +361,39 @@ export class Traveler {
 
   /** Now and then, by itself, to a device the owner has used recently: never from one in use, or with something to do here. */
   private maybeWander(): void {
-    const { awayMs, stayMs, moodMs } = this.own;
+    const { stayMs, moodMs } = this.own;
     if (this.phase_ !== 'here') return;
     this.settled ??= this.now;
     const since = Math.min(this.now - this.moodAt, 5000);
     if (since < 1000) return;
     this.moodAt = this.now;
-    if (this.now - this.settled < stayMs || this.inbox.length || this.outbox.length || this.o.busy() || this.o.tied?.()) return;
+    if (this.now - this.settled < stayMs) return;
+    if ((this.o.random ?? Math.random)() < 1 - Math.exp(-since / moodMs)) this.seekOwner();
+  }
+
+  /** Where it could go by itself now: the owner has stepped away from here, and used those recently. */
+  elsewhere(): string[] {
+    if (this.phase_ !== 'here' || this.inbox.length || this.outbox.length || this.o.busy() || this.o.tied?.()) return [];
     const idle = this.o.idle?.() ?? null;
-    if (idle === null || idle < awayMs) return;
+    if (idle === null || idle < this.own.awayMs) return [];
     // Quiet and focus mean no ideas of its own. A locked screen is a fine moment to leave.
     const blocked = this.o.blocked();
-    if (blocked !== null && blocked !== 'locked') return;
-    const to = [...this.peers].filter(([, p]) => this.inTouch(p) && p.welcome && !p.here && p.blocked === null).map(([id]) => id);
-    const random = this.o.random ?? Math.random;
-    if (!to.length || random() >= 1 - Math.exp(-since / moodMs)) return;
-    this.start(to[Math.min(to.length - 1, Math.floor(random() * to.length))]!, true);
+    if (blocked !== null && blocked !== 'locked') return [];
+    return [...this.peers].filter(([, p]) => this.inTouch(p) && p.welcome && !p.here && p.blocked === null).map(([id]) => id);
+  }
+
+  /** Go to the owner now, by itself, without waiting for the mood. False: there's nowhere to go. */
+  seekOwner(): boolean {
+    const to = this.elsewhere();
+    if (!to.length) return false;
+    this.start(to[Math.min(to.length - 1, Math.floor((this.o.random ?? Math.random)() * to.length))]!, true);
+    return true;
+  }
+
+  /** The device that has it, if that one takes news. */
+  newsHolder(): string | null {
+    if (this.phase_ !== 'away') return null;
+    return [...this.peers].find(([, p]) => this.inTouch(p) && p.here && p.news)?.[0] ?? null;
   }
 
   private get own(): NonNullable<TravelerOptions['own']> {
@@ -463,7 +483,7 @@ export class Traveler {
     this.helloAt = this.now;
     const idle = this.o.idle?.() ?? null;
     const welcome = idle !== null && idle < this.own.recentMs;
-    for (const p of this.peers.keys()) this.send(p, { v: 1, t: 'hello', here: this.here, at: this.at, blocked: this.cantCome(), arrived: this.lastArrived, welcome });
+    for (const p of this.peers.keys()) this.send(p, { v: 1, t: 'hello', here: this.here, at: this.at, blocked: this.cantCome(), arrived: this.lastArrived, welcome, news: this.o.news?.() ?? false });
   }
 
   private send(to: string, m: TravelMessage): void {

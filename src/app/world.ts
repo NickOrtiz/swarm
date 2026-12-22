@@ -71,7 +71,7 @@ import type { InboxStore } from './inbox';
 import { noteCapabilities } from './note-capabilities';
 import { addDeskCapabilities, type DeskHost, type Reminder } from './desk-capabilities';
 import type { Capabilities } from '../capabilities';
-import { ContextInbox, parseContextEvent } from '../perception/context-events';
+import { ContextInbox, parseContextEvent, type HeldEvent, type Machine } from '../perception/context-events';
 import type { CapabilityCall } from '../cognition/note-talk';
 import { CultureCache, chooseExpression, rankNew, watchlist, type TopicalItem } from '../culture';
 import { buildArtifact, detectDomains, gatherContext, generateIdeas, PATTERNS, type Domain, type Idea, type IdeaContext } from '../creative';
@@ -1255,10 +1255,20 @@ export class World implements LabWorld {
     this.presentRitual({ tone: 'answer', verdict: 'no', message, source: 'scripted' });
   }
 
-  /** Something happened in another program (unchecked data from the host). At most, Mote shows a sign. */
-  contextEvent(raw: unknown): void {
+  /**
+   * Something happened in another program (unchecked data from the host). At most, Mote shows a sign.
+   * `machine` and `age`: which device it was on, and how long ago, when devices share their news.
+   */
+  contextEvent(raw: unknown, machine?: Machine, age = 0): void {
     const e = parseContextEvent(raw);
-    if (e && this.runtime.snapshot().state !== 'stopped') this.news.add(e, this.clock().getTime());
+    if (e && this.runtime.snapshot().state !== 'stopped') this.news.add(e, this.clock().getTime(), age, machine);
+  }
+
+  /** News still held here, handed back: Mote is leaving, and it should be told where Mote is. */
+  takeNews(): Array<HeldEvent & { machine?: Machine }> {
+    const held = this.news.fresh(this.clock().getTime());
+    this.news.clearHeld();
+    return held;
   }
 
   /** Show held news when Mote is free; quiet mode, a focus session, a game or an answer on show each hold it. */
@@ -1267,7 +1277,7 @@ export class World implements LabWorld {
     if (state === 'stopped') return this.news.clear();
     if (this.quiet || this.player || this.preview || !['idle', 'curious', 'playing', 'music', 'dormant'].includes(state)) return;
     const n = this.news.take(this.clock().getTime());
-    if (n) this.presentRitual({ tone: 'answer', caption: n.caption, symbol: n.symbol, message: n.message, source: 'scripted' }, { news: true });
+    if (n) this.presentRitual({ tone: 'answer', caption: n.caption, ...(n.detail ? { detail: n.detail } : {}), symbol: n.symbol, message: n.message, source: 'scripted' }, { news: true });
   }
 
   /** Raw pointer input from the host (gestures, catch, and ambient movement). */

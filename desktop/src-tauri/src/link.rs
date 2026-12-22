@@ -38,6 +38,8 @@ const RECENT: Duration = Duration::from_secs(13);
 static ON: AtomicBool = AtomicBool::new(false);
 /// Also the owner's setting: Mote may move to and from here by itself.
 static OWN: AtomicBool = AtomicBool::new(false);
+/// And this one: Claude Code's updates are shared between the devices.
+static NEWS: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static TICKING: AtomicBool = AtomicBool::new(false);
 static PAIRED: Mutex<Option<Devices>> = Mutex::new(None);
@@ -190,7 +192,9 @@ fn page_state() -> Value {
         "locked": LOCKED.load(Ordering::Relaxed) || screen_locked(),
         "own": OWN.load(Ordering::Relaxed),
         "idle": if open && OWN.load(Ordering::Relaxed) { idle::seconds() } else { None },
+        "news": NEWS.load(Ordering::Relaxed),
         "me": d.map(|d| d.me().id.clone()),
+        "name": d.map(|d| d.me().name.clone()),
         "devices": d.map(|d| d.paired().map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>()).unwrap_or_default(),
     })
 }
@@ -225,6 +229,7 @@ fn start_ticking(app: &AppHandle) {
 }
 
 const OWN_MARK: &str = "devices-own";
+const NEWS_MARK: &str = "devices-news";
 
 /// Turn it on or off, and remember that.
 fn set(app: &AppHandle, on: bool) -> Result<(), String> {
@@ -254,7 +259,9 @@ fn load(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn restore(app: &AppHandle) {
-    OWN.store(vault::config_file(app, OWN_MARK).is_some_and(|p| p.exists()), Ordering::Relaxed);
+    for (setting, mark) in [(&OWN, OWN_MARK), (&NEWS, NEWS_MARK)] {
+        setting.store(vault::config_file(app, mark).is_some_and(|p| p.exists()), Ordering::Relaxed);
+    }
     if vault::config_file(app, "devices-on").is_some_and(|p| p.exists()) {
         if let Err(e) = set(app, true) {
             eprintln!("mote: travelling between devices is off: {e}");
@@ -291,6 +298,10 @@ pub fn follow(app: &AppHandle, stopped: bool) {
             refresh(&app);
         });
     }
+}
+
+pub fn report_news() -> &'static str {
+    if ON.load(Ordering::Relaxed) && NEWS.load(Ordering::Relaxed) { "shared" } else { "off" }
 }
 
 /// Whether how long ago this computer was used is being looked at.
@@ -389,6 +400,7 @@ pub fn devices_state(window: WebviewWindow) -> Result<Value, String> {
     Ok(json!({
         "on": ON.load(Ordering::Relaxed),
         "own": OWN.load(Ordering::Relaxed),
+        "news": NEWS.load(Ordering::Relaxed),
         "stopped": STOPPED.load(Ordering::Relaxed),
         "connected": connected,
         "offering": offering,
@@ -406,15 +418,26 @@ pub fn devices_on(window: WebviewWindow, on: bool) -> Result<(), String> {
 /// May Mote move to and from this device by itself?
 #[tauri::command(async)]
 pub fn devices_own(window: WebviewWindow, on: bool) -> Result<(), String> {
-    devices_window(&window)?;
-    let mark = vault::config_file(window.app_handle(), OWN_MARK).ok_or("no config folder")?;
-    OWN.store(false, Ordering::Relaxed);
+    choose(&window, &OWN, OWN_MARK, on)
+}
+
+/// Are Claude Code's updates here told wherever Mote is, and the other devices' updates here?
+#[tauri::command(async)]
+pub fn devices_news(window: WebviewWindow, on: bool) -> Result<(), String> {
+    choose(&window, &NEWS, NEWS_MARK, on)
+}
+
+/// One of the settings above, remembered as a file that's there or not.
+fn choose(window: &WebviewWindow, setting: &AtomicBool, mark: &str, on: bool) -> Result<(), String> {
+    devices_window(window)?;
+    let mark = vault::config_file(window.app_handle(), mark).ok_or("no config folder")?;
+    setting.store(false, Ordering::Relaxed);
     if on {
         if let Some(folder) = mark.parent() {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         }
         std::fs::write(mark, "").map_err(|e| e.to_string())?;
-        OWN.store(true, Ordering::Relaxed);
+        setting.store(true, Ordering::Relaxed);
     } else if let Err(e) = std::fs::remove_file(mark) {
         if e.kind() != std::io::ErrorKind::NotFound {
             return Err(e.to_string());

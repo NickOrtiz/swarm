@@ -53,6 +53,8 @@ export type ResultTone = 'answer' | 'greeting' | 'acknowledge' | 'uncertain' | '
 export interface RequestResult {
   tone: ResultTone;
   caption?: string;
+  /** A second sign, shown after the caption. */
+  detail?: string;
   symbol?: SymbolId;
   /** Readable text for the secondary panel. */
   message: string;
@@ -153,6 +155,9 @@ export function parseRequestResult(raw: unknown): RequestResult {
   if (r.caption !== undefined && (typeof r.caption !== 'string' || !SIGN_TEXT.test(r.caption))) {
     throw new ValidationError('caption must be 1–12 of A–Z ? ! . and spaces');
   }
+  if (r.detail !== undefined && (r.caption === undefined || typeof r.detail !== 'string' || !SIGN_TEXT.test(r.detail))) {
+    throw new ValidationError('detail must be sign text, after a caption');
+  }
   if (r.symbol !== undefined && !SYMBOLS.includes(r.symbol as SymbolId)) throw new ValidationError('unknown symbol');
   if (r.flourish !== undefined && !FLOURISHES.includes(r.flourish as Flourish)) throw new ValidationError('unknown flourish');
   if (r.verdict !== undefined && !VERDICTS.includes(r.verdict as Verdict)) throw new ValidationError('unknown verdict');
@@ -166,6 +171,7 @@ export function parseRequestResult(raw: unknown): RequestResult {
     message: r.message,
     source: r.source as RequestResult['source'],
     ...(r.caption !== undefined ? { caption: r.caption as string } : {}),
+    ...(r.detail !== undefined ? { detail: r.detail as string } : {}),
     ...(r.symbol !== undefined ? { symbol: r.symbol as SymbolId } : {}),
     ...(r.flourish !== undefined ? { flourish: r.flourish as Flourish } : {}),
     ...(r.citations !== undefined ? { citations: [...(r.citations as string[])] } : {}),

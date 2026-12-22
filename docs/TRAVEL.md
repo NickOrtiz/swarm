@@ -11,7 +11,7 @@ Director's direction (2026-12-22): one Mote per device is a rule; the entity kno
 1. **Never two Motes on one device.** Always true.
 2. **Connected devices show one Mote between them.** The others are empty, but still working.
 3. **A device that's cut off still works.** Summon Mote there and it comes out, even if it's also out elsewhere. When the devices reconnect, it stays where you used it last and leaves the other.
-4. **Only the body travels.** Reminders, notes and the Claude Code hook keep running on their own device.
+4. **Only the body travels.** Reminders, notes and the Claude Code hook keep running on their own device. What the hook hears can be told on another one ("Claude Code updates", below).
 
 **What changes from the approved plan:** the Mac was the only home, holding all the state. Now every device can stand alone, and "never two Motes" holds among connected devices.
 
@@ -33,6 +33,16 @@ It never arrives on a device that is locked, asleep, in quiet mode, in focus or 
 - It stays put with a message you haven't read, a timer running, or in quiet mode or focus.
 - If the trip comes to nothing, nothing is said.
 
+## Claude Code updates (director, 2026-12-22)
+
+**One place to hear from Claude Code, whichever computer it runs on.** A separate setting in the Devices window, off by default, needed on both devices. Each device still needs its own "Tell me when Claude Code is done".
+
+- **Told once, where Mote is.** The news goes to the device that has Mote, without Mote making a trip. That device confirms it; until then the sender keeps it and tries again.
+- **It says which machine.** The text always does: "Claude Code is done in SWARM on the Linux laptop." When it happened on another device, Mote holds up a second sign after the first: `DONE!`, then `LINUX LAPTOP`. Two signs rather than a scrolling marquee: a glance is enough, it reads at Mote's size, and reduced motion needs no other version.
+- **What needs you can bring Mote to you.** With "Let it travel on its own" on, and you away from the device Mote is on, a request for you sends Mote to the one you're using, without the usual wait. It still never leaves in quiet mode or focus, or visits a device that can't take it. "Done" and "stopped with a problem" wait to go along on its next trip, or for you to come back.
+- **Nowhere to tell it** (Mote put away, or the device that has it out of touch or not sharing): it's kept where it happened, as before, for up to an hour (15 minutes for a request).
+- **What crosses:** started, finished, failed or needs you; a session number; the project folder's name; which device; how long ago. Never prompts, answers or commands. It can only be shown: you can't answer Claude Code from the other device.
+
 ## How it looks (approved to build; the look needs review)
 
 - **Leaving:** it gathers, then streams up and off the top of the screen in a ribbon of dots. Always the top, never a side: Mote doesn't know where the other device sits, and leaving left for a laptop on the right breaks the illusion. (Director, 2026-12-22.)
@@ -48,7 +58,7 @@ It leaves only once the other device has agreed, and reappears if the arrival is
 
 ## What travels
 
-- **Travels:** which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. Later, with M9.5: mood and favourites.
+- **Travels:** Claude Code updates, if shared (above); which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. Later, with M9.5: mood and favourites.
 - **Never travels:** notes, the clipboard, audio, camera frames, window information.
 - **A message can only be shown.** It never opens, runs or saves anything (`COMPANIONSHIP.md` item 43). Plain text, 500 characters at most.
 

@@ -322,6 +322,7 @@ fn access_report(app: &AppHandle) -> String {
          Clipboard: read only when you ask Mote to save it\n\n\
          Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
          Your other devices, over Tailscale (where Mote is, and messages you give it): {}\n\n\
+         Claude Code updates between your devices (what happened and the project folder's name): {}\n\n\
          How long since you used this computer (to travel on its own; your other devices hear only \"recently\" or not): {}\n\n\
          {}\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
@@ -333,6 +334,7 @@ fn access_report(app: &AppHandle) -> String {
         reminders::count(),
         if events::on() { "listening" } else { "off" },
         link::report(),
+        link::report_news(),
         link::report_idle(),
         control_report(app),
     )
@@ -389,7 +391,7 @@ fn open_devices(app: &AppHandle) {
         return;
     }
     let url = if cfg!(debug_assertions) { WebviewUrl::External("http://127.0.0.1:5173/devices.html".parse().expect("dev URL")) } else { WebviewUrl::App("devices.html".into()) };
-    let _ = WebviewWindowBuilder::new(app, DEVICES, url).title("Mote's devices").inner_size(520.0, 720.0).center().focused(true).build();
+    let _ = WebviewWindowBuilder::new(app, DEVICES, url).title("Mote's devices").inner_size(520.0, 780.0).center().focused(true).build();
 }
 
 fn open_habitat(app: &AppHandle) {
@@ -513,7 +515,7 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_news, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon

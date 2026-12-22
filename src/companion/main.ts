@@ -9,6 +9,7 @@ import { DEFAULT_PERCH, PerchControl, type PerchOutput } from '../spatial/perch'
 import type { DesktopEnvironment } from '../spatial/environment';
 import { mountEnvDemo } from './env-demo';
 import { TravelHost } from './travel';
+import { parseContextEvent } from '../perception/context-events';
 import { WHY, type TravelEvent } from '../travel';
 import { DEFAULT_PALETTE, DEFAULT_TUNING, GAIT_STYLES, LEAVE_S, MoteGlRenderer, drawPlan, hitPlan, planBounds, planMote, sanitizeTuning, unitPx, type GaitStyle, type MotePlan } from '../characters/mote';
 import { CanvasSurface, GlCanvasSurface } from '../hosts/browser/canvas';
@@ -39,6 +40,7 @@ import { fetchReleases } from '../hosts/browser/github';
  * - `?dismissed`: start tucked away, as if in the menu bar; H or the pill summons.
  * - `?stats`: frame rate and memory readout (also I).
  * - `?travel=quick`: travelling on its own (if that's on) within seconds, for trying it out.
+ * - `?ears=0`: never listens this session, whatever the setting (tests).
  * - `?wander=0` keeps it home (also R); `?wander=quick` strolls within seconds, for trying it out.
  *
  * Summon wakes Mote and starts drawing. Dismiss (H) puts it to sleep and stops
@@ -75,7 +77,8 @@ const world: World = new World({
   speechOutput: new BrowserSpeech(),
   openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
   // In the desktop app, its native on-device ears; in a browser, the browser's (if on-device).
-  openListener: desktopListener() ?? onDeviceListener(),
+  // ?ears=0 (tests): none, whatever the setting, so a check never opens the microphone.
+  openListener: params.get('ears') === '0' ? undefined : desktopListener() ?? onDeviceListener(),
   brandMarks: localMarks(),
   ...(desk ? { desk } : {}),
   knowledge: { vault: loadFixtureVault(), inbox: localInbox, research: wikipedia, topical: fetchReleases, ...(notes ? { openNote: (path: string) => notes.open(path) } : {}) },
@@ -90,6 +93,7 @@ const travel = new TravelHost({
   busy: () => performance.now() - lastInputAt < 4000 || !ask.hidden || world.play.gameRunning || !['idle', 'curious', 'dormant'].includes(world.snapshot().state),
   here: () => summoned && !leaving,
   on: travelled,
+  news: (e, machine, age) => world.contextEvent(e, machine, age),
   tied: () => world.play.timer.current !== null,
   quick: params.get('travel') === 'quick',
 });
@@ -648,6 +652,7 @@ function comeOut(): void {
 /** Sleep, then stop drawing once it has settled. Sleep closes the mic and stops listening. */
 function dismiss(): void {
   if (!summoned) return;
+  travel.untold(world.takeNews(), Date.now()); // for wherever Mote comes out next
   travel.dismiss();
   callBack = false;
   tuckAway();
@@ -686,6 +691,7 @@ function travelled(e: TravelEvent): void {
   switch (e.type) {
     case 'leave':
       leaving = true;
+      travel.untold(world.takeNews(), Date.now());
       closeAsk();
       touched();
       world.body.leaveBy(throughTop(), { note: e.carrying });
@@ -808,7 +814,10 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => world.contextEvent(raw), travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setButtons, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => {
+  const e = parseContextEvent(raw);
+  if (e && world.snapshot().state !== 'stopped') travel.event(e, Date.now());
+}, travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setButtons, setEars: (on) => world.setNameListening(on), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);
