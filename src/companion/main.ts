@@ -38,6 +38,7 @@ import { fetchReleases } from '../hosts/browser/github';
  * - `?transparent`: see-through page (what a desktop shell or OBS loads).
  * - `?dismissed`: start tucked away, as if in the menu bar; H or the pill summons.
  * - `?stats`: frame rate and memory readout (also I).
+ * - `?travel=quick`: travelling on its own (if that's on) within seconds, for trying it out.
  * - `?wander=0` keeps it home (also R); `?wander=quick` strolls within seconds, for trying it out.
  *
  * Summon wakes Mote and starts drawing. Dismiss (H) puts it to sleep and stops
@@ -89,6 +90,8 @@ const travel = new TravelHost({
   busy: () => performance.now() - lastInputAt < 4000 || !ask.hidden || world.play.gameRunning || !['idle', 'curious', 'dormant'].includes(world.snapshot().state),
   here: () => summoned && !leaving,
   on: travelled,
+  tied: () => world.play.timer.current !== null,
+  quick: params.get('travel') === 'quick',
 });
 // What travelling left behind last time (the shell keeps it).
 void invoke?.('travel_saved').then((s) => travel.ready(typeof s === 'string' ? s : null), () => travel.ready(null));
@@ -100,14 +103,13 @@ if (inDesktop) document.documentElement.classList.add('desktop');
 // Words and symbols form under Mote's home at the top right, not in the middle of the screen.
 world.body.setSignPlacement('rest-right');
 
-// Captions: the running narration of what Mote shows ("Mote wakes up and stretches."). Off by default in
-// the desktop app (director, 2026-12-17), on in a tab. Off, the narration still reaches screen readers,
-// and answers to questions you ask always show.
-const CAPTIONS_KEY = 'swarm.companion.captions';
-let captionsOn = (storage.getItem(CAPTIONS_KEY) ?? (inDesktop ? 'off' : 'on')) === 'on';
+// Every start is only Mote (director, 2026-12-22): the captions and the buttons are there to open, and
+// aren't remembered. What must show still does: the microphone and listening indicators, answers, messages.
+// Captions: the running narration of what Mote shows ("Mote wakes up and stretches."). Off, it still
+// reaches screen readers.
+let captionsOn = false;
 function setCaptions(on: boolean): void {
   captionsOn = on;
-  storage.setItem(CAPTIONS_KEY, on ? 'on' : 'off');
   if (!on) reply.hidden = true;
 }
 // Voice: on by default in the desktop app (director, 2026-12-17), off in a tab (browsers want a click first).
@@ -150,13 +152,17 @@ const chipStopped = h('span', { class: 'chip solid stopped', hidden: true }, 'pr
 const chips = h('div', { class: 'chips' }, chipListening, chipMic, chipStopped);
 const tools = h(
   'div',
-  { class: 'tools toolbar solid', role: 'toolbar', 'aria-label': 'Companion controls' },
+  { class: 'tools toolbar solid', role: 'toolbar', 'aria-label': 'Companion controls', hidden: true },
   h('button', { type: 'button', title: 'Ask (/)', onclick: () => openAsk() }, 'Ask'),
   h('button', { type: 'button', title: 'Hide (H)', onclick: () => dismiss() }, 'Hide'),
   (wanderButton = h('button', { type: 'button', title: 'Let it wander along the top, or keep it home (R)', 'aria-pressed': 'true', onclick: () => setWander(!wanderOn, true) }, 'Wander')),
   (quietButton = h('button', { type: 'button', title: 'Quiet: company without initiative or sound (Q)', 'aria-pressed': 'false', onclick: () => setQuiet(!world.quiet, true) }, 'Quiet')),
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
+/** Menu → Buttons, T, or a right-click on Mote. */
+function setButtons(on: boolean): void {
+  tools.hidden = !on;
+}
 // The buttons sit above Mote's home (top right); the panel (indicators, replies, Ask) hangs below it.
 // Messages Mote brought from another device, and ones still waiting to go (docs/TRAVEL.md).
 const brought = h('div', { class: 'brought solid', role: 'status', hidden: true });
@@ -316,6 +322,12 @@ function rebindPointer(): void {
   );
 }
 rebindPointer();
+window.addEventListener('contextmenu', (ev) => {
+  if ((ev.target as Element).closest?.('.solid') || !summoned || !hitTest(ev.clientX, ev.clientY)) return;
+  ev.preventDefault();
+  setButtons(tools.hidden);
+  desktop?.sync();
+});
 let cursor: { x: number; y: number } | null = null;
 /** The cursor is on Mote's own panel or buttons: that's the owner using the companion, not something to investigate. */
 let cursorOnUi = false;
@@ -371,6 +383,8 @@ bindShortcuts({
   r: { label: 'wander on / off', down: () => setWander(!wanderOn, true) },
   q: { label: 'quiet on / off', down: () => setQuiet(!world.quiet, true) },
   e: { label: 'perch on window edges on / off', down: () => setPerch(!perchOn, true) },
+  t: { label: 'buttons on / off', down: () => setButtons(tools.hidden) },
+  k: { label: 'captions on / off', down: () => setCaptions(!captionsOn) },
   b: { label: 'hit bounds', down: () => (boundsBox.hidden = !boundsBox.hidden) },
   g: { label: 'travel style: varied, then each in turn', down: () => cycleGait() },
 });
@@ -686,7 +700,7 @@ function travelled(e: TravelEvent): void {
     case 'back':
       comeOut();
       world.body.arriveFrom({ x: homeX(), y: -0.02 });
-      showReply(world.characterName, `Mote came back. ${WHY[e.why](travel.name(e.from))}`);
+      if (!e.own) showReply(world.characterName, `Mote came back. ${WHY[e.why](travel.name(e.from))}`);
       break;
     case 'refused':
       world.decline(WHY[e.why](travel.name(e.to)));
@@ -764,10 +778,11 @@ function explainStayingHome(toggled = false): void {
       : 'Mote stays home while reduced motion is on. Press M to turn it off.',
   );
 }
-explainStayingHome();
+// At the start, for screen readers only: nothing but Mote on screen.
+if (wanderOn && world.getTuning().reducedMotion) narration.textContent = 'Mote stays home while reduced motion is on.';
 
 // The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
-const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, perch: perchOn, voice: world.voiceEnabled, captions: captionsOn, ears: world.nameListening.enabled, listening: world.nameListening.active });
+const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, perch: perchOn, voice: world.voiceEnabled, captions: captionsOn, buttons: !tools.hidden, ears: world.nameListening.enabled, listening: world.nameListening.active });
 const api = {
   /** Which notes Mote is using, and how many (for the self-test). */
   notes: () => [world.vault?.label ?? null, world.vault?.index.size ?? 0],
@@ -793,7 +808,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
   }
   return out;
 }
-const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => world.contextEvent(raw), travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setEars: (on) => world.setNameListening(on), inputRects });
+const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => world.contextEvent(raw), travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setButtons, setEars: (on) => world.setNameListening(on), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);

@@ -24,6 +24,7 @@ mod devices;
 mod ears;
 mod environment;
 mod events;
+mod idle;
 mod launch;
 mod link;
 mod reminders;
@@ -71,6 +72,9 @@ struct Status {
     perch: bool,
     voice: bool,
     captions: bool,
+    /// The row of buttons above Mote.
+    #[serde(default)]
+    buttons: bool,
     /// Ears are turned on (the owner's setting) and whether they are listening right now.
     #[serde(default)]
     ears: bool,
@@ -86,6 +90,7 @@ struct Shell {
     perch: CheckMenuItem<Wry>,
     voice: CheckMenuItem<Wry>,
     captions: CheckMenuItem<Wry>,
+    buttons: CheckMenuItem<Wry>,
     ears: CheckMenuItem<Wry>,
     notes: MenuItem<Wry>,
     forget_notes: MenuItem<Wry>,
@@ -317,6 +322,7 @@ fn access_report(app: &AppHandle) -> String {
          Clipboard: read only when you ask Mote to save it\n\n\
          Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
          Your other devices, over Tailscale (where Mote is, and messages you give it): {}\n\n\
+         How long since you used this computer (to travel on its own; your other devices hear only \"recently\" or not): {}\n\n\
          {}\
          Network: Wikipedia and GitHub releases, only if you turned on research or “what's new”.\n\n\
          Privacy stop ends all of it at once.",
@@ -327,6 +333,7 @@ fn access_report(app: &AppHandle) -> String {
         reminders::count(),
         if events::on() { "listening" } else { "off" },
         link::report(),
+        link::report_idle(),
         control_report(app),
     )
 }
@@ -451,6 +458,7 @@ fn companion_status(app: AppHandle, status: Status) {
     let _ = shell.perch.set_checked(status.perch);
     let _ = shell.voice.set_checked(status.voice);
     let _ = shell.captions.set_checked(status.captions);
+    let _ = shell.buttons.set_checked(status.buttons);
     let _ = shell.ears.set_checked(status.ears);
     let _ = shell.ears.set_text(match (ears::AVAILABLE, status.ears, status.listening) {
         (false, _, _) => "Answer to its name (needs macOS for now)",
@@ -505,7 +513,7 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -571,6 +579,7 @@ fn main() {
             let perch_item = CheckMenuItem::with_id(app, "perch", perch_label, environment::available(), false, None::<&str>)?;
             let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
             let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
+            let buttons_item = CheckMenuItem::with_id(app, "buttons", "Buttons", true, false, None::<&str>)?;
             // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
             let ears_item = CheckMenuItem::with_id(app, "ears", "Answer to its name", ears::AVAILABLE, false, None::<&str>)?;
             let ask_item = MenuItem::with_id(app, "ask", "Ask Mote…", true, Some("Ctrl+Cmd+M"))?;
@@ -594,6 +603,7 @@ fn main() {
                     &perch_item,
                     &voice_item,
                     &captions_item,
+                    &buttons_item,
                     &ears_item,
                     &PredefinedMenuItem::separator(app)?,
                     &notes_item,
@@ -616,6 +626,7 @@ fn main() {
                 perch: perch_item,
                 voice: voice_item,
                 captions: captions_item,
+                buttons: buttons_item,
                 ears: ears_item.clone(),
                 notes: notes_item,
                 forget_notes: forget_item,
@@ -654,6 +665,7 @@ fn main() {
                         "perch" => command(app, if state(|s| s.perch) { "perch-off" } else { "perch-on" }),
                         "voice" => command(app, if state(|s| s.voice) { "voice-off" } else { "voice-on" }),
                         "captions" => command(app, if state(|s| s.captions) { "captions-off" } else { "captions-on" }),
+                        "buttons" => command(app, if state(|s| s.buttons) { "buttons-off" } else { "buttons-on" }),
                         "ears" => command(app, if state(|s| s.ears) { "ears-off" } else { "ears-on" }),
                         "habitat" => open_habitat(app),
                         "quit" => {

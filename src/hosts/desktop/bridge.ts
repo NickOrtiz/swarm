@@ -60,6 +60,8 @@ export interface DesktopStatus {
   voice: boolean;
   /** The running narration shows on screen (answers to questions always do). */
   captions: boolean;
+  /** The row of buttons above Mote shows. */
+  buttons: boolean;
   /** Ears: the owner's setting (answer to the name), and whether the microphone is listening now. */
   ears: boolean;
   listening: boolean;
@@ -81,6 +83,7 @@ export interface CompanionControls {
   setEnvironment(env: DesktopEnvironment | null): void;
   setVoice(on: boolean): void;
   setCaptions(on: boolean): void;
+  setButtons(on: boolean): void;
   setEars(on: boolean): void;
   /** The notes folder, or something in it, changed. */
   notesChanged(): void;
@@ -112,6 +115,8 @@ export type DesktopCommand =
   | 'voice-off'
   | 'captions-on'
   | 'captions-off'
+  | 'buttons-on'
+  | 'buttons-off'
   | 'ears-on'
   | 'ears-off';
 export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
@@ -130,6 +135,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'voice-off',
   'captions-on',
   'captions-off',
+  'buttons-on',
+  'buttons-off',
   'ears-on',
   'ears-off',
 ];
@@ -236,6 +243,10 @@ export class DesktopBridge {
       case 'captions-on':
       case 'captions-off':
         c.setCaptions(name === 'captions-on');
+        break;
+      case 'buttons-on':
+      case 'buttons-off':
+        c.setButtons(name === 'buttons-on');
         break;
       case 'ears-on':
       case 'ears-off':

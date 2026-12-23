@@ -2,7 +2,7 @@
 
 Mote lives behind its mark (an open ring and a dot) in the macOS menu bar. Summon it and it comes out onto a transparent layer over your screen, along the top. You can click Mote and its panel; clicks everywhere else go to whatever is underneath. Dismiss it and it goes back into the menu bar: hidden, drawing nothing.
 
-Summoned, Mote comes in from the top-right corner, by its menu bar icon. Its buttons (Ask, Hide, Wander, Stop) sit above it, and words and symbols it forms appear under it, right-aligned, rather than in the middle of the screen.
+Summoned, Mote comes in from the top-right corner, by its menu bar icon. Every start shows only Mote: its buttons and the captions are there to open. Words and symbols it forms appear under it, right-aligned, rather than in the middle of the screen.
 
 This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `docs/spikes/DESKTOP.md` on PR #14). It wraps the companion view and doesn't fork it: the browser build is unchanged.
 
@@ -17,7 +17,8 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 | Privacy stop (everything stops at once) | ⌥⌘⇧M, or menu → Privacy stop. Summoning resumes |
 | Let it wander along the top, or keep it home | menu → Wander along the top |
 | Voice on or off (on to start) | menu → Voice |
-| Show the running captions ("Mote wakes up and stretches.") | menu → Captions (off to start). Answers to what you Ask always show |
+| Show the running captions ("Mote wakes up and stretches.") | menu → Captions (off at every start). Answers to what you Ask always show |
+| Show the buttons (Ask, Hide, Wander, Quiet, Stop) | Right-click Mote, or menu → Buttons (off at every start) |
 | Answer to its name (ears; off to start) | menu → Answer to its name. Listens only while Mote is out; say "Mote, …" |
 | Open the Habitat | menu → Open the Habitat (its own window) |
 | Quit | menu → Quit Mote |
@@ -29,6 +30,8 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 1. Menu → **Devices…** → **Let Mote travel between my devices**. macOS may ask whether Mote may accept incoming connections: allow it.
 2. On one of them, **Show a code**. Type it on the other and press **Pair**.
 3. Give them names you'd say. "Linux laptop" also answers to "laptop" and "linux".
+
+4. Optional, on both: **Let it travel on its own**. Now and then it follows you to the computer you're using.
 
 Then summon Mote on either one, or say "go to the laptop" or "tell the laptop: back up the photos". A firewall on Linux has to let the Tailscale interface through (port 46683).
 
@@ -204,7 +207,7 @@ The app listens on a local socket, `$XDG_RUNTIME_DIR/swarm/mote.sock` (`CHANNEL.
 | `mote summon`, `mote dismiss` | One way only, for scripts |
 | `mote ask` | Summon with the Ask box open |
 | `mote privacy-stop` | Privacy stop |
-| `mote wander on\|off`, `quiet on\|off`, `voice on\|off`, `captions on\|off` | As the tray's check items |
+| `mote wander on\|off`, `quiet on\|off`, `voice on\|off`, `captions on\|off`, `buttons on\|off` | As the tray's check items |
 | `mote status` | One JSON line in Waybar's format |
 | `mote status --follow` | A line now and one at each change. Keeps running, and shows "off" while the app isn't running |
 

@@ -15,8 +15,9 @@ export interface Note {
 }
 
 export type TravelMessage =
-  /** Said every so often, and at once when something changes. `at`: when the character was last used here. */
-  | { v: 1; t: 'hello'; here: boolean; at: number; blocked: Block | null; arrived: string | null }
+  /** Said every so often, and at once when something changes. `at`: when the character was last used here.
+   *  `welcome`: travelling on its own is on there, and the owner used that device recently. */
+  | { v: 1; t: 'hello'; here: boolean; at: number; blocked: Block | null; arrived: string | null; welcome: boolean }
   /** May it come over? */
   | { v: 1; t: 'offer'; trip: string }
   | { v: 1; t: 'yes'; trip: string }
@@ -59,7 +60,7 @@ export function parseTravelMessage(raw: unknown): TravelMessage | null {
   if (m.t === 'hello') {
     if (typeof m.here !== 'boolean' || !isTime(m.at)) return null;
     if (m.blocked !== null && blockOf(m.blocked) === null) return null;
-    return { v: 1, t: 'hello', here: m.here, at: m.at, blocked: blockOf(m.blocked), arrived: isId(m.arrived) ? m.arrived : null };
+    return { v: 1, t: 'hello', here: m.here, at: m.at, blocked: blockOf(m.blocked), arrived: isId(m.arrived) ? m.arrived : null, welcome: m.welcome === true };
   }
   if (!isId(m.trip)) return null;
   const trip = m.trip;
