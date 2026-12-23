@@ -36,6 +36,9 @@ fn main() {
             "devices_ask",
             "devices_rename",
             "devices_forget",
+            "settings_state",
+            "settings_set",
+            "settings_do",
         ])),
     )
     .expect("tauri build");

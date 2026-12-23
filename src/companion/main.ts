@@ -59,7 +59,7 @@ const voicePlayer = new SoundPlayer();
 // The desktop app can restart audio without a click, so its audio also dozes between sounds: a running
 // context streams silence, about 11% of a core on the 2015 MacBook (docs/spikes/LINUX.md).
 if (params.has('desktop')) voicePlayer.setDoze(1500);
-// In the desktop app: the notes folder the owner chose (menu → Choose notes folder…). Until there is one,
+// In the desktop app: the notes folder the owner chose (Settings → Notes folder). Until there is one,
 // the labelled sample notes, as in a browser tab.
 const invoke = tauriInvoke();
 const localInbox = new LocalInbox(storage);
@@ -96,6 +96,7 @@ const travel = new TravelHost({
   on: travelled,
   news: (e, machine, age) => world.contextEvent(e, machine, age),
   tied: () => world.play.timer.current !== null,
+  unseen: () => document.hidden,
   comeOut: () => summon(),
   remind: (due, from) => showReminders(due, from ?? undefined),
   reminded: (ids) => removeReminders(ids),
@@ -167,7 +168,7 @@ const tools = h(
   (quietButton = h('button', { type: 'button', title: 'Quiet: company without initiative or sound (Q)', 'aria-pressed': 'false', onclick: () => setQuiet(!world.quiet, true) }, 'Quiet')),
   h('button', { type: 'button', title: 'Privacy stop (Esc)', onclick: () => privacyStop() }, 'Stop'),
 );
-/** Menu → Buttons, T, or a right-click on Mote. */
+/** Settings → Buttons, T, or a right-click on Mote. */
 function setButtons(on: boolean): void {
   tools.hidden = !on;
 }

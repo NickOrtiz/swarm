@@ -95,7 +95,7 @@ export function noteCapabilities(p: NotePorts): Capabilities {
     title: 'Open a note in Obsidian',
     examples: ['Open it', 'Open my note about tunings'],
     touches: 'Opens Obsidian',
-    unavailable: () => (!p.open ? 'I can only open notes from the desktop app.' : !p.vault() || p.vault()!.fixture ? 'Choose your notes folder first (menu → Choose notes folder…).' : null),
+    unavailable: () => (!p.open ? 'I can only open notes from the desktop app.' : !p.vault() || p.vault()!.fixture ? 'Choose your notes folder first (Settings → Notes folder).' : null),
     parse(raw) {
       const q = (raw as { query?: unknown } | undefined)?.query;
       return q === undefined ? { query: null } : typeof q === 'string' && q.trim() ? { query: q } : null;

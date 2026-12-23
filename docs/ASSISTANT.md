@@ -29,17 +29,17 @@
 
 | Access | When | Limits |
 |---|---|---|
-| Notes folder | Once you choose one (menu → Choose notes folder…) | Reads `.md` files in that folder only. Never reads a folder named `Private`, hidden folders, or symlinks. Creates new files in `Inbox/` only; never edits. Deletes only a note it wrote, on undo, if unchanged. Watched only while Mote is out |
+| Notes folder | Once you choose one (Settings → Notes folder) | Reads `.md` files in that folder only. Never reads a folder named `Private`, hidden folders, or symlinks. Creates new files in `Inbox/` only; never edits. Deletes only a note it wrote, on undo, if unchanged. Watched only while Mote is out |
 | Obsidian | When you ask it to open a note | Opens a note inside the notes folder |
-| Apps, websites and folders | When you say "open …" | Only what's on the list you write (menu → Edit what Mote can open…). Never files, scripts or commands |
+| Apps, websites and folders | When you say "open …" | Only what's on the list you write (Settings → What Mote can open). Never files, scripts or commands |
 | Reminders | When you set one | Kept on this computer until shown or cancelled. The text also appears in a system notification |
-| Reminders on your other devices (`TRAVEL.md`) | Only with "Share reminders" on, on both (menu → Devices…) | The text of one that's due and when, only once it's due. Never the list |
+| Reminders on your other devices (`TRAVEL.md`) | Only with "Share reminders" on, on both (Settings → Your devices) | The text of one that's due and when, only once it's due. Never the list |
 | Clipboard | Once, when you say "save my clipboard" | Never watched. Anything a password manager marked as secret is refused |
 | Local socket (Linux; `CHANNEL.md`) | While the app runs | Only your user can use it. Mote's own commands only (summon, dismiss, privacy stop…), for key bindings and Waybar |
 | Claude Code on this computer | Only with "Tell me when Claude Code is done" on | Hears that a session started, finished, failed or needs you, plus the project folder's name. Never prompts, answers or commands. Can only show a sign. The same local socket, with a token; never the network |
-| Your other devices (`TRAVEL.md`) | Only with "Let Mote travel between my devices" on (menu → Devices…) | Over Tailscale, and only devices you paired with a code. Says where Mote is, and carries messages you give it. What arrives can only move Mote or show text |
-| Claude Code updates between your devices | Only with "Share Claude Code updates" on, on both (menu → Devices…) | What happened, the project folder's name, which device and when. Never prompts, answers or commands |
-| How long since you used this computer | Only with "Let it travel on its own" on (menu → Devices…) | The time since the last key or pointer movement, never which. Your other devices hear only "used recently" or not |
+| Your other devices (`TRAVEL.md`) | Only with "Let Mote travel between my devices" on (Settings → Your devices) | Over Tailscale, and only devices you paired with a code. Says where Mote is, and carries messages you give it. What arrives can only move Mote or show text |
+| Claude Code updates between your devices | Only with "Share Claude Code updates" on, on both (Settings → Your devices) | What happened, the project folder's name, which device and when. Never prompts, answers or commands |
+| How long since you used this computer | Only with "Let it travel on its own" on (Settings → Your devices) | The time since the last key or pointer movement, never which. Your other devices hear only "used recently" or not |
 | Microphone and speech | Only with "Answer to its name" on, while Mote is out | On-device; nothing kept |
 | Window rectangles | Only with perching on, while Mote is out | Positions only, no titles or app names |
 | Cursor position | While Mote is out | For click-through; not kept |
