@@ -141,6 +141,7 @@ describe('everyday actions in the World', () => {
     expect((await d.ask('cancel the reminder about plants')).text).toBe('Cancelled: water the plants.');
     const due = d.reminders();
     d.setTime(new Date(2026, 11, 21, 15, 0));
+    expect(d.world.remind(due, 'Mac').text).toBe('Reminder: call Mom (set on the Mac)');
     expect(d.world.remind(due).text).toBe('Reminder: call Mom');
     await d.run(4000);
     expect(d.world.conversation.at(-1)!.followUps?.[0]?.prompt).toBe('snooze'); // the button survives the log line

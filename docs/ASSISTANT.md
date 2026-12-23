@@ -33,6 +33,7 @@
 | Obsidian | When you ask it to open a note | Opens a note inside the notes folder |
 | Apps, websites and folders | When you say "open …" | Only what's on the list you write (menu → Edit what Mote can open…). Never files, scripts or commands |
 | Reminders | When you set one | Kept on this computer until shown or cancelled. The text also appears in a system notification |
+| Reminders on your other devices (`TRAVEL.md`) | Only with "Share reminders" on, on both (menu → Devices…) | The text of one that's due and when, only once it's due. Never the list |
 | Clipboard | Once, when you say "save my clipboard" | Never watched. Anything a password manager marked as secret is refused |
 | Local socket (Linux; `CHANNEL.md`) | While the app runs | Only your user can use it. Mote's own commands only (summon, dismiss, privacy stop…), for key bindings and Waybar |
 | Claude Code on this computer | Only with "Tell me when Claude Code is done" on | Hears that a session started, finished, failed or needs you, plus the project folder's name. Never prompts, answers or commands. Can only show a sign. The same local socket, with a token; never the network |

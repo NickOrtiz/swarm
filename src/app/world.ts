@@ -1243,9 +1243,10 @@ export class World implements LabWorld {
     this.replies.push({ id, response: { result }, readyAt: this.runtime.snapshot().now + 300, extras });
   }
 
-  /** Reminders the owner set are due: show them like a finished timer. Returns the readable line. */
-  remind(due: Reminder[]): Pick<ConversationEntry, 'text' | 'followUps'> {
-    const out = this.desk.due(due);
+  /** Reminders the owner set are due: show them like a finished timer. Returns the readable line.
+   *  `from`: the other device they were set on. */
+  remind(due: Reminder[], from?: string): Pick<ConversationEntry, 'text' | 'followUps'> {
+    const out = this.desk.due(due, from);
     this.presentRitual({ tone: 'answer', caption: 'REMINDER', message: out.message, source: 'scripted' }, out.followUps ? { followUps: out.followUps } : {});
     return { text: out.message, followUps: out.followUps };
   }

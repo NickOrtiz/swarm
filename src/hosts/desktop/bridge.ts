@@ -87,8 +87,8 @@ export interface CompanionControls {
   setEars(on: boolean): void;
   /** The notes folder, or something in it, changed. */
   notesChanged(): void;
-  /** Reminders came due (unchecked data from the shell). */
-  remindersDue(raw: unknown): void;
+  /** Reminders came due (unchecked data from the shell). `shared`: they may be told on another device. */
+  remindersDue(raw: unknown, shared: boolean): void;
   /** Something happened in another program the owner lets Mote hear from (unchecked data). */
   contextEvent(raw: unknown): void;
   /** Which paired devices there are, and whether they can be reached (unchecked, once a second while on). */
@@ -301,7 +301,7 @@ export function connectDesktop(controls: CompanionControls, w: Window & typeof g
       command: (name: string) => bridge.command(name),
       environment: (raw: unknown) => bridge.environment(raw),
       notesChanged: () => controls.notesChanged(),
-      remindersDue: (raw: unknown) => controls.remindersDue(raw),
+      remindersDue: (raw: unknown, shared?: unknown) => controls.remindersDue(raw, shared === true),
       contextEvent: (raw: unknown) => controls.contextEvent(raw),
       travel: (raw: unknown) => controls.travelState(raw),
       travelMessage: (from: unknown, raw: unknown) => controls.travelMessage(from, raw),

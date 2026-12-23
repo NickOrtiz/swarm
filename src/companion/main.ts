@@ -19,6 +19,7 @@ import { startLoop } from '../hosts/browser/loop';
 import { connectDesktop, tauriInvoke } from '../hosts/desktop/bridge';
 import { DesktopNotes } from '../hosts/desktop/notes';
 import { desktopDesk, parseReminders } from '../hosts/desktop/desk';
+import type { Reminder } from '../app/desk-capabilities';
 import { desktopListener } from '../hosts/desktop/ears';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
@@ -95,6 +96,9 @@ const travel = new TravelHost({
   on: travelled,
   news: (e, machine, age) => world.contextEvent(e, machine, age),
   tied: () => world.play.timer.current !== null,
+  comeOut: () => summon(),
+  remind: (due, from) => showReminders(due, from ?? undefined),
+  reminded: (ids) => removeReminders(ids),
   quick: params.get('travel') === 'quick',
 });
 // What travelling left behind last time (the shell keeps it).
@@ -459,15 +463,22 @@ world.onText((text, kind) => {
 
 /** Shown reminders, so one the shell sends again (it retries until told) isn't shown twice. */
 const remindersShown = new Set<number>();
-function remindersDue(raw: unknown): void {
+function remindersDue(raw: unknown, shared: boolean): void {
   const due = parseReminders(raw);
+  if (shared) return travel.remindersDue(due, Date.now()); // here or on another device
   const fresh = due.filter((r) => !remindersShown.has(r.id));
   if (fresh.length) {
-    const line = world.remind(fresh);
-    showReply(world.characterName, line.text, line.followUps, 10 * 60_000); // stays a while: you may be away
+    showReminders(fresh);
     for (const r of fresh) remindersShown.add(r.id);
   }
-  void desk?.removeReminders(due.map((r) => r.id)).catch(() => undefined);
+  removeReminders(due.map((r) => r.id));
+}
+function showReminders(due: Reminder[], from?: string): void {
+  const line = world.remind(due, from);
+  showReply(world.characterName, line.text, line.followUps, 10 * 60_000); // stays a while: you may be away
+}
+function removeReminders(ids: number[]): void {
+  void desk?.removeReminders(ids).catch(() => undefined);
 }
 
 // ── indicators ──────────────────────────────────────────────────────────────
