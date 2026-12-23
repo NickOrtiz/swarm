@@ -2351,3 +2351,7 @@ Rules in `TRAVEL.md`, "What it remembers".
 **Not verified:** the Mac and the Arch laptop.
 
 **Limits:** if two devices were each used for more than 60 days before being joined, the days before those are not added up: the larger count is kept.
+
+## Petting ends by itself (2026-12-22, branch `petting-ends`)
+
+Petting and tickling ended only on a later pointer movement near Mote. Leaving quickly, or resting the pointer, could mean none came: Mote stayed in its petted pose, and the petting wasn't remembered. Both now end about 0.6 s after the last movement. Found while the director tried familiarity; the bug is older. Tested in `tests/familiarity.test.ts`.

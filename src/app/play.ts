@@ -61,8 +61,14 @@ export class Play {
 
   // ── pointer ─────────────────────────────────────────────────────────────
 
+  /** The last sample, and how long ago it came (ms). */
+  private lastSample: SurfacePointer | null = null;
+  private sinceSample = 0;
+
   pointer(p: SurfacePointer): void {
     if (this.host.replaying()) return;
+    this.lastSample = p;
+    this.sinceSample = 0;
     const body = this.host.body();
     if (p.kind === 'leave') {
       this.host.dispatch({ type: 'pointer.leave' });
@@ -323,6 +329,9 @@ export class Play {
   /** Per frame (animation time). */
   tick(dtMs: number): void {
     this.pollTimer();
+    // A pointer that leaves quickly may send nothing more (on the desktop, clicks and moves go to what's below).
+    this.sinceSample += dtMs;
+    if (this.lastSample) this.apply(this.gestures.quiet(this.sinceSample), this.lastSample);
     if (this.scripted && this.host.snapshot().now >= this.scripted.endAt) {
       const touch = this.scripted.touch;
       this.scripted = null;

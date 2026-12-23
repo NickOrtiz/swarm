@@ -171,6 +171,24 @@ describe('familiarity, in Mote', () => {
     }
   });
 
+  it('petting ends, and counts, when the pointer goes without another word', () => {
+    const m = mote(null);
+    m.load();
+    m.world.dispatch({ type: 'command.wake' });
+    m.run(6000);
+    const { w } = m.world.body.viewUnits;
+    const c = m.world.body.surfaceCenter;
+    for (let t = 0; t < 2000; t += 50) {
+      m.run(50);
+      m.world.pointer({ kind: 'move', t, x: c.x + (0.5 * Math.sin(t / 400)) / w, y: c.y });
+    }
+    expect(m.world.snapshot().current?.variant).toBe('pet');
+    m.run(1000);
+    expect(m.world.snapshot().state).not.toBe('touched');
+    m.world.keepFamiliarity();
+    expect(m.kept().days).toEqual([{ day: '2026-01-11', played: ['calm'] }]);
+  });
+
   it('takes in what it remembers elsewhere: no greeting if you were just together there, and forgetting reaches here', () => {
     const m = mote(known(20));
     m.load();
