@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::devices::{on_tailnet, write_private, Devices, MAX_SEALED, PORT, PORTS};
-use super::{idle, vault, DEVICES as DEVICES_WINDOW, LOCKED, MOTE};
+use super::{idle, vault, SETTINGS, LOCKED, MOTE};
 
 /// A connection has this long to say its line.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -31,7 +31,7 @@ const MAX_AT_ONCE: usize = 8;
 const MAX_QUEUED: usize = 16;
 /// The page's own timers stop while Mote is away, so its clock ticks from here.
 const TICK: Duration = Duration::from_secs(1);
-/// Heard from within this long: in touch, for the Devices window.
+/// Heard from within this long: in touch, for the Settings window.
 const RECENT: Duration = Duration::from_secs(13);
 
 /// The owner's setting.
@@ -397,10 +397,10 @@ pub fn travel_saved(window: WebviewWindow) -> Option<String> {
     (size <= MAX_KEPT as u64).then(|| std::fs::read_to_string(file).ok())?
 }
 
-// ── the Devices window ───────────────────────────────────────────────────────
+// ── the Settings window ───────────────────────────────────────────────────────
 
 fn devices_window(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == DEVICES_WINDOW { Ok(()) } else { Err("not for this window".into()) }
+    if window.label() == SETTINGS { Ok(()) } else { Err("not for this window".into()) }
 }
 
 #[tauri::command]

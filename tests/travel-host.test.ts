@@ -11,7 +11,7 @@ async function two() {
   let n = 0;
   const queue: Array<[string, string, string]> = [];
   const make = (me: string, other: { id: string; name: string }) => {
-    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, reminders: false, idle: null as number | null, told: [] as string[], reminded: [] as number[] };
+    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, reminders: false, dark: false, idle: null as number | null, told: [] as string[], reminded: [] as number[] };
     const host = new TravelHost({
       send: (to, m) => void queue.push([to, me, m]),
       save: async (s) => {
@@ -24,6 +24,7 @@ async function two() {
       busy: () => d.busy,
       here: () => d.here,
       news: (e, machine) => void d.told.push(`${e.type} ${e.project} ${machine ? `${machine.name}${machine.here ? ' (here)' : ''}` : '-'}`),
+      unseen: () => d.dark,
       comeOut: () => host.summon(now),
       remind: (due, from) => void d.told.push(...due.map((r) => `${r.text} (${from ?? 'here'})`)),
       reminded: (ids) => void d.reminded.push(...ids),
@@ -201,6 +202,24 @@ describe('travelling, in the companion', () => {
     due(3, 'call');
     await run(4000);
     expect([a.told.at(-1), a.here]).toEqual(['call (here)', true]);
+  });
+
+  it('a dark screen is no place for a reminder: shown at home instead, or kept until the screen is on', async () => {
+    const { a, b, run, now, summon } = await two();
+    a.reminders = b.reminders = true;
+    summon(b);
+    b.dark = true;
+    await run(6000);
+    a.host.remindersDue([{ id: 1, at: now(), text: 'stretch' }], now());
+    await run(16_000);
+    expect([a.told, b.told, a.reminded]).toEqual([['stretch (here)'], [], [1]]);
+    a.dark = true;
+    a.host.remindersDue([{ id: 2, at: now(), text: 'tea' }], now());
+    await run(20_000);
+    expect(a.told).toHaveLength(1);
+    a.dark = false;
+    await run(1000);
+    expect(a.told.at(-1)).toBe('tea (here)');
   });
 
   it('a reminder on a computer you left goes to you, with Mote, even with its screen locked', async () => {

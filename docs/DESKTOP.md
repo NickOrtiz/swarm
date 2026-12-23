@@ -12,28 +12,35 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 |---|---|
 | Summon or dismiss Mote | ⌘⇧M, or menu → Summon / Dismiss Mote |
 | Ask Mote from anywhere | ⌃⌘M, or menu → Ask Mote… (it comes out with the Ask box open) |
-| Give it your notes | menu → Choose notes folder… (see Your notes) |
+| Give it your notes | Settings → Notes folder (see Your notes) |
 | See everything it can access | menu → What Mote can access… |
+| Change anything else | menu → Settings… (see Settings) |
 | Privacy stop (everything stops at once) | ⌥⌘⇧M, or menu → Privacy stop. Summoning resumes |
-| Let it wander along the top, or keep it home | menu → Wander along the top |
-| Voice on or off (on to start) | menu → Voice |
-| Show the running captions ("Mote wakes up and stretches.") | menu → Captions (off at every start). Answers to what you Ask always show |
-| Show the buttons (Ask, Hide, Wander, Quiet, Stop) | Right-click Mote, or menu → Buttons (off at every start) |
-| Answer to its name (ears; off to start) | menu → Answer to its name. Listens only while Mote is out; say "Mote, …" |
+| Let it wander along the top, or keep it home | Settings → Wander along the top |
+| Voice on or off (on to start) | Settings → Voice |
+| Show the running captions ("Mote wakes up and stretches.") | Settings → Captions (off at every start). Answers to what you Ask always show |
+| Show the buttons (Ask, Hide, Wander, Quiet, Stop) | Right-click Mote, or Settings → Buttons above Mote (off at every start) |
+| Answer to its name (ears; off to start) | Settings → Answer to its name. Listens only while Mote is out; say "Mote, …" |
 | Open the Habitat | menu → Open the Habitat (its own window) |
 | Quit | menu → Quit Mote |
+
+## Settings
+
+Menu → **Settings…** (⌘, while the menu is open) has everything that can be turned on or off, and the paired devices. The menu keeps what you want at hand: Summon, Ask, Privacy stop, Quiet, Settings, What Mote can access, the Habitat, Quit. (Director, 2026-12-22.)
+
+The window shows what's true now, also when something was changed with a key or `mote` on Linux. It holds no settings itself: `src/settings.rs` accepts a fixed list of names.
 
 ## Travelling between devices
 
 `TRAVEL.md` has the rules. On each computer, with Tailscale on and signed in to the same account:
 
-1. Menu → **Devices…** → **Let Mote travel between my devices**. macOS may ask whether Mote may accept incoming connections: allow it.
+1. Menu → **Settings…** → Your devices → **Let Mote travel between my devices**. macOS may ask whether Mote may accept incoming connections: allow it.
 2. On one of them, **Show a code**. Type it on the other and press **Pair**.
 3. Give them names you'd say. "Linux laptop" also answers to "laptop" and "linux".
 
 4. Optional, on both: **Let it travel on its own**. Now and then it follows you to the computer you're using.
 
-5. Optional, on both: **Share Claude Code updates**. Mote tells you wherever it is, and says which computer. Each one also needs "Tell me when Claude Code is done" in its menu, and its hooks set up.
+5. Optional, on both: **Share Claude Code updates**. Mote tells you wherever it is, and says which computer. Each one also needs "Tell me when Claude Code is done" on, and its hooks set up.
 
 6. Optional, on both: **Share reminders**. One that's due is shown where Mote is. To have Mote bring it to you, turn on step 4 as well.
 
@@ -43,7 +50,7 @@ Then summon Mote on either one, or say "go to the laptop" or "tell the laptop: b
 
 ## Your notes
 
-Menu → **Choose notes folder…**, once. Mote then answers from that folder instead of its sample notes, and remembers it after a restart. **Forget notes folder** undoes the choice; your files stay as they are.
+Settings → **Notes folder** → **Choose…**, once. Mote then answers from that folder instead of its sample notes, and remembers it after a restart. **Forget it** undoes the choice; your files stay as they are.
 
 - **Save:** "Note: …", "Idea: …", "Take a note that …", "Remember that …". It becomes a new file in `Inbox/`. Mote says so only after the write; **Undo** (or "undo that") takes it back, unless you've changed it since.
 - **Open:** "Open it" after an answer (or the button under it), or "Open my note about …". Obsidian must know the folder as a vault: in Obsidian, Open folder as vault, once.
@@ -52,7 +59,7 @@ Menu → **Choose notes folder…**, once. Mote then answers from that folder in
 
 ## Everyday actions
 
-- **Open things:** "Open GitHub". Mote opens only what's on your list: menu → **Edit what Mote can open…**. One line each, `name = target`: an app, a website, or a folder (optionally `with` an app, for a project in your editor). Saving the file is enough. "What can you open?" lists the names.
+- **Open things:** "Open GitHub". Mote opens only what's on your list: Settings → What Mote can open → **Edit the list**. One line each, `name = target`: an app, a website, or a folder (optionally `with` an app, for a project in your editor). Saving the file is enough. "What can you open?" lists the names.
   - On Linux an app is found by its desktop file, by file name or by the name it shows (`Obsidian` is `obsidian.desktop`, `Files` is `org.gnome.Nautilus.desktop`), and opened with `gtk-launch`. Websites and folders open with `xdg-open`.
 - **Reminders:** "Remind me to stretch in 20 minutes", "Remind me tomorrow at 9 to call the shop". Mote repeats the time it understood; **Cancel** takes it back. "My reminders" lists them; "cancel the reminder about …" removes one.
   - When one is due you get a system notification, and Mote comes out and shows it, with **Snooze 10 min**. It doesn't take the keyboard.
@@ -64,7 +71,7 @@ Menu → **Choose notes folder…**, once. Mote then answers from that folder in
 
 Mote can show a sign when Claude Code finishes, gets stuck or needs you.
 
-1. Menu → **Tell me when Claude Code is done**.
+1. Settings → **Tell me when Claude Code is done**.
 2. Add Mote's hooks to Claude Code's settings (`~/.claude/settings.json` for every project). Print them with:
    `desktop/src-tauri/target/release/bundle/macos/Mote.app/Contents/MacOS/mote claude-hooks`
    On Linux: `mote claude-hooks`.
@@ -81,7 +88,7 @@ If the app moves, print and replace them again: they hold its full path.
 
 Mote can answer to its name in the desktop app, through a small native helper (`desktop/src-tauri/ears/main.swift`, bundled as `mote-ears`). The system web view has no on-device speech of its own.
 
-- **Opt-in:** off until you turn on menu → Answer to its name (the same setting as the Habitat's ears switch, saved in the app).
+- **Opt-in:** off until you turn on Settings → Answer to its name (the same setting as the Habitat's ears switch, saved in the app).
 - **First use:** macOS asks once for Speech Recognition and once for the Microphone, in Mote's words.
 - **When it listens:** only while Mote is out. Dismissing it, putting it to sleep, a privacy stop (⌥⌘⇧M), turning the setting off, saying "Mote, stop listening" and quitting each stop the microphone at once. A privacy stop kills the helper from the native side, without waiting for the page.
 - **Indicators:**
@@ -359,7 +366,7 @@ Both come from Mote's mark, `public/favicon.svg`. To redraw them after changing 
 
 ## Perching
 
-Off by default. Turn it on from the menu with "Perch on window edges" (macOS only for now). While it's on and Mote is out, the app runs `mote-windows`, a small helper bundled next to the ears. It lists on-screen window rectangles about 4 times a second. It sees no titles and no app names, and it needs no permission. The page gets those rectangles as plain numbers. Dismissing Mote, privacy stop, turning perching off, or quitting stops the helper. While perching, the overlay's drawing surface covers the screen instead of the top strip. Clicks still pass through everywhere except Mote. Details and what has been checked are in `IMPLEMENTATION.md` under "M9.2 window perching".
+Off by default. Turn it on in Settings with "Perch on window edges" (macOS only for now). While it's on and Mote is out, the app runs `mote-windows`, a small helper bundled next to the ears. It lists on-screen window rectangles about 4 times a second. It sees no titles and no app names, and it needs no permission. The page gets those rectangles as plain numbers. Dismissing Mote, privacy stop, turning perching off, or quitting stops the helper. While perching, the overlay's drawing surface covers the screen instead of the top strip. Clicks still pass through everywhere except Mote. Details and what has been checked are in `IMPLEMENTATION.md` under "M9.2 window perching".
 
 **On Linux (Hyprland, L3, first slice).** The same menu item works under Hyprland. No helper is involved: the app reads Hyprland's own sockets (`desktop/src-tauri/src/hyprland.rs`). It reads windows, monitors and workspaces, and which window has focus. It never reads titles or app classes, and it ignores event contents.
 - **Updates:** a window opening or closing, fullscreen or a workspace switch refreshes at once. Hyprland sends no event while a window is dragged or resized, so it also looks 4 times a second, and the page hears only when something changed.

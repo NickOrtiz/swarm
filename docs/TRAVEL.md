@@ -35,7 +35,7 @@ It never arrives on a device that is locked, asleep, in quiet mode, in focus or 
 
 ## Claude Code updates (director, 2026-12-22)
 
-**One place to hear from Claude Code, whichever computer it runs on.** A separate setting in the Devices window, off by default, needed on both devices. Each device still needs its own "Tell me when Claude Code is done".
+**One place to hear from Claude Code, whichever computer it runs on.** A separate setting in the Settings window, off by default, needed on both devices. Each device still needs its own "Tell me when Claude Code is done".
 
 - **Told once, where Mote is.** The news goes to the device that has Mote, without Mote making a trip. That device confirms it; until then the sender keeps it and tries again.
 - **It says which machine.** The text always does: "Claude Code is done in SWARM on the Linux laptop." When it happened on another device, Mote holds up a second sign after the first: `DONE!`, then `LINUX LAPTOP`. Two signs rather than a scrolling marquee: a glance is enough, it reads at Mote's size, and reduced motion needs no other version.
@@ -45,11 +45,12 @@ It never arrives on a device that is locked, asleep, in quiet mode, in focus or 
 
 ## Reminders (director, 2026-12-22)
 
-**A reminder finds you, whichever computer you set it on.** Another setting in the Devices window ("Share reminders"), off by default, needed on both devices.
+**A reminder finds you, whichever computer you set it on.** Another setting in the Settings window ("Share reminders"), off by default, needed on both devices.
 
 - **Kept where you set it** until it's due. Then it's shown where Mote is, and leaves the list only once that device confirms it.
 - **You're using the computer you set it on:** Mote comes back there to show it, as before. (Known only with "Let it travel on its own" on.)
 - **You've left the computer Mote is on:** with "Let it travel on its own" on, Mote goes to the one you're using and shows it there. This works from behind a locked screen too.
+- **A dark screen counts as a locked one:** nobody would see it there.
 - **When in doubt, at home.** No confirmation within 10 seconds, and it's shown on its own computer. It may be told twice, but it isn't lost.
 - **Mote put away everywhere:** it comes out on the computer the reminder was set on. If that one is locked, the reminder waits, as before.
 - **What crosses:** the text, when it was due, and a number. Only once it's due, never the list. It says "(set on the Mac)". Snoozing sets it again on the computer you're at.

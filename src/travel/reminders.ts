@@ -46,7 +46,7 @@ export interface ReminderRelayOptions {
   send(to: string, message: ReminderMessage): void;
   /** Where the character is as seen from here: on this screen, settled elsewhere, or on its way. */
   place(): 'here' | 'away' | 'moving';
-  /** The screen here is locked. */
+  /** Nobody can see this screen: it's locked, or dark. */
   locked(): boolean;
   /** The owner is known to be using this device now. */
   attended(): boolean;

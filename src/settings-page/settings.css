@@ -6,11 +6,18 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; padding: 22px 24px; min-height: 100vh; background: var(--midnight); color: var(--soft); font: 14px/1.5 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; }
-#devices { display: grid; gap: 18px; }
+#settings { display: grid; gap: 22px; max-width: 640px; margin: 0 auto; }
 h1 { font-size: 19px; font-weight: 500; margin: 0 0 4px; }
-h2 { font-size: 14px; font-weight: 500; margin: 0 0 6px; }
+h2 { font-size: 13px; font-weight: 500; margin: 0; color: var(--halo); }
+h3 { font-size: 15px; font-weight: 400; margin: 0 0 4px; }
 p { margin: 0; color: var(--muted); }
-section { border-top: 1px solid var(--line); padding-top: 14px; }
+section { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+/* Explanations line up with the words after a check box. */
+label.on + p { padding-left: 24px; }
+label.on:has(:disabled) { opacity: 0.5; }
+.row { display: flex; gap: 8px; margin-top: 8px; }
+#settings p { overflow-wrap: anywhere; }
+label.on input { width: 16px; height: 16px; margin: 0; }
 label.on { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 li, form { display: flex; gap: 8px; align-items: center; }
@@ -24,3 +31,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--halo); outl
 .touch { min-width: 7.5em; font-size: 12px; color: var(--muted); }
 .touch.yes { color: var(--mint); }
 .error { color: var(--stop); }
+/* What just happened (a pairing refused, say) stays in sight however far down the page you are. */
+#settings > [role='status'] { position: sticky; top: 8px; z-index: 1; background: #0f172a; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+#settings > [role='status']:empty { position: absolute; border: 0; padding: 0; }

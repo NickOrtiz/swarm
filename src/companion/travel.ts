@@ -25,6 +25,8 @@ export interface TravelHostOptions {
   on(event: TravelEvent): void;
   /** Tell the owner here about something in another program. */
   news(event: ContextEvent, machine?: Machine, age?: number): void;
+  /** Nothing on this screen can be seen now (the display is off, say), though Mote may be here. */
+  unseen?(): boolean;
   /** Bring Mote out here for a reminder. */
   comeOut?(): void;
   /** Reminders to show here. `from`: the name of the device they were set on, null for this one. */
@@ -252,7 +254,7 @@ export class TravelHost {
         const p = this.traveler?.phase;
         return p === 'here' || p === 'away' ? p : 'moving';
       },
-      locked: () => this.locked,
+      locked: () => this.locked || (this.traveler?.phase === 'here' && (this.o.unseen?.() ?? false)),
       attended: () => this.traveler?.attended ?? false,
       holder: () => this.traveler?.reminderHolder() ?? null,
       seekOwner: () => this.traveler?.seekOwner('reminders') ?? false,

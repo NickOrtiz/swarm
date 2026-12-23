@@ -43,11 +43,11 @@ class App {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if ((v = await this.ev(window, js)) === true) return true;
     return false;
   }
-  /** A command from the Devices window, waited for. */
+  /** A command from the Settings window, waited for. */
   async call(command, args = {}) {
-    await this.ev('devices', `(window.__r = null, window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)}).then((v) => (window.__r = [true, v ?? null]), (e) => (window.__r = [false, String(e)])), 1)`);
-    await this.until('devices', 'window.__r !== null');
-    return this.ev('devices', 'window.__r');
+    await this.ev('settings', `(window.__r = null, window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)}).then((v) => (window.__r = [true, v ?? null]), (e) => (window.__r = [false, String(e)])), 1)`);
+    await this.until('settings', 'window.__r !== null');
+    return this.ev('settings', 'window.__r');
   }
   stop() { this.app.kill(); }
   async restart() {
@@ -56,21 +56,23 @@ class App {
     await gone;
     this.start();
     await this.until('mote', '!!window.__swarmDesktop', 20_000);
-    await this.ev('devices', 'open');
+    await this.ev('settings', 'open');
   }
 }
+// With the display asleep the pages are hidden and Mote stands still, so half of this would fail.
+if (process.platform === 'darwin') spawn('caffeinate', ['-d', '-u', '-w', String(process.pid)], { stdio: 'ignore' });
 const HERE = 'window.swarmCompanion.isSummoned()';
 const apps = [new App('a'), new App('b')];
 const [a, b] = apps;
 try {
   for (const x of apps) {
     if (!(await x.until('mote', '!!window.__swarmDesktop', 20_000))) throw new Error(`${x.name} didn't start`);
-    await x.ev('devices', 'open');
-    await x.until('devices', '!!document.querySelector("form")');
+    await x.ev('settings', 'open');
+    await x.until('settings', '!!document.querySelector("form")');
     await x.call('devices_on', { on: true });
-    await x.until('devices', 'document.body.innerText.includes("Connected over Tailscale")');
+    await x.until('settings', 'document.body.innerText.includes("Connected over Tailscale")');
   }
-  check('both listen on Tailscale', await a.until('devices', 'document.body.innerText.includes("Connected over")') && await b.until('devices', 'document.body.innerText.includes("Connected over")'), await a.ev('devices', 'document.querySelector("label + p").innerText'));
+  check('both listen on Tailscale', await a.until('settings', 'document.body.innerText.includes("Connected over")') && await b.until('settings', 'document.body.innerText.includes("Connected over")'), await a.ev('settings', 'document.querySelector("#travel-status").innerText'));
   await a.call('devices_rename', { id: (await a.call('devices_state'))[1].me.id, name: 'Desk' });
   await b.call('devices_rename', { id: (await b.call('devices_state'))[1].me.id, name: 'Laptop' });
   const [, code] = await a.call('devices_code');
@@ -78,7 +80,7 @@ try {
   check('a wrong code is refused', wrong[0] === false, wrong[1]);
   const paired = await b.call('devices_ask', { code });
   check('the right one pairs them', paired[0] === true && paired[1] === 'Desk', String(paired[1]));
-  check('both find each other', await a.until('devices', 'document.body.innerText.includes("in touch") && !document.body.innerText.includes("not in touch")', 12_000) && await b.until('devices', '!document.body.innerText.includes("not in touch")', 12_000));
+  check('both find each other', await a.until('settings', 'document.body.innerText.includes("in touch") && !document.body.innerText.includes("not in touch")', 12_000) && await b.until('settings', '!document.body.innerText.includes("not in touch")', 12_000));
 
   await a.ev('mote', 'window.__swarmDesktop.command("summon")');
   check('Mote comes out on the desk', await a.until('mote', HERE));
@@ -87,6 +89,14 @@ try {
   await a.ev('mote', 'window.__swarmDesktop.command("buttons-on")');
   check('the buttons open when asked', (await a.ev('mote', SHOWN)) === 1);
   await a.ev('mote', 'window.__swarmDesktop.command("buttons-off")');
+  // The Settings window: a click there reaches Mote, and a change made elsewhere shows there.
+  const BOX = (name) => `document.querySelector('[aria-describedby="about-${name}"]')`;
+  await a.ev('settings', `(${BOX('buttons')}.click(), 1)`);
+  check('a click in Settings opens the buttons', await a.until('mote', `${SHOWN} === 1`, 3000));
+  await a.ev('mote', 'window.__swarmDesktop.command("buttons-off")');
+  check('closed elsewhere, Settings shows it', await a.until('settings', `${BOX('buttons')}.checked === false`, 4000));
+  const odd = await a.call('settings_set', { name: 'summon', on: true });
+  check('Settings takes only settings', odd[0] === false, odd[1]);
   await sleep(1500);
   let t = Date.now();
   await b.ev('mote', 'window.__swarmDesktop.command("summon")');
@@ -106,8 +116,8 @@ try {
   // Quit in the middle of a delivery: it must arrive once, whichever moment that was.
   await b.ev('mote', 'window.__swarmDesktop.command("summon")');
   await b.until('mote', `${PHASE} === 'here'`);
-  await a.until('devices', '!!document.querySelector("form")');
-  await b.until('devices', '!document.body.innerText.includes("not in touch")', 6000);
+  await a.until('settings', '!!document.querySelector("form")');
+  await b.until('settings', '!document.body.innerText.includes("not in touch")', 6000);
   await sleep(1000);
   await b.ev('mote', 'window.swarmCompanion.ask("tell the desk: buy milk")');
   await b.until('mote', `${PHASE} === 'sent'`);
@@ -118,18 +128,24 @@ try {
   await a.ev('mote', `document.querySelector('.brought button').click()`);
   // Claude Code finishes on the laptop while Mote is on the desk.
   for (const x of apps) await x.call('devices_news', { on: true });
-  await b.until('devices', '!document.body.innerText.includes("not in touch")', 6000);
+  await b.until('settings', '!document.body.innerText.includes("not in touch")', 6000);
   await sleep(4500); // the next hello says so
   const CLAUDE = (type, session) => `window.__swarmDesktop.contextEvent({ source: 'claude-code', type: '${type}', session: '${session}', project: 'SWARM' })`;
   await b.ev('mote', CLAUDE('completed', 's1'));
   check('Claude Code done on the laptop: told on the desk, and which machine', await a.until('mote', `document.querySelector('.reply:not([hidden])')?.innerText.includes('Claude Code is done in SWARM on the Laptop.')`, 12_000));
+  if (failed) for (const x of apps) console.log(`      ${x.name}: ${JSON.stringify(await x.ev('mote', `[${PHASE}, window.swarm.snapshot().state, document.hidden, document.querySelector('.reply:not([hidden])')?.innerText ?? null]`))}`);
   // A reminder set on the laptop comes due while Mote is on the desk.
   for (const x of apps) await x.call('devices_reminders', { on: true });
   await sleep(4500);
   await b.ev('mote', `(window.__TAURI_INTERNALS__.invoke('reminder_add', { at: Date.now() + 1500, text: 'stretch' }), 1)`);
   check('a reminder set on the laptop: shown on the desk', await a.until('mote', `document.querySelector('.reply:not([hidden])')?.innerText.includes('Reminder: stretch (set on the Laptop)')`, 14_000));
-  await b.ev('mote', `(window.__left = null, window.__TAURI_INTERNALS__.invoke('reminder_list').then((l) => (window.__left = l.length)), 1)`);
-  check('and done with on the laptop, which stays empty', (await b.until('mote', 'window.__left === 0', 2000)) && (await b.ev('mote', HERE)) === false && (await a.ev('mote', HERE)) === true);
+  let left = null;
+  const shownAt = Date.now();
+  for (; Date.now() - shownAt < 4000 && left !== 0; await sleep(100)) {
+    await b.ev('mote', `(window.__TAURI_INTERNALS__.invoke('reminder_list').then((l) => (window.__left = l.length)), 1)`);
+    left = await b.ev('mote', 'window.__left');
+  }
+  check('and done with on the laptop, which stays empty', left === 0 && (await b.ev('mote', HERE)) === false && (await a.ev('mote', HERE)) === true, `${left} left after ${Date.now() - shownAt} ms`);
   // On its own (?travel=quick: within seconds).
   await sleep(6000);
   check('with the setting off, it stays put', (await a.ev('mote', HERE)) === true);
@@ -140,7 +156,7 @@ try {
   await a.ev('mote', 'window.__swarmDesktop.command("summon")');
   await a.until('mote', `${PHASE} === 'here'`);
   await b.ev('mote', 'window.__swarmDesktop.command("privacy-stop")');
-  check('privacy stop closes the laptop\'s port', await a.until('mote', `window.swarmCompanion.travel().phase === 'here'`) && await b.until('devices', 'document.body.innerText.includes("Privacy stop is on")'));
+  check('privacy stop closes the laptop\'s port', await a.until('mote', `window.swarmCompanion.travel().phase === 'here'`) && await b.until('settings', 'document.body.innerText.includes("Privacy stop is on")'));
 } catch (e) {
   check('ran to the end', false, e.message);
 } finally {

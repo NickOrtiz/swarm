@@ -28,6 +28,7 @@ mod idle;
 mod launch;
 mod link;
 mod reminders;
+mod settings;
 mod vault;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,7 +55,7 @@ mod wayland;
 
 const MOTE: &str = "mote";
 const HABITAT: &str = "habitat";
-const DEVICES: &str = "devices";
+const SETTINGS: &str = "settings";
 /// The page's dismiss settles in 600 ms; hide the window just after.
 const HIDE_AFTER: Duration = Duration::from_millis(650);
 
@@ -85,16 +86,7 @@ struct Status {
 struct Shell {
     status: Mutex<Status>,
     toggle: MenuItem<Wry>,
-    wander: CheckMenuItem<Wry>,
     quiet: CheckMenuItem<Wry>,
-    perch: CheckMenuItem<Wry>,
-    voice: CheckMenuItem<Wry>,
-    captions: CheckMenuItem<Wry>,
-    buttons: CheckMenuItem<Wry>,
-    ears: CheckMenuItem<Wry>,
-    notes: MenuItem<Wry>,
-    forget_notes: MenuItem<Wry>,
-    claude_code: CheckMenuItem<Wry>,
 }
 
 /// Whether the overlay is showing (cursor reports run only then).
@@ -254,14 +246,6 @@ fn ask(app: &AppHandle) {
     command(app, "ask");
 }
 
-/// Listen for Claude Code, or stop. The check mark follows what actually happened.
-fn hear_claude_code(app: &AppHandle, on: bool) {
-    if let Err(why) = events::set(app, on) {
-        app.dialog().message(format!("Mote can't listen for Claude Code: {why}.")).title("Claude Code").kind(MessageDialogKind::Warning).show(|_| {});
-    }
-    let _ = app.state::<Shell>().claude_code.set_checked(events::on());
-}
-
 /// Reminders are due: Mote comes out (without taking the keyboard) and the page shows them. Not during
 /// privacy stop or while the screen is locked; they wait. Shared between devices, the page decides where
 /// they're shown (docs/TRAVEL.md, "Reminders"): Mote may be elsewhere, or this screen locked behind you.
@@ -280,26 +264,19 @@ fn show_reminders(app: &AppHandle, due: serde_json::Value) -> bool {
     true
 }
 
-/// The notes items in the menu: which folder, and whether there is one to forget.
-fn show_notes_folder(app: &AppHandle) {
-    let name = vault::root().and_then(|r| r.file_name().map(|n| n.to_string_lossy().into_owned()));
-    let shell = app.state::<Shell>();
-    let _ = shell.forget_notes.set_enabled(name.is_some());
-    let _ = shell.notes.set_text(match name {
-        Some(n) => format!("Notes folder: {n}…"),
-        None => "Choose notes folder…".into(),
-    });
-}
-
 fn choose_notes_folder(app: &AppHandle) {
     let handle = app.clone();
     app.dialog().file().set_title("Choose the folder of notes Mote may read").pick_folder(move |picked| {
         let Some(folder) = picked.and_then(|p| p.into_path().ok()) else { return };
         match vault::choose(&handle, &folder) {
-            Ok(()) => show_notes_folder(&handle),
+            Ok(()) => {}
             Err(why) => handle.dialog().message(why).title("Notes folder").kind(MessageDialogKind::Warning).show(|_| {}),
         }
     });
+}
+
+fn show_access(app: &AppHandle) {
+    app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {});
 }
 
 /// Everything Mote can access, as it is right now (docs/ASSISTANT.md, "What Mote can access").
@@ -319,7 +296,7 @@ fn access_report(app: &AppHandle) -> String {
          Microphone and speech (on this computer only): {}\n\n\
          Window positions, no titles or app names: {}\n\n\
          Cursor position, for clicks: {}\n\n\
-         Can open: {} thing(s) on your list (menu → Edit what Mote can open…)\n\n\
+         Can open: {} thing(s) on your list (Settings → Edit the list)\n\n\
          Reminders kept on this computer: {}\n\n\
          Clipboard: read only when you ask Mote to save it\n\n\
          Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
@@ -387,15 +364,15 @@ fn run_control(app: &AppHandle, action: control::Action) {
     }
 }
 
-/// Pairing and the other devices (docs/TRAVEL.md).
-fn open_devices(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(DEVICES) {
+/// The owner's settings, pairing included (docs/DESKTOP.md, "Settings").
+fn open_settings(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
         let _ = w.show();
         let _ = w.set_focus();
         return;
     }
-    let url = if cfg!(debug_assertions) { WebviewUrl::External("http://127.0.0.1:5173/devices.html".parse().expect("dev URL")) } else { WebviewUrl::App("devices.html".into()) };
-    let _ = WebviewWindowBuilder::new(app, DEVICES, url).title("Mote's devices").inner_size(520.0, 840.0).center().focused(true).build();
+    let url = if cfg!(debug_assertions) { WebviewUrl::External("http://127.0.0.1:5173/settings.html".parse().expect("dev URL")) } else { WebviewUrl::App("settings.html".into()) };
+    let _ = WebviewWindowBuilder::new(app, SETTINGS, url).title("Mote's settings").inner_size(560.0, 760.0).min_inner_size(420.0, 360.0).center().focused(true).build();
 }
 
 fn open_habitat(app: &AppHandle) {
@@ -459,19 +436,7 @@ fn companion_status(app: AppHandle, status: Status) {
         (false, true) => "Resume and summon Mote",
         (false, false) => "Summon Mote",
     });
-    let _ = shell.wander.set_checked(status.wander);
     let _ = shell.quiet.set_checked(status.quiet);
-    let _ = shell.perch.set_checked(status.perch);
-    let _ = shell.voice.set_checked(status.voice);
-    let _ = shell.captions.set_checked(status.captions);
-    let _ = shell.buttons.set_checked(status.buttons);
-    let _ = shell.ears.set_checked(status.ears);
-    let _ = shell.ears.set_text(match (ears::AVAILABLE, status.ears, status.listening) {
-        (false, _, _) => "Answer to its name (needs macOS for now)",
-        (true, true, true) => "Answer to its name: listening",
-        (true, true, false) => "Answer to its name (when Mote is out)",
-        (true, false, _) => "Answer to its name",
-    });
     reminders::page_ready();
     link::follow(&app, status.stopped);
     #[cfg(target_os = "linux")]
@@ -519,7 +484,7 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_news, link::devices_reminders, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_news, link::devices_reminders, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget, settings::settings_state, settings::settings_set, settings::settings_do])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon
@@ -579,21 +544,9 @@ fn main() {
             // The menu.
             let toggle_item = MenuItem::with_id(app, "toggle", "Summon Mote", true, Some("Cmd+Shift+M"))?;
             let stop_item = MenuItem::with_id(app, "stop", "Privacy stop", true, Some("Alt+Cmd+Shift+M"))?;
-            let wander_item = CheckMenuItem::with_id(app, "wander", "Wander along the top", true, true, None::<&str>)?;
             let quiet_item = CheckMenuItem::with_id(app, "quiet", "Quiet", true, false, None::<&str>)?;
-            let perch_label = if environment::available() { "Perch on window edges" } else { "Perch on window edges (needs macOS or Hyprland)" };
-            let perch_item = CheckMenuItem::with_id(app, "perch", perch_label, environment::available(), false, None::<&str>)?;
-            let voice_item = CheckMenuItem::with_id(app, "voice", "Voice", true, true, None::<&str>)?;
-            let captions_item = CheckMenuItem::with_id(app, "captions", "Captions", true, false, None::<&str>)?;
-            let buttons_item = CheckMenuItem::with_id(app, "buttons", "Buttons", true, false, None::<&str>)?;
-            // Ears: off until the owner turns them on; on-device only; the system's microphone dot shows while listening.
-            let ears_item = CheckMenuItem::with_id(app, "ears", "Answer to its name", ears::AVAILABLE, false, None::<&str>)?;
             let ask_item = MenuItem::with_id(app, "ask", "Ask Mote…", true, Some("Ctrl+Cmd+M"))?;
-            let notes_item = MenuItem::with_id(app, "notes", "Choose notes folder…", true, None::<&str>)?;
-            let forget_item = MenuItem::with_id(app, "forget-notes", "Forget notes folder", false, None::<&str>)?;
-            let launch_item = MenuItem::with_id(app, "can-open", "Edit what Mote can open…", true, None::<&str>)?;
-            let claude_item = CheckMenuItem::with_id(app, "claude-code", "Tell me when Claude Code is done", true, false, None::<&str>)?;
-            let devices_item = MenuItem::with_id(app, "devices", "Devices…", true, None::<&str>)?;
+            let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, Some("Cmd+,"))?;
             let access_item = MenuItem::with_id(app, "access", "What Mote can access…", true, None::<&str>)?;
             let habitat_item = MenuItem::with_id(app, "habitat", "Open the Habitat", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Mote", true, Some("Cmd+Q"))?;
@@ -604,19 +557,9 @@ fn main() {
                     &ask_item,
                     &stop_item,
                     &PredefinedMenuItem::separator(app)?,
-                    &wander_item,
                     &quiet_item,
-                    &perch_item,
-                    &voice_item,
-                    &captions_item,
-                    &buttons_item,
-                    &ears_item,
                     &PredefinedMenuItem::separator(app)?,
-                    &notes_item,
-                    &forget_item,
-                    &launch_item,
-                    &claude_item,
-                    &devices_item,
+                    &settings_item,
                     &access_item,
                     &PredefinedMenuItem::separator(app)?,
                     &habitat_item,
@@ -627,22 +570,11 @@ fn main() {
             app.manage(Shell {
                 status: Mutex::new(Status { wander: true, voice: true, ..Status::default() }),
                 toggle: toggle_item,
-                wander: wander_item,
                 quiet: quiet_item,
-                perch: perch_item,
-                voice: voice_item,
-                captions: captions_item,
-                buttons: buttons_item,
-                ears: ears_item.clone(),
-                notes: notes_item,
-                forget_notes: forget_item,
-                claude_code: claude_item,
             });
-            show_notes_folder(app.handle());
             reminders::start(app.handle(), show_reminders);
             events::restore(app.handle());
             link::restore(app.handle());
-            let _ = app.state::<Shell>().claude_code.set_checked(events::on());
             // Mote's mark (the ring and dot): a template image on macOS (tinted for light and dark menu bars),
             // drawn light elsewhere (tray_icon).
             let tray = TrayIconBuilder::with_id("mote");
@@ -655,24 +587,11 @@ fn main() {
                     match event.id().as_ref() {
                         "toggle" => toggle(app),
                         "ask" => ask(app),
-                        "notes" => choose_notes_folder(app),
-                        "forget-notes" => {
-                            vault::forget(app);
-                            show_notes_folder(app);
-                        }
-                        "claude-code" => hear_claude_code(app, !events::on()),
-                        "devices" => open_devices(app),
-                        "can-open" => launch::edit(app),
-                        "access" => app.dialog().message(access_report(app)).title("What Mote can access").show(|_| {}),
+                        "settings" => open_settings(app),
+                        "access" => show_access(app),
                         "stop" => privacy_stop(app),
-                        // Check items flip themselves when clicked; the page's status is the truth.
-                        "wander" => command(app, if state(|s| s.wander) { "wander-off" } else { "wander-on" }),
+                        // A check item flips itself when clicked; the page's status is the truth.
                         "quiet" => command(app, if state(|s| s.quiet) { "quiet-off" } else { "quiet-on" }),
-                        "perch" => command(app, if state(|s| s.perch) { "perch-off" } else { "perch-on" }),
-                        "voice" => command(app, if state(|s| s.voice) { "voice-off" } else { "voice-on" }),
-                        "captions" => command(app, if state(|s| s.captions) { "captions-off" } else { "captions-on" }),
-                        "buttons" => command(app, if state(|s| s.buttons) { "buttons-off" } else { "buttons-on" }),
-                        "ears" => command(app, if state(|s| s.ears) { "ears-off" } else { "ears-on" }),
                         "habitat" => open_habitat(app),
                         "quit" => {
                             ears::stop();
@@ -701,17 +620,17 @@ fn main() {
             }
 
             // MOTE_DRIVE=1 (development builds only; desktop/travel-check.mjs): each line on stdin is
-            // `<number> <window> <expression>`; the number and its value are printed. `0 devices open` opens that window.
+            // `<number> <window> <expression>`; the number and its value are printed. `0 settings open` opens that window.
             #[cfg(debug_assertions)]
             if std::env::var_os("MOTE_DRIVE").is_some() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     for line in std::io::stdin().lines().map_while(Result::ok) {
                         let Some((n, (label, js))) = line.split_once(' ').and_then(|(n, l)| Some((n.to_string(), l.split_once(' ')?))) else { continue };
-                        if (label, js) == ("devices", "open") {
+                        if (label, js) == ("settings", "open") {
                             let h = handle.clone();
                             let _ = handle.run_on_main_thread(move || {
-                                open_devices(&h);
+                                open_settings(&h);
                                 println!("DRIVE {n} true");
                             });
                         } else if let Some(w) = handle.get_webview_window(label) {

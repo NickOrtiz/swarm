@@ -2302,3 +2302,17 @@ Rules in `TRAVEL.md`, "Reminders".
 **Not verified:** the Mac and the Arch laptop; Mote going to the owner with a reminder in the real app, and from behind a really locked screen (covered in tests only); the Devices window with its fourth setting, by eye.
 
 **Limits:** if the other computer's Mote restarts just after showing a reminder and before confirming it, it may be shown twice.
+
+## The Settings window (2026-12-22, branch `settings-window`)
+
+Asked for by the director: the menu had grown to ten check marks and settings. The Devices window became **Settings** (`settings.html`, `src/settings-page/`), and the menu keeps Summon, Ask, Privacy stop, Quiet, Settings…, What Mote can access…, the Habitat and Quit.
+
+- **`settings.rs`**: three commands, for the Settings window only: how things are, change a setting, press a button. Each takes a fixed list of names. Mote's page still owns its own settings; the window passes the wish on, as the menu did, and shows what the page reports back.
+- Saved settings and pairings carry over: nothing moved on disk.
+- **Reminders across devices:** a screen that's dark but not locked no longer takes one. Found when this Mac's display slept during a check: Mote was "here", standing still, and would have confirmed a reminder nobody saw.
+
+**Verified on the Mac:** all page and Rust tests; `desktop/travel-check.mjs`: a click in Settings reaches Mote, a change made elsewhere shows there, a name that isn't a setting is refused. The page looked at in Chrome, with made-up values.
+
+**Not verified:** the window on Linux; choosing a notes folder and editing the list from it, by hand.
+
+**Seen once, not explained:** in one run of `travel-check.mjs` a Claude Code update wasn't shown within 12 seconds, with the display on. It hasn't happened again; the check now prints what both sides saw.
