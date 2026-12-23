@@ -140,6 +140,13 @@ export class GestureRecognizer {
     return out;
   }
 
+  /** No sample has come for `ms`: the pointer is still, or gone without a word. Stroking ends; a press is still a press. */
+  quiet(ms: number): Gesture[] {
+    if ((this.active !== 'pet' && this.active !== 'tickle') || ms <= this.g.petGrace) return [];
+    this.lastDir = null;
+    return [this.finish()];
+  }
+
   /** The pointer left the surface: end whatever was going on. */
   leave(t: number): Gesture[] {
     const out: Gesture[] = [];
