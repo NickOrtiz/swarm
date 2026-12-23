@@ -151,6 +151,14 @@ try {
     left = await b.ev('mote', 'window.__left');
   }
   check('and done with on the laptop, which stays empty', left === 0 && (await b.ev('mote', HERE)) === false && (await a.ev('mote', HERE)) === true, `${left} left after ${Date.now() - shownAt} ms`);
+  // What Mote remembers, shared: forgotten on one is forgotten on both, and time on one counts on both.
+  for (const x of apps) await x.call('devices_memory', { on: true });
+  const NOTHING = 'document.body.innerText.includes("Nothing yet.")';
+  await sleep(5000);
+  await a.call('settings_do', { what: 'forget-memory' });
+  check('forgotten on the desk, and so on the laptop', await b.until('settings', NOTHING, 15_000));
+  await a.ev('mote', `(window.swarm.dispatch({ type: 'interaction.poke', x: 0.5, y: 0.5 }), 1)`);
+  check('time on the desk counts on the laptop', await b.until('settings', `${REMEMBERS} && document.body.innerText.includes("1 day together")`, 15_000));
   // On its own (?travel=quick: within seconds).
   await sleep(6000);
   check('with the setting off, it stays put', (await a.ev('mote', HERE)) === true);

@@ -42,6 +42,8 @@ static OWN: AtomicBool = AtomicBool::new(false);
 static NEWS: AtomicBool = AtomicBool::new(false);
 /// Reminders are told wherever Mote is.
 static REMINDERS: AtomicBool = AtomicBool::new(false);
+/// What Mote remembers about time with the owner is kept the same on the devices.
+static MEMORY: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static TICKING: AtomicBool = AtomicBool::new(false);
 static PAIRED: Mutex<Option<Devices>> = Mutex::new(None);
@@ -196,6 +198,7 @@ fn page_state() -> Value {
         "idle": if open && OWN.load(Ordering::Relaxed) { idle::seconds() } else { None },
         "news": NEWS.load(Ordering::Relaxed),
         "reminders": REMINDERS.load(Ordering::Relaxed),
+        "memory": MEMORY.load(Ordering::Relaxed),
         "me": d.map(|d| d.me().id.clone()),
         "name": d.map(|d| d.me().name.clone()),
         "devices": d.map(|d| d.paired().map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>()).unwrap_or_default(),
@@ -234,6 +237,7 @@ fn start_ticking(app: &AppHandle) {
 const OWN_MARK: &str = "devices-own";
 const NEWS_MARK: &str = "devices-news";
 const REMINDERS_MARK: &str = "devices-reminders";
+const MEMORY_MARK: &str = "devices-memory";
 
 /// Turn it on or off, and remember that.
 fn set(app: &AppHandle, on: bool) -> Result<(), String> {
@@ -263,7 +267,7 @@ fn load(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn restore(app: &AppHandle) {
-    for (setting, mark) in [(&OWN, OWN_MARK), (&NEWS, NEWS_MARK), (&REMINDERS, REMINDERS_MARK)] {
+    for (setting, mark) in [(&OWN, OWN_MARK), (&NEWS, NEWS_MARK), (&REMINDERS, REMINDERS_MARK), (&MEMORY, MEMORY_MARK)] {
         setting.store(vault::config_file(app, mark).is_some_and(|p| p.exists()), Ordering::Relaxed);
     }
     if vault::config_file(app, "devices-on").is_some_and(|p| p.exists()) {
@@ -318,6 +322,10 @@ pub fn shares_reminders() -> bool {
 
 pub fn report_reminders() -> &'static str {
     if ON.load(Ordering::Relaxed) && REMINDERS.load(Ordering::Relaxed) { "shared" } else { "off" }
+}
+
+pub fn report_memory() -> &'static str {
+    if ON.load(Ordering::Relaxed) && MEMORY.load(Ordering::Relaxed) { "shared with your other devices" } else { "on this computer only" }
 }
 
 /// Whether how long ago this computer was used is being looked at.
@@ -418,6 +426,7 @@ pub fn devices_state(window: WebviewWindow) -> Result<Value, String> {
         "own": OWN.load(Ordering::Relaxed),
         "news": NEWS.load(Ordering::Relaxed),
         "reminders": REMINDERS.load(Ordering::Relaxed),
+        "memory": MEMORY.load(Ordering::Relaxed),
         "stopped": STOPPED.load(Ordering::Relaxed),
         "connected": connected,
         "offering": offering,
@@ -448,6 +457,12 @@ pub fn devices_news(window: WebviewWindow, on: bool) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn devices_reminders(window: WebviewWindow, on: bool) -> Result<(), String> {
     choose(&window, &REMINDERS, REMINDERS_MARK, on)
+}
+
+/// Is what Mote remembers about time with the owner shared with the other devices?
+#[tauri::command(async)]
+pub fn devices_memory(window: WebviewWindow, on: bool) -> Result<(), String> {
+    choose(&window, &MEMORY, MEMORY_MARK, on)
 }
 
 /// One of the settings above, remembered as a file that's there or not.

@@ -302,7 +302,7 @@ fn access_report(app: &AppHandle) -> String {
          Claude Code on this computer (only that something started, finished or needs you): {}\n\n\
          Your other devices, over Tailscale (where Mote is, and messages you give it): {}\n\n\
          Claude Code updates between your devices (what happened and the project folder's name): {}\n\n\
-         Time spent with you: counts and dates only, on this computer (Settings shows them and can forget them)\n\n\
+         Time spent with you: counts and dates only, {} (Settings shows them and can forget them)\n\n\
          Reminders told on your other devices (the text of one that's due): {}\n\n\
          How long since you used this computer (to travel on its own; your other devices hear only \"recently\" or not): {}\n\n\
          {}\
@@ -316,6 +316,7 @@ fn access_report(app: &AppHandle) -> String {
         if events::on() { "listening" } else { "off" },
         link::report(),
         link::report_news(),
+        link::report_memory(),
         link::report_reminders(),
         link::report_idle(),
         control_report(app),
@@ -485,7 +486,7 @@ fn main() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_news, link::devices_reminders, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget, settings::settings_state, settings::settings_set, settings::settings_do, settings::memory_save, settings::memory_saved])
+        .invoke_handler(tauri::generate_handler![set_over_mote, set_input_region, companion_status, ears::ears_start, ears::ears_stop, environment::environment_watch, vault::vault_read, vault::vault_write, vault::vault_remove, vault::vault_open, vault::vault_watch, launch::launch_list, launch::launch_open, reminders::reminder_add, reminders::reminder_list, reminders::reminder_remove, clipboard::clipboard_text, link::travel_send, link::travel_save, link::travel_saved, link::devices_state, link::devices_on, link::devices_own, link::devices_news, link::devices_reminders, link::devices_memory, link::devices_code, link::devices_ask, link::devices_rename, link::devices_forget, settings::settings_state, settings::settings_set, settings::settings_do, settings::memory_save, settings::memory_saved])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory); // menu bar only, no Dock icon

@@ -71,6 +71,7 @@ const notes: DesktopNotes | null = invoke
     })
   : null;
 const world: World = new World({
+  deviceName: () => crypto.randomUUID().slice(0, 8),
   remember: (text) => {
     if (invoke) void invoke('memory_save', { state: text }).catch(() => undefined);
     else storage.setItem(MEMORY_KEY, text);
@@ -101,6 +102,7 @@ const travel = new TravelHost({
   news: (e, machine, age) => world.contextEvent(e, machine, age),
   tied: () => world.play.timer.current !== null,
   unseen: () => document.hidden,
+  memory: { state: () => world.sharedFamiliarity(), merge: (text) => world.joinFamiliarity(text) },
   comeOut: () => summon(),
   remind: (due, from) => showReminders(due, from ?? undefined),
   reminded: (ids) => removeReminders(ids),

@@ -1,3 +1,4 @@
+export * from './memory';
 export * from './messages';
 export * from './news';
 export * from './phrases';

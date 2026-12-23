@@ -11,9 +11,13 @@ async function two() {
   let n = 0;
   const queue: Array<[string, string, string]> = [];
   const make = (me: string, other: { id: string; name: string }) => {
-    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, reminders: false, dark: false, idle: null as number | null, told: [] as string[], reminded: [] as number[] };
+    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, reminders: false, dark: false, memory: false, knows: new Set<string>(), sentMemory: 0, idle: null as number | null, told: [] as string[], reminded: [] as number[] };
     const host = new TravelHost({
-      send: (to, m) => void queue.push([to, me, m]),
+      send: (to, m) => {
+        if (m.includes('"t":"memory"')) d.sentMemory++;
+        queue.push([to, me, m]);
+      },
+      memory: { state: () => [...d.knows].sort().join(), merge: (s) => (s.split(',').forEach((x) => x && d.knows.add(x)), true) },
       save: async (s) => {
         if (d.fails) throw new Error('disk full');
         d.disk = s;
@@ -35,7 +39,7 @@ async function two() {
       },
     });
     host.ready(null);
-    const state = () => host.state({ on: d.on, locked: d.locked, me, name: other.name === 'Mac' ? 'Linux laptop' : 'Mac', news: d.shares, reminders: d.reminders, own: d.idle !== null, idle: d.idle, devices: [other] }, now);
+    const state = () => host.state({ on: d.on, locked: d.locked, me, name: other.name === 'Mac' ? 'Linux laptop' : 'Mac', news: d.shares, reminders: d.reminders, memory: d.memory, own: d.idle !== null, idle: d.idle, devices: [other] }, now);
     return Object.assign(d, { host, state });
   };
   const a = make(A, { id: B, name: 'Linux laptop' });
@@ -233,6 +237,27 @@ describe('travelling, in the companion', () => {
     a.host.remindersDue([{ id: 1, at: now(), text: 'stretch' }], now());
     await run(8000);
     expect([a.here, b.here, a.told, b.told, a.reminded]).toEqual([false, true, [], ['stretch (Mac)'], [1]]);
+  });
+
+  it('what it remembers becomes the same on both, only when both share it, without chatter', async () => {
+    const { a, b, run } = await two();
+    a.knows.add('x');
+    b.knows.add('y');
+    a.memory = true;
+    await run(10_000);
+    expect([a.sentMemory, b.sentMemory, b.knows.has('x')]).toEqual([0, 0, false]);
+    b.memory = true;
+    await run(12_000);
+    expect([[...a.knows].sort(), [...b.knows].sort()]).toEqual([['x', 'y'], ['x', 'y']]);
+    const sent = a.sentMemory + b.sentMemory;
+    await run(120_000);
+    expect(a.sentMemory + b.sentMemory).toBe(sent);
+    b.on = false;
+    a.knows.add('z');
+    await run(60_000);
+    b.on = true;
+    await run(25_000);
+    expect(b.knows.has('z')).toBe(true);
   });
 
   it('device names: the whole name, or a word only one of them has', () => {

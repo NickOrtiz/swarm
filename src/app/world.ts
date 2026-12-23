@@ -391,6 +391,8 @@ export class World implements LabWorld {
     wallClock?: () => number;
     /** Keep what it remembers about time with the owner (M9.5); absent = it remembers nothing. */
     remember?: (text: string) => void;
+    /** A random name for this device in what's remembered, if devices share it. */
+    deviceName?: () => string;
     /** Host speech output (on-device voices only) for verbal guest characters; absent = text only. */
     speechOutput?: SpeechOutput;
   }) {
@@ -478,6 +480,7 @@ export class World implements LabWorld {
     this.familiar = options.remember
       ? new Familiar({
           now: () => this.clock(),
+          newName: options.deviceName ?? (() => 'here'),
           save: options.remember,
           free: () => !this.player && !this.preview && !this.quiet && ['idle', 'curious'].includes(this.runtime.snapshot().state),
           greet: () => this.presentRitual({ tone: 'greeting', caption: 'HI!', message: 'Good to see you!', source: 'scripted' }),
@@ -505,6 +508,18 @@ export class World implements LabWorld {
   /** Save what it remembers now. */
   keepFamiliarity(): void {
     this.familiar?.keep();
+  }
+
+  /** What it remembers, for the owner's other devices; null: nothing to share (yet). */
+  sharedFamiliarity(): string | null {
+    return this.familiar?.shared() ?? null;
+  }
+
+  /** What it remembers on another device, unchecked. False: unreadable. */
+  joinFamiliarity(text: string): boolean {
+    if (!this.familiar?.join(text)) return false;
+    this.applyFamiliarity();
+    return true;
   }
 
   forgetFamiliarity(): void {

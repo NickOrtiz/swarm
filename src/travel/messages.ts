@@ -18,8 +18,9 @@ export type TravelMessage =
   /** Said every so often, and at once when something changes. `at`: when the character was last used here.
    *  `welcome`: travelling on its own is on there, and the owner used that device recently.
    *  `news`: it takes news from other programs on the other devices (news.ts).
-   *  `reminders`: it shows reminders set on the other devices (reminders.ts). */
-  | { v: 1; t: 'hello'; here: boolean; at: number; blocked: Block | null; arrived: string | null; welcome: boolean; news: boolean; reminders: boolean }
+   *  `reminders`: it shows reminders set on the other devices (reminders.ts).
+   *  `memory`: it shares what the character remembers (memory.ts). */
+  | { v: 1; t: 'hello'; here: boolean; at: number; blocked: Block | null; arrived: string | null; welcome: boolean; news: boolean; reminders: boolean; memory: boolean }
   /** May it come over? */
   | { v: 1; t: 'offer'; trip: string }
   | { v: 1; t: 'yes'; trip: string }
@@ -62,7 +63,7 @@ export function parseTravelMessage(raw: unknown): TravelMessage | null {
   if (m.t === 'hello') {
     if (typeof m.here !== 'boolean' || !isTime(m.at)) return null;
     if (m.blocked !== null && blockOf(m.blocked) === null) return null;
-    return { v: 1, t: 'hello', here: m.here, at: m.at, blocked: blockOf(m.blocked), arrived: isId(m.arrived) ? m.arrived : null, welcome: m.welcome === true, news: m.news === true, reminders: m.reminders === true };
+    return { v: 1, t: 'hello', here: m.here, at: m.at, blocked: blockOf(m.blocked), arrived: isId(m.arrived) ? m.arrived : null, welcome: m.welcome === true, news: m.news === true, reminders: m.reminders === true, memory: m.memory === true };
   }
   if (!isId(m.trip)) return null;
   const trip = m.trip;
