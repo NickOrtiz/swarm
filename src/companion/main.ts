@@ -71,6 +71,10 @@ const notes: DesktopNotes | null = invoke
     })
   : null;
 const world: World = new World({
+  remember: (text) => {
+    if (invoke) void invoke('memory_save', { state: text }).catch(() => undefined);
+    else storage.setItem(MEMORY_KEY, text);
+  },
   seed: Number(params.get('seed') ?? 1) >>> 0,
   tuning: prefersReduced ? { ...saved, reducedMotion: true } : { ...saved },
   storage,
@@ -102,6 +106,10 @@ const travel = new TravelHost({
   reminded: (ids) => removeReminders(ids),
   quick: params.get('travel') === 'quick',
 });
+// What Mote remembers about time with you (M9.5): kept by the shell in the app, by the page in a tab.
+const MEMORY_KEY = 'swarm.companion.familiarity';
+if (invoke) void invoke('memory_saved').then((m) => world.recall(typeof m === 'string' ? m : null), () => world.recall(null));
+else world.recall(storage.getItem(MEMORY_KEY));
 // What travelling left behind last time (the shell keeps it).
 void invoke?.('travel_saved').then((s) => travel.ready(typeof s === 'string' ? s : null), () => travel.ready(null));
 
@@ -475,6 +483,7 @@ function remindersDue(raw: unknown, shared: boolean): void {
   removeReminders(due.map((r) => r.id));
 }
 function showReminders(due: Reminder[], from?: string): void {
+  world.here(false); // it came out for this, not to say hi
   const line = world.remind(due, from);
   showReply(world.characterName, line.text, line.followUps, 10 * 60_000); // stays a while: you may be away
 }
@@ -640,6 +649,7 @@ function summon(): void {
     return comeOut();
   }
   if (!travel.linked) {
+    world.here(true);
     world.body.placeAt(ARRIVE_FROM);
     return comeOut();
   }
@@ -666,6 +676,7 @@ function dismiss(): void {
   if (!summoned) return;
   travel.untold(world.takeNews(), Date.now()); // for wherever Mote comes out next
   travel.dismiss();
+  world.here(false);
   callBack = false;
   tuckAway();
 }
@@ -675,6 +686,7 @@ function tuckAway(): void {
   if (callBack) window.setTimeout(summon, 300);
   callBack = false;
   summoned = false;
+  world.keepFamiliarity();
   closeAsk();
   reply.hidden = true;
   world.dispatch({ type: 'command.sleep' });
@@ -712,6 +724,7 @@ function travelled(e: TravelEvent): void {
       return;
     case 'arrive':
       comeOut();
+      world.here(e.from === null); // it was with you on the other device a moment ago: no greeting
       if (e.from === null) world.body.placeAt(ARRIVE_FROM);
       else world.body.arriveFrom({ x: homeX(), y: -0.02 }, { note: e.notes.length > 0 });
       break;
@@ -829,7 +842,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
 const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => {
   const e = parseContextEvent(raw);
   if (e && world.snapshot().state !== 'stopped') travel.event(e, Date.now());
-}, travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setButtons, setEars: (on) => world.setNameListening(on), inputRects });
+}, travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setButtons, setEars: (on) => world.setNameListening(on), forgetMemory: () => world.forgetFamiliarity(), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);

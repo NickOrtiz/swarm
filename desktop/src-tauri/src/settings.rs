@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
+use super::devices::write_private;
 use super::{ears, environment, events, launch, vault};
 
 fn allowed(window: &WebviewWindow) -> Result<(), String> {
@@ -39,6 +40,7 @@ pub fn settings_state(window: WebviewWindow) -> Result<Value, String> {
         "claudeCode": events::on(),
         "notes": vault::root().map(|r| r.display().to_string()),
         "canOpen": launch::count(app),
+        "memory": remembered(app),
     }))
 }
 
@@ -62,10 +64,50 @@ pub fn settings_do(window: WebviewWindow, what: String) -> Result<(), String> {
         "forget-notes" => vault::forget,
         "can-open" => launch::edit,
         "access" => super::show_access,
+        "forget-memory" => forget,
         _ => return Err("nothing by that name".into()),
     };
     let app = window.app_handle().clone();
     window.run_on_main_thread(move || act(&app)).map_err(|e| e.to_string())
+}
+
+// ── what Mote remembers about time with the owner (M9.5): counts and dates ──────────────────────────
+// Kept here for the page, which checks it field by field; page storage reaches the disk too late.
+
+const MEMORY: &str = "familiarity.json";
+const MAX_MEMORY: usize = 64 * 1024;
+
+fn remembered(app: &AppHandle) -> Option<String> {
+    let file = vault::config_file(app, MEMORY)?;
+    let size = std::fs::metadata(&file).ok()?.len();
+    (size <= MAX_MEMORY as u64).then(|| std::fs::read_to_string(file).ok())?
+}
+
+/// The file goes now; the page forgets too, and starts afresh.
+fn forget(app: &AppHandle) {
+    if let Some(file) = vault::config_file(app, MEMORY) {
+        let _ = std::fs::remove_file(file);
+    }
+    super::command(app, "forget-memory");
+}
+
+#[tauri::command(async)]
+pub fn memory_save(window: WebviewWindow, state: String) -> Result<(), String> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    if window.label() != super::MOTE || state.len() > MAX_MEMORY {
+        return Err("refused".into());
+    }
+    let _one = ONE.lock().map_err(|_| "busy")?;
+    let file = vault::config_file(window.app_handle(), MEMORY).ok_or("no config folder")?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    write_private(&file, state.as_bytes())
+}
+
+#[tauri::command]
+pub fn memory_saved(window: WebviewWindow) -> Option<String> {
+    (window.label() == super::MOTE).then(|| remembered(window.app_handle()))?
 }
 
 #[cfg(test)]

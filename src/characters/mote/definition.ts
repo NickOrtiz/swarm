@@ -58,6 +58,7 @@ export const MOTE: CharacterDefinition = {
       chancePerSecond: 1 / 80,
       description: 'plays with its ball for a moment.',
       drives: { boredom: 0.6, energy: 0.4 },
+      pastime: 'ball',
     },
     {
       // A burst of silly energy: a quick lap around the stage.
@@ -67,6 +68,7 @@ export const MOTE: CharacterDefinition = {
       minIntervalMs: 25_000,
       chancePerSecond: 1 / 60,
       drives: { energy: 0.8, boredom: 0.4 },
+      pastime: 'lively',
     },
     // ── Rare (director request, 2026-12-08). Each is about 1/1500 per idle
     // second: together, roughly one rare moment every five idle minutes.
@@ -76,14 +78,14 @@ export const MOTE: CharacterDefinition = {
     { ...rare('juggle', 5000, 'juggles three of its own dots, then takes a small bow.'), drives: { boredom: 0.6, social: 0.2 } },
     { ...rare('doze', 6500, 'nods off standing up, jolts awake and looks around to check nobody saw.'), drives: { energy: -0.8 } },
     rare('hiccups', 3500, 'gets the hiccups.'),
-    { ...rare('constellation', 4200, 'drifts into a little star, admires it, and lets it go.'), symbol: 'star', drives: { energy: -0.3 } },
+    { ...rare('constellation', 4200, 'drifts into a little star, admires it, and lets it go.'), symbol: 'star', drives: { energy: -0.3 }, pastime: 'calm' },
 
     // ── Proposed gags (COMPANIONSHIP.md item 17, 2026-12-21): rare habits, pending the
     // director's review of how they feel (BEHAVIORS → Proposed).
     { ...rare('failed-jump', 4400, 'eyes something up high, crouches, leaps, hangs straining at the top, drops with a splat, regroups a little embarrassed and gives the spot one last look.'), drives: { energy: 0.6 } },
     { ...rare('hide-peek', 5200, 'glances both ways, ducks out of sight, peeks back up and looks around, ducks again, then pops up with a grin.'), drives: { boredom: 0.3, social: 0.2 } },
-    { ...rare('daydream', 6500, 'slows down and drifts off; a shape slowly forms out of its dots, hangs there and dissolves, and it jolts back to the here and now.'), drives: { energy: -0.6, boredom: 0.3 } },
-    { ...rare('shadow-box', 5000, 'divides into two small boxers who trade jabs, lunge at once, bonk back together, and shake it off.'), drives: { energy: 0.5, boredom: 0.4 } },
+    { ...rare('daydream', 6500, 'slows down and drifts off; a shape slowly forms out of its dots, hangs there and dissolves, and it jolts back to the here and now.'), drives: { energy: -0.6, boredom: 0.3 }, pastime: 'calm' },
+    { ...rare('shadow-box', 5000, 'divides into two small boxers who trade jabs, lunge at once, bonk back together, and shake it off.'), drives: { energy: 0.5, boredom: 0.4 }, pastime: 'lively' },
 
     // ── Seasons and holidays (local calendar; no network) ───────────────────
     seasonal('snowman', 'shape-snowman', 4500, 'stacks itself into a little snowman, then shakes off the snow.', { occasions: ['winter'] }),

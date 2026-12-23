@@ -39,6 +39,8 @@ export interface AutonomyConfig {
   noveltyDecayMs: number;
   fitWeight: number;
   noveltyWeight: number;
+  /** Added for a habit that goes with the character's favourite pastime. */
+  favouriteWeight: number;
   /** Cost of starting an uninterruptible habit right after the owner interacted. */
   interruptCost: number;
   /** Laboratory gain on each drive's influence (1 = as the habits define it). Social stays capped. */
@@ -61,6 +63,7 @@ export const DEFAULT_AUTONOMY: AutonomyConfig = {
   noveltyDecayMs: 10 * 60_000,
   fitWeight: 0.5,
   noveltyWeight: 1,
+  favouriteWeight: 0.3,
   interruptCost: 1,
   driveGain: { energy: 1, boredom: 1, social: 1 },
   sharpness: 1.5,
@@ -81,6 +84,8 @@ export interface HabitScore {
   drive: number;
   novelty: number;
   cost: number;
+  /** Its favourite, if this is that. */
+  favourite?: number;
   score: number;
   /** Selection weight: chance × exp(sharpness × score). 0 when blocked. */
   weight: number;
@@ -128,6 +133,15 @@ export class HabitMemory {
     return this.plays.filter((p) => p.at >= cutoff);
   }
 
+  /** It ran before this session: `at` may be negative. Counts only toward how fresh it feels. */
+  recall(id: string, at: number): void {
+    if (at > (this.lastPlayed.get(id) ?? -Infinity)) this.lastPlayed.set(id, at);
+  }
+
+  all(): ReadonlyMap<string, number> {
+    return this.lastPlayed;
+  }
+
   lastPlayedAt(id: string): number | undefined {
     return this.lastPlayed.get(id);
   }
@@ -170,6 +184,7 @@ export function scoreHabits(
   memory: HabitMemory,
   traits: Record<string, number>,
   config: AutonomyConfig = DEFAULT_AUTONOMY,
+  favourite: string | null = null,
 ): HabitScore[] {
   const recent = memory.recent(now);
   const last = memory.last();
@@ -190,13 +205,14 @@ export function scoreHabits(
     const freshness = lastAt === undefined ? 1 : 1 - Math.exp(-(now - lastAt) / decay);
     const novelty = config.noveltyWeight * (1 + drives.boredom) * freshness;
     const cost = h.interruptible === false ? config.interruptCost * (1 - drives.social) : 0;
-    const score = fit + drive + novelty - cost;
+    const liked = favourite !== null && h.pastime === favourite ? config.favouriteWeight : 0;
+    const score = fit + drive + novelty + liked - cost;
 
     let blocked: HabitScore['blocked'];
     if (others && last?.id === h.id) blocked = 'repeat';
     else if (recent.filter((p) => p.id === h.id).length >= (h.rare ? config.rareMaxPerHour : config.maxPerHour)) blocked = 'hourly cap';
     const weight = blocked ? 0 : h.chancePerSecond * Math.exp(config.sharpness * score);
-    return { id: h.id, fit, drive, novelty, cost, score, weight, ...(blocked ? { blocked } : {}) };
+    return { id: h.id, fit, drive, novelty, cost, ...(liked ? { favourite: liked } : {}), score, weight, ...(blocked ? { blocked } : {}) };
   });
 }
 
@@ -226,6 +242,7 @@ export function explainChoice(choice: HabitScore, drives: Drives): string {
   if (choice.fit > 0) parts.push('it suits the season or weather');
   if (choice.drive > 0.15) parts.push(`it suits its mood (${moodWords(drives)})`);
   else if (choice.drive < -0.15) parts.push(`against its mood (${moodWords(drives)}), but the dice said yes`);
+  if (choice.favourite) parts.push('it goes with its favourite pastime');
   if (choice.cost > 0) parts.push('even though you were just here');
   return parts.length ? parts.join('; ') : 'nothing stood out; a gentle pick';
 }

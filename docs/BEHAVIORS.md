@@ -90,6 +90,14 @@ Approved to build as proposed habits; feel and timing still need director review
 
 A dismissed Mote stays away, with one exception: a reminder the owner set. When it's due, Mote comes out, shows REMINDER with a readable line, and offers Snooze. It never comes out during privacy stop or behind the lock screen. Quiet mode keeps it silent but doesn't hold it back, since the owner asked for it.
 
+### Familiarity (2026-12-22, pending director review)
+
+Rules approved in `COMPANIONSHIP.md` §E. What's new here is how it shows:
+
+- **Back after a while:** called out 8 hours or more after you were last together, Mote holds up HI! ("Good to see you!") once it has woken. It never mentions the gap. Not in quiet mode, not when it came for a reminder, and not when it comes over from your other computer.
+- **A favourite:** playing catch; being tickled, squished and thrown; or being petted. It takes 4 different days, and 2 more than anything else. The habits that go with it come up a little more often: its ball; zoomies and shadow boxing; the daydream and the constellation. Being away never loses it.
+- **After a restart** it doesn't start over with the habits it has just done.
+
 ### News from Claude Code (2026-12-21, pending director review)
 
 DONE! (or "3 DONE") with a check, STUCK with a warning, YOUR TURN with an exclamation mark, each with a readable line. Shown only when Mote is out and free; otherwise it waits. If it has dozed off, it wakes for it.

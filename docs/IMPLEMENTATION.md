@@ -2316,3 +2316,22 @@ Asked for by the director: the menu had grown to ten check marks and settings. T
 **Not verified:** the window on Linux; choosing a notes folder and editing the list from it, by hand.
 
 **Seen once, not explained:** in one run of `travel-check.mjs` a Claude Code update wasn't shown within 12 seconds, with the display on. It hasn't happened again; the check now prints what both sides saw.
+
+## Familiarity, first part (M9.5, 2026-12-22, branch `familiarity`)
+
+- **`src/familiarity/`**: what's kept, and the rules. Pure. Read back field by field: a damaged field starts over on its own, an unknown version starts afresh.
+- **`src/app/familiar.ts`**: turns what happens in the World into those counts. Only when the host asks for it (`remember`): the companion does; the Habitat, the Stage and tests don't.
+- **Habits:** `AmbientHabit.pastime` and `favouriteWeight` (0.3: about one and a half times as likely), shown in "why this habit".
+- **Kept** in `familiarity.json` (mode 0600) by the shell, at most a minute late and whenever Mote is put away.
+- **Settings → What Mote remembers** says all of it in words, with **Forget all of this**.
+
+**Verified on the Mac:** `tests/familiarity.test.ts`; all page and Rust tests; `desktop/travel-check.mjs`: what was remembered survives a restart, Settings shows it, and forgetting empties it.
+
+**Not verified:** a favourite forming over real days, how the greeting feels, and any of this on Linux.
+
+**Limits:**
+- Each computer remembers its own time with you. Put away on one and called on the other hours later, it may greet you although you've just been together.
+- The nest can't be moved yet, so its place isn't kept (item 26).
+- With only one kind of toy, a favourite is a pastime rather than a toy.
+
+**Next:** share it between paired devices. Days are kept as dates, so two lists can be merged without counting a day twice.

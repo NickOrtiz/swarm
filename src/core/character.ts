@@ -90,6 +90,8 @@ export interface AmbientHabit {
   drives?: Partial<Record<DriveId, number>>;
   /** How long until it feels fresh again after playing (default in `DEFAULT_AUTONOMY`). */
   noveltyDecayMs?: number;
+  /** What it goes with (the character's own word): a little likelier once that's a favourite (M9.5). */
+  pastime?: string;
   /** False: costs more to start right after the owner interacted. Interaction still interrupts it. */
   interruptible?: boolean;
 }

@@ -113,6 +113,11 @@ try {
   await a.restart();
   check('after a restart, the pairing and the message are still there', await a.until('mote', `${UNREAD}[0] === 'back up the photos'`));
 
+  const REMEMBERS = 'document.body.innerText.includes("Last with you")';
+  check('what Mote remembers survives the restart, and Settings shows it', await a.until('settings', REMEMBERS, 6000));
+  await a.call('settings_do', { what: 'forget-memory' });
+  check('and is gone when told to forget', await a.until('settings', `document.body.innerText.includes("Nothing yet.") && !${REMEMBERS}`, 4000));
+
   // Quit in the middle of a delivery: it must arrive once, whichever moment that was.
   await b.ev('mote', 'window.__swarmDesktop.command("summon")');
   await b.until('mote', `${PHASE} === 'here'`);
