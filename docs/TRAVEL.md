@@ -57,6 +57,14 @@ It never arrives on a device that is locked, asleep, in quiet mode, in focus or 
 - The system notification still appears on its own computer.
 - A computer that's asleep or switched off can't tell anyone: its reminder comes late, when it wakes.
 
+## What it remembers (director, 2026-12-22)
+
+**One Mote, so it knows you equally well on each computer.** Another setting ("Share what Mote remembers"), off by default, needed on both devices. It covers the counts and dates in `COMPANIONSHIP.md` §E, nothing else.
+
+- **Joined, not copied:** a day counts once even if you were with it on both; what you did on each is added up. Two devices that were apart end up the same whichever speaks first.
+- **Forgetting reaches both.** A device that was off forgets when they next meet, unless sharing was turned off in between.
+- Sent when something changed, at most every 5 seconds, and only while the devices are in touch.
+
 ## How it looks (approved to build; the look needs review)
 
 - **Leaving:** it gathers, then streams up and off the top of the screen in a ribbon of dots. Always the top, never a side: Mote doesn't know where the other device sits, and leaving left for a laptop on the right breaks the illusion. (Director, 2026-12-22.)
@@ -72,7 +80,7 @@ It leaves only once the other device has agreed, and reappears if the arrival is
 
 ## What travels
 
-- **Travels:** Claude Code updates and due reminders, if shared (above); which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. Later, with M9.5: mood and favourites.
+- **Travels:** Claude Code updates and due reminders, if shared (above); which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. With "Share what Mote remembers" on, the counts and dates above.
 - **Never travels:** notes, the clipboard, audio, camera frames, window information.
 - **A message can only be shown.** It never opens, runs or saves anything (`COMPANIONSHIP.md` item 43). Plain text, 500 characters at most.
 

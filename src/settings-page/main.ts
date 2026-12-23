@@ -30,6 +30,8 @@ interface State {
   news: boolean;
   /** Reminders are told wherever Mote is. */
   reminders: boolean;
+  /** What Mote remembers is shared. */
+  memory: boolean;
   stopped: boolean;
   connected: boolean;
   offering: boolean;
@@ -104,6 +106,7 @@ const onBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run
 const ownBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_own', { on: ownBox.checked }); } });
 const newsBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_news', { on: newsBox.checked }); } });
 const remindersBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_reminders', { on: remindersBox.checked }); } });
+const memoryBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_memory', { on: memoryBox.checked }); } });
 const status = h('p', { id: 'travel-status' });
 const myName = h('input', { type: 'text', maxlength: 40, 'aria-label': "This device's name", onchange: () => void run('devices_rename', { id: state!.me.id, name: myName.value }) });
 const list = h('ul');
@@ -130,7 +133,8 @@ async function refresh(): Promise<void> {
   ownBox.checked = s.own;
   newsBox.checked = s.news;
   remindersBox.checked = s.reminders;
-  ownBox.disabled = newsBox.disabled = remindersBox.disabled = !s.on;
+  memoryBox.checked = s.memory;
+  ownBox.disabled = newsBox.disabled = remindersBox.disabled = memoryBox.disabled = !s.on;
   status.textContent = !s.on
     ? 'Off: Mote stays on this device, and listens to nothing.'
     : s.stopped
@@ -198,11 +202,12 @@ else {
       h('div', {}, h('label', { class: 'on' }, ownBox, 'Let it travel on its own'), h('p', {}, 'Once you’ve stepped away from here, to a device you’ve used in the last 10 minutes. Quiet and focus keep it where it is.')),
       h('div', {}, h('label', { class: 'on' }, newsBox, 'Share Claude Code updates'), h('p', {}, 'Mote tells you wherever it is, and says which device. Shares the project folder’s name, never prompts, answers or commands.')),
       h('div', {}, h('label', { class: 'on' }, remindersBox, 'Share reminders'), h('p', {}, 'One that’s due is shown wherever Mote is, instead of calling it back here. Shares its text, once it’s due.')),
+      h('div', {}, h('label', { class: 'on' }, memoryBox, 'Share what Mote remembers'), h('p', {}, 'The counts and dates under “What Mote remembers”, so it knows you equally well on each. Forgetting then forgets on both.')),
       h('div', {}, h('h3', {}, 'This device'), myName),
       h('div', {}, h('h3', {}, 'Paired with'), none, list),
       pairing),
     h('section', {}, h('h2', {}, 'What Mote remembers'),
-      h('p', {}, 'Counts and dates of your time together, on this computer only. They make small differences: a greeting after a while, a favourite game. Brought up to date about once a minute.'),
+      h('p', {}, 'Counts and dates of your time together, and nothing else. They make small differences: a greeting after a while, a favourite game. Brought up to date about once a minute.'),
       memory,
       h('div', { class: 'row' }, forgetMemory)),
     h('section', {}, h('h2', {}, 'Privacy'),

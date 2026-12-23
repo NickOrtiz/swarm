@@ -1,5 +1,5 @@
 import type { ContextEvent, HeldEvent, Machine } from '../perception/context-events';
-import { NewsRelay, parseNewsMessage, parseReminderMessage, parseTravelRequest, placesFrom, ReminderRelay, Traveler, WHY, type Block, type DueReminder, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
+import { MemoryRelay, NewsRelay, parseMemoryMessage, parseNewsMessage, parseReminderMessage, parseTravelRequest, placesFrom, ReminderRelay, Traveler, WHY, type Block, type DueReminder, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
 
 /**
  * The companion's side of travelling between the owner's devices (docs/TRAVEL.md): keeps a `Traveler`
@@ -33,6 +33,8 @@ export interface TravelHostOptions {
   remind?(due: DueReminder[], from: string | null): void;
   /** Reminders of this device that have been shown, here or elsewhere. */
   reminded?(ids: number[]): void;
+  /** What Mote remembers about time with you, to keep the same on each device. */
+  memory?: { state(): string | null; merge(state: string): boolean };
   /** Something keeps it here for now (a running timer). */
   tied?(): boolean;
   /** Travelling on its own at once rather than now and then. */
@@ -45,14 +47,14 @@ interface Device {
 }
 
 /** The shell's message, rebuilt from known fields. */
-export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; name: string; news: boolean; reminders: boolean; devices: Device[]; idleMs: number | null } | null {
+export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; name: string; news: boolean; reminders: boolean; memory: boolean; devices: Device[]; idleMs: number | null } | null {
   const m = raw as Record<string, unknown> | null;
   if (typeof m !== 'object' || m === null || !Array.isArray(m.devices)) return null;
   const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x);
   const devices = (m.devices as Array<Record<string, unknown> | null>).slice(0, 16).flatMap((d) => (d && id(d.id) && typeof d.name === 'string' && d.name && d.name.length <= 80 ? [{ id: d.id, name: d.name }] : []));
   // Only with travelling on its own on; how long since this computer was used.
   const idleMs = m.own === true && typeof m.idle === 'number' && m.idle >= 0 ? m.idle * 1000 : null;
-  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, name: typeof m.name === 'string' ? m.name.slice(0, 80) : '', news: m.news === true, reminders: m.reminders === true, devices, idleMs };
+  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, name: typeof m.name === 'string' ? m.name.slice(0, 80) : '', news: m.news === true, reminders: m.reminders === true, memory: m.memory === true, devices, idleMs };
 }
 
 export class TravelHost {
@@ -65,6 +67,8 @@ export class TravelHost {
   private reminders: ReminderRelay | null = null;
   /** Reminders are told wherever Mote is (this one's setting). */
   private remindsAcross = false;
+  private memories: MemoryRelay | null = null;
+  private sharesMemory = false;
   private locked = false;
   private idleMs: number | null = null;
   private key = '';
@@ -112,9 +116,10 @@ export class TravelHost {
     this.idleMs = s.idleMs;
     this.devices = s.devices;
     this.me = { id: s.me ?? '', name: s.name };
-    if (s.news !== this.shares || s.reminders !== this.remindsAcross) {
+    if (s.news !== this.shares || s.reminders !== this.remindsAcross || s.memory !== this.sharesMemory) {
       this.shares = s.news;
       this.remindsAcross = s.reminders;
+      this.sharesMemory = s.memory;
       this.traveler?.changed();
     }
     const key = s.on && s.devices.length ? [s.me, ...s.devices.map((d) => d.id).sort()].join() : '';
@@ -127,6 +132,7 @@ export class TravelHost {
     else this.endRelay(now);
     // Off: the shell keeps what wasn't shown, and shows it here.
     this.reminders = this.remindsAcross && this.traveler ? (this.reminders ?? this.startReminders()) : null;
+    this.memories = this.sharesMemory && this.traveler ? (this.memories ?? this.startMemories()) : null;
     this.tick(now);
   }
 
@@ -136,6 +142,7 @@ export class TravelHost {
     t.update(now);
     this.relay?.update(now);
     this.reminders?.update(now);
+    this.memories?.update(now);
     const blocked = this.blocked();
     if (blocked !== this.wasBlocked) {
       this.wasBlocked = blocked;
@@ -155,8 +162,10 @@ export class TravelHost {
     const known = this.devices.some((d) => d.id === from);
     const news = parseNewsMessage(m);
     const reminder = news ? null : parseReminderMessage(m);
+    const memory = news || reminder ? null : parseMemoryMessage(m);
     if (news) known && this.relay?.receive(from, news, now);
     else if (reminder) known && this.reminders?.receive(from, reminder);
+    else if (memory) known && this.memories?.receive(from, memory, now);
     else this.traveler.receive(from, m);
   }
 
@@ -209,6 +218,7 @@ export class TravelHost {
     this.traveler = null;
     this.relay = null;
     this.reminders = null;
+    this.memories = null;
     this.key = '';
   }
 
@@ -243,6 +253,16 @@ export class TravelHost {
       elsewhere: () => (this.traveler?.elsewhere('news').length ?? 0) > 0,
       seekOwner: () => this.traveler?.seekOwner('news') ?? false,
       show: ({ device, age, ...e }) => this.o.news(e, this.machine(device), age),
+    });
+  }
+
+  private startMemories(): MemoryRelay {
+    return new MemoryRelay({
+      newId: () => this.o.newId(),
+      send: (to, m) => this.o.send(to, JSON.stringify(m)),
+      sharing: () => this.traveler?.sharingMemory() ?? [],
+      state: () => this.o.memory?.state() ?? null,
+      merge: (state) => this.o.memory?.merge(state) ?? false,
     });
   }
 
@@ -312,6 +332,7 @@ export class TravelHost {
       idle: () => this.idleMs,
       news: () => this.shares,
       reminders: () => this.remindsAcross,
+      memory: () => this.sharesMemory,
       tied: () => this.o.tied?.() ?? false,
       ...(this.o.quick ? { own: QUICK } : {}),
       restore: this.saved,

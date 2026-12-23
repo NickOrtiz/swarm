@@ -64,6 +64,8 @@ export interface TravelerOptions {
   news?(): boolean;
   /** This device shows reminders set on the others. */
   reminders?(): boolean;
+  /** This device shares what the character remembers. */
+  memory?(): boolean;
   /** 0 to 1, for when it feels like going. */
   random?(): number;
   /** Other timings, for trying it out. */
@@ -94,6 +96,7 @@ interface Peer {
   welcome: boolean;
   news: boolean;
   reminders: boolean;
+  memory: boolean;
 }
 
 interface Trip {
@@ -130,7 +133,7 @@ export class Traveler {
   private moodAt = 0;
 
   constructor(private readonly o: TravelerOptions) {
-    for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null, welcome: false, news: false, reminders: false });
+    for (const p of o.peers) this.peers.set(p, { heard: -Infinity, here: false, at: 0, blocked: null, welcome: false, news: false, reminders: false, memory: false });
     if (o.here) this.phase_ = 'here';
     this.dismissed = o.dismissed ?? false;
     const s = parseSaved(o.restore);
@@ -284,7 +287,7 @@ export class Traveler {
     if ('at' in m) this.newest = Math.max(this.newest, m.at);
     switch (m.t) {
       case 'hello': {
-        Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked, welcome: m.welcome, news: m.news, reminders: m.reminders });
+        Object.assign(peer, { here: m.here, at: m.at, blocked: m.blocked, welcome: m.welcome, news: m.news, reminders: m.reminders, memory: m.memory });
         if (back) this.hello(); // it may not know about this device yet either
         if (trip && this.phase_ === 'sent' && m.arrived === trip.id) return this.delivered(trip);
         if (!m.here) return;
@@ -407,6 +410,11 @@ export class Traveler {
     return [...this.peers].find(([, p]) => this.inTouch(p) && p.here && p.reminders && !unseen.includes(p.blocked))?.[0] ?? null;
   }
 
+  /** Devices in touch that share what the character remembers, wherever it is. */
+  sharingMemory(): string[] {
+    return [...this.peers].filter(([, p]) => this.inTouch(p) && p.memory).map(([id]) => id);
+  }
+
   /** The owner is known to be using this device: only with travelling on its own on. */
   get attended(): boolean {
     const idle = this.o.idle?.() ?? null;
@@ -500,7 +508,7 @@ export class Traveler {
     this.helloAt = this.now;
     const idle = this.o.idle?.() ?? null;
     const welcome = idle !== null && idle < this.own.recentMs;
-    for (const p of this.peers.keys()) this.send(p, { v: 1, t: 'hello', here: this.here, at: this.at, blocked: this.cantCome(), arrived: this.lastArrived, welcome, news: this.o.news?.() ?? false, reminders: this.o.reminders?.() ?? false });
+    for (const p of this.peers.keys()) this.send(p, { v: 1, t: 'hello', here: this.here, at: this.at, blocked: this.cantCome(), arrived: this.lastArrived, welcome, news: this.o.news?.() ?? false, reminders: this.o.reminders?.() ?? false, memory: this.o.memory?.() ?? false });
   }
 
   private send(to: string, m: TravelMessage): void {

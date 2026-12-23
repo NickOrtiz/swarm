@@ -2335,3 +2335,19 @@ Asked for by the director: the menu had grown to ten check marks and settings. T
 - With only one kind of toy, a favourite is a pastime rather than a toy.
 
 **Next:** share it between paired devices. Days are kept as dates, so two lists can be merged without counting a day twice.
+
+## Familiarity, second part: shared between devices (2026-12-22, branch `familiarity-across`)
+
+Rules in `TRAVEL.md`, "What it remembers".
+
+- **`src/travel/memory.ts`** (`MemoryRelay`): sends a text when it changed, until confirmed, and merges what arrives. It doesn't know what the text says.
+- **`merge`** in `src/familiarity/`: the same result in either order and however often. For that, days are now kept as dates (the latest 60, and a count of earlier ones), and interactions per device, under a random name.
+- **Forgetting** is a time, not an absence: whatever is older loses, so another device can't bring it back.
+- **Stored as version 2.** Version 1 is read and carried over.
+- Another device's text is rebuilt field by field, and nothing in it may be later than now: a wrong clock there can't put off a greeting here.
+
+**Verified on the Mac:** `tests/familiarity.test.ts`, with 150 random histories on two devices; `tests/travel-host.test.ts` (both must share; no chatter once they agree; catching up after time apart); `desktop/travel-check.mjs`: forgotten on one real copy and gone from the other, time on one counted on the other.
+
+**Not verified:** the Mac and the Arch laptop.
+
+**Limits:** if two devices were each used for more than 60 days before being joined, the days before those are not added up: the larger count is kept.

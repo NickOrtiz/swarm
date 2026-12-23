@@ -40,7 +40,7 @@
 | Your other devices (`TRAVEL.md`) | Only with "Let Mote travel between my devices" on (Settings → Your devices) | Over Tailscale, and only devices you paired with a code. Says where Mote is, and carries messages you give it. What arrives can only move Mote or show text |
 | Claude Code updates between your devices | Only with "Share Claude Code updates" on, on both (Settings → Your devices) | What happened, the project folder's name, which device and when. Never prompts, answers or commands |
 | How long since you used this computer | Only with "Let it travel on its own" on (Settings → Your devices) | The time since the last key or pointer movement, never which. Your other devices hear only "used recently" or not |
-| Time spent with you (`COMPANIONSHIP.md` §E) | While Mote is out | Counts and dates: when you were last together, how many days, on which days you played what, when each habit last ran. Kept on this computer. Never what you said, typed or had open. Settings shows it and can forget it |
+| Time spent with you (`COMPANIONSHIP.md` §E) | While Mote is out | Counts and dates: when you were last together, how many days, on which days you played what, when each habit last ran. Kept on this computer, and on your paired ones only with "Share what Mote remembers" on, on both. Never what you said, typed or had open. Settings shows it and can forget it |
 | Microphone and speech | Only with "Answer to its name" on, while Mote is out | On-device; nothing kept |
 | Window rectangles | Only with perching on, while Mote is out | Positions only, no titles or app names |
 | Cursor position | While Mote is out | For click-through; not kept |

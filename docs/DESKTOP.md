@@ -44,6 +44,8 @@ The window shows what's true now, also when something was changed with a key or 
 
 6. Optional, on both: **Share reminders**. One that's due is shown where Mote is. To have Mote bring it to you, turn on step 4 as well.
 
+7. Optional, on both: **Share what Mote remembers**. The counts and dates listed in Settings become the same on each. **Forget all of this** then forgets on both.
+
 Then summon Mote on either one, or say "go to the laptop" or "tell the laptop: back up the photos". A firewall on Linux has to let the Tailscale interface through (port 46683).
 
 **Check it with two copies on one computer:** `(cd desktop/src-tauri && cargo build) && node desktop/travel-check.mjs`, with `pnpm dev` running and Tailscale on. Development builds only; throwaway settings.

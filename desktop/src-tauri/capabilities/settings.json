@@ -3,5 +3,5 @@
   "description": "The Settings window may show and change the owner's settings by name (src/settings.rs), choose or forget the notes folder and open the list of things Mote can open, show what Mote can access, and show, pair, rename and forget the owner's other devices, and turn travelling between them on or off (src/link.rs). It sees names and a one-time pairing code, never a key.",
   "windows": ["settings"],
   "remote": { "urls": ["http://127.0.0.1:5173/*", "http://localhost:5173/*"] },
-  "permissions": ["core:default", "allow-devices-state", "allow-devices-on", "allow-devices-own", "allow-devices-news", "allow-devices-reminders", "allow-devices-code", "allow-devices-ask", "allow-devices-rename", "allow-devices-forget", "allow-settings-state", "allow-settings-set", "allow-settings-do"]
+  "permissions": ["core:default", "allow-devices-state", "allow-devices-on", "allow-devices-own", "allow-devices-news", "allow-devices-reminders", "allow-devices-memory", "allow-devices-code", "allow-devices-ask", "allow-devices-rename", "allow-devices-forget", "allow-settings-state", "allow-settings-set", "allow-settings-do"]
 }
