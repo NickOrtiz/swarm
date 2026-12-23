@@ -33,6 +33,8 @@ This is M9.1's first build (`COMPANIONSHIP.md` §F; shell chosen in the spike, `
 
 4. Optional, on both: **Let it travel on its own**. Now and then it follows you to the computer you're using.
 
+5. Optional, on both: **Share Claude Code updates**. Mote tells you wherever it is, and says which computer. Each one also needs "Tell me when Claude Code is done" in its menu, and its hooks set up.
+
 Then summon Mote on either one, or say "go to the laptop" or "tell the laptop: back up the photos". A firewall on Linux has to let the Tailscale interface through (port 46683).
 
 **Check it with two copies on one computer:** `(cd desktop/src-tauri && cargo build) && node desktop/travel-check.mjs`, with `pnpm dev` running and Tailscale on. Development builds only; throwaway settings.

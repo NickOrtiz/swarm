@@ -26,7 +26,7 @@ class App {
   start() {
     this.asked = 0;
     this.answers = new Map();
-    this.app = spawn(BIN, [], { env: { ...process.env, MOTE_DRIVE: '1', MOTE_QUERY: '&awake&wander=0&travel=quick', MOTE_VAULT_CONFIG: join(this.dir, 'vault') }, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.app = spawn(BIN, [], { env: { ...process.env, MOTE_DRIVE: '1', MOTE_QUERY: '&awake&wander=0&travel=quick&ears=0', MOTE_VAULT_CONFIG: join(this.dir, 'vault') }, stdio: ['pipe', 'pipe', 'pipe'] });
     createInterface({ input: this.app.stdout }).on('line', (l) => {
       const m = /^DRIVE (\d+) (.*)$/.exec(l);
       if (m) this.answers.get(Number(m[1]))?.(m[2]);
@@ -83,7 +83,7 @@ try {
   await a.ev('mote', 'window.__swarmDesktop.command("summon")');
   check('Mote comes out on the desk', await a.until('mote', HERE));
   const SHOWN = `[...document.querySelectorAll('.solid')].filter((e) => !e.closest('[hidden]') && getComputedStyle(e).display !== 'none').length`;
-  check('with nothing around it', (await a.ev('mote', SHOWN)) === 0);
+  check('with nothing around it', (await a.ev('mote', SHOWN)) === 0, String(await a.ev('mote', SHOWN.replace(').length', ').map((e) => e.className + ": " + e.innerText).join(" | ")'))));
   await a.ev('mote', 'window.__swarmDesktop.command("buttons-on")');
   check('the buttons open when asked', (await a.ev('mote', SHOWN)) === 1);
   await a.ev('mote', 'window.__swarmDesktop.command("buttons-off")');
@@ -115,8 +115,15 @@ try {
   check('a message caught by a quit still arrives, once', await a.until('mote', `${UNREAD}.filter((t) => t === 'buy milk').length === 1`, 25_000), JSON.stringify(await a.ev('mote', UNREAD)));
   await a.ev('mote', 'window.__swarmDesktop.command("summon")');
   await a.until('mote', HERE);
-  // On its own (?travel=quick: within seconds).
   await a.ev('mote', `document.querySelector('.brought button').click()`);
+  // Claude Code finishes on the laptop while Mote is on the desk.
+  for (const x of apps) await x.call('devices_news', { on: true });
+  await b.until('devices', '!document.body.innerText.includes("not in touch")', 6000);
+  await sleep(4500); // the next hello says so
+  const CLAUDE = (type, session) => `window.__swarmDesktop.contextEvent({ source: 'claude-code', type: '${type}', session: '${session}', project: 'SWARM' })`;
+  await b.ev('mote', CLAUDE('completed', 's1'));
+  check('Claude Code done on the laptop: told on the desk, and which machine', await a.until('mote', `document.querySelector('.reply:not([hidden])')?.innerText.includes('Claude Code is done in SWARM on the Laptop.')`, 12_000));
+  // On its own (?travel=quick: within seconds).
   await sleep(6000);
   check('with the setting off, it stays put', (await a.ev('mote', HERE)) === true);
   for (const x of apps) await x.call('devices_own', { on: true });

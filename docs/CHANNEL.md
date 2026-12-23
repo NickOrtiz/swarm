@@ -18,6 +18,7 @@ How other programs on the same computer reach the Mote app: the `mote` command, 
 - **A token** (`channel-token` beside the socket, mode 0600) is required.
 - Refused while "Tell me when Claude Code is done" is off, and during privacy stop.
 - `type` is one of `started`, `completed`, `failed`, `attention`, `approval` (`COMPANIONSHIP.md` item 41). `source` must be one the app knows. The app sets the time itself and rebuilds the message from these fields only.
+- With "Share Claude Code updates" on, the app may pass an event to a paired device, over the signed connection and never through this socket (`TRAVEL.md`).
 - **An event can only make Mote show a sign.** It never runs, opens, saves or approves anything (item 43).
 
 ## Commands: Mote's own controls (Linux)

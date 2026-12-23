@@ -772,6 +772,10 @@ function presentPose(ctx: PerformanceContext): Pose {
     const amt = envelope(p, 0.1, 0.2, 0.85, 0.97);
     return facePosture({ ...said, smile: amt, face: sym }, sym, ctx.elapsed, amt);
   }
+  if (fig && ctx.intent.detail) {
+    // Two signs: put the first down, hold up the second.
+    return p < 0.5 ? { ...said, sign: envelope(p, 0.06, 0.14, 0.42, 0.5), signText: fig } : { ...said, sign: envelope(p, 0.5, 0.58, 0.88, 0.97), signText: ctx.intent.detail };
+  }
   return { ...said, sign: fig ? envelope(p, 0.08, 0.2, 0.86, 0.97) : 0, signText: fig ?? '' };
 }
 

@@ -801,13 +801,14 @@ export class CharacterRuntime {
         const r = extra.result!;
         const kind: IntentKind = r.tone === 'uncertain' || r.tone === 'error' ? 'uncertain' : 'present';
         // A ritual flourish gets extra time for its build-up before the reveal.
-        const ms = Math.min(t.presentMaxMs, t.presentBaseMs + r.message.length * t.presentPerCharMs) + (r.flourish ? 1800 : 0);
+        const ms = Math.min(t.presentMaxMs, t.presentBaseMs + r.message.length * t.presentPerCharMs) + (r.flourish ? 1800 : 0) + (r.detail ? t.presentBaseMs : 0);
         return {
           ...base(kind, r.tone === 'greeting' ? 0.8 : 0.6),
           durationMs: Math.round(ms * scale),
           message: r.message,
           variant: r.flourish ?? r.tone,
           ...(r.caption ? { caption: r.caption } : {}),
+          ...(r.detail ? { detail: r.detail } : {}),
           ...(r.symbol ? { symbol: r.symbol } : {}),
           ...(r.verdict ? { verdict: r.verdict } : {}),
         };

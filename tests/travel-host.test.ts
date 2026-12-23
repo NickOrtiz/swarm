@@ -11,7 +11,7 @@ async function two() {
   let n = 0;
   const queue: Array<[string, string, string]> = [];
   const make = (me: string, other: { id: string; name: string }) => {
-    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false };
+    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, idle: null as number | null, told: [] as string[] };
     const host = new TravelHost({
       send: (to, m) => void queue.push([to, me, m]),
       save: async (s) => {
@@ -23,6 +23,7 @@ async function two() {
       blocked: () => d.blocked,
       busy: () => d.busy,
       here: () => d.here,
+      news: (e, machine) => void d.told.push(`${e.type} ${e.project} ${machine ? `${machine.name}${machine.here ? ' (here)' : ''}` : '-'}`),
       on: (e) => {
         d.events.push(e);
         if (e.type === 'arrive' || e.type === 'back') d.here = true;
@@ -30,7 +31,7 @@ async function two() {
       },
     });
     host.ready(null);
-    const state = () => host.state({ on: d.on, locked: d.locked, me, devices: [other] }, now);
+    const state = () => host.state({ on: d.on, locked: d.locked, me, name: other.name === 'Mac' ? 'Linux laptop' : 'Mac', news: d.shares, own: d.idle !== null, idle: d.idle, devices: [other] }, now);
     return Object.assign(d, { host, state });
   };
   const a = make(A, { id: B, name: 'Linux laptop' });
@@ -45,7 +46,7 @@ async function two() {
     }
   };
   await run(2000);
-  return { a, b, run, summon: (d: typeof a) => d.host.summon(now) };
+  return { a, b, run, now: () => now, summon: (d: typeof a) => d.host.summon(now) };
 }
 
 describe('travelling, in the companion', () => {
@@ -129,6 +130,51 @@ describe('travelling, in the companion', () => {
     const { a } = await two();
     for (const m of ['{', 'null', 7, '{"v":1,"t":"depart"}']) a.host.message(B, m, 0);
     expect(a.events).toEqual([]);
+  });
+
+  it('Claude Code updates: told where Mote is, only when both devices share them', async () => {
+    const claude = (d: { host: TravelHost }, type: 'completed' | 'approval', session = 's1') => d.host.event({ source: 'claude-code', type, session, project: 'SWARM' }, now());
+    const { a, b, run, now, summon } = await two();
+    summon(b);
+    await run(3000);
+    claude(a, 'completed');
+    expect(a.told).toEqual(['completed SWARM -']); // not shared: here, as always
+    a.shares = true;
+    await run(6000);
+    claude(a, 'completed', 's2');
+    await run(6000);
+    expect(b.told).toEqual([]); // the other one isn't sharing: kept, until Mote is here
+    b.shares = true;
+    await run(6000);
+    expect(b.told).toEqual(['completed SWARM Mac']);
+    expect(a.told).toHaveLength(1);
+    claude(b, 'completed', 's3');
+    await run(3000);
+    expect(b.told.at(-1)).toBe('completed SWARM Linux laptop (here)');
+    // Sharing off with something waiting: told here after all.
+    b.on = false;
+    await run(20_000);
+    claude(a, 'approval', 's4');
+    a.shares = false;
+    await run(2000);
+    expect(a.told.at(-1)).toBe('approval SWARM Mac (here)');
+  });
+
+  it('what needs you brings Mote to you; what is done waits', async () => {
+    const { a, b, run, now, summon } = await two();
+    a.shares = b.shares = true;
+    summon(a);
+    a.idle = 300;
+    b.idle = 0;
+    await run(6000);
+    a.host.event({ source: 'claude-code', type: 'completed', session: 's1', project: 'SWARM' }, now());
+    await run(10_000);
+    expect([a.here, a.told, b.told]).toEqual([true, [], []]);
+    a.host.event({ source: 'claude-code', type: 'approval', session: 's2', project: 'blog' }, now());
+    await run(12_000);
+    expect([a.here, b.here]).toEqual([false, true]);
+    expect(a.told).toEqual([]);
+    expect(b.told.sort()).toEqual(['approval blog Mac', 'completed SWARM Mac']);
   });
 
   it('device names: the whole name, or a word only one of them has', () => {

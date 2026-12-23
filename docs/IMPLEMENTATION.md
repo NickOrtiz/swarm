@@ -2272,3 +2272,18 @@ Two desktop apps can now share one Mote over Tailscale. Off by default.
 **Verified on the Mac:** `tests/travel-own.test.ts`; `desktop/travel-check.mjs`, now with a start that shows only Mote, the buttons, and trips there and back on its own.
 
 **Not verified:** the real timings, over real days; `idle.rs` on Hyprland (its Wayland code compiles, but hasn't run there).
+
+## Travel T2, part 4: Claude Code updates across devices (2026-12-22, branch `claude-news-across`)
+
+Rules in `TRAVEL.md`, "Claude Code updates".
+
+- **`src/travel/news.ts`** (`NewsRelay`): holds a device's news until Mote is somewhere it can be told, sends it there, and lets go only once it's confirmed. Pure logic, like `Traveler`. Short turns are still not announced; the device they ran on decides that.
+- **A second sign:** `RequestResult.detail` and `ExpressionIntent.detail`, any character may use it. Mote shows the caption, then the detail, about 2 seconds each. Device names are shortened to fit 12 characters ("Nick's old MacBook Pro" → `MACBOOK PRO`).
+- News Mote was holding (quiet mode, or put away) goes with it when it leaves.
+- `?ears=0`: test copies never open the microphone. "Answer to its name" may be on in the development profile, and `travel-check.mjs` was starting it.
+
+**Verified on the Mac:** `tests/news.test.ts` (lost and repeated messages, Mote moving meanwhile, newer news replacing older); `desktop/travel-check.mjs`: an update from one real copy told on the other, naming the machine.
+
+**Not verified:** real Claude Code sessions on two computers; a request bringing Mote over, in the real app (covered in tests only).
+
+**Limits:** if the confirmation is lost and Mote moves within seconds, the same news may be told twice. Waiting news is not kept when the app quits, or after a privacy stop.

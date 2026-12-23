@@ -10,6 +10,8 @@ interface State {
   on: boolean;
   /** Travelling on its own. */
   own: boolean;
+  /** Claude Code updates are shared. */
+  news: boolean;
   stopped: boolean;
   connected: boolean;
   offering: boolean;
@@ -38,6 +40,7 @@ async function run<T>(command: string, args?: Record<string, unknown>): Promise<
 
 const onBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_on', { on: onBox.checked }); } });
 const ownBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_own', { on: ownBox.checked }); } });
+const newsBox = h('input', { type: 'checkbox', onchange: () => { say(''); void run('devices_news', { on: newsBox.checked }); } });
 const status = h('p');
 const myName = h('input', { type: 'text', maxlength: 40, 'aria-label': "This device's name", onchange: () => void run('devices_rename', { id: state!.me.id, name: myName.value }) });
 const list = h('ul');
@@ -61,7 +64,8 @@ async function refresh(): Promise<void> {
   const s = state;
   onBox.checked = s.on;
   ownBox.checked = s.own;
-  ownBox.disabled = !s.on;
+  newsBox.checked = s.news;
+  ownBox.disabled = newsBox.disabled = !s.on;
   status.textContent = !s.on
     ? 'Off: Mote stays on this device, and listens to nothing.'
     : s.stopped
@@ -108,6 +112,7 @@ else {
     h('header', {}, h('h1', {}, 'Devices'), h('p', {}, 'Mote can move between your devices and carry messages you give it: “go to the laptop”, “tell the laptop: back up the photos”.')),
     h('div', {}, h('label', { class: 'on' }, onBox, 'Let Mote travel between my devices'), status),
     h('div', {}, h('label', { class: 'on' }, ownBox, 'Let it travel on its own'), h('p', {}, 'Now and then, once you’ve stepped away from here, to a device you’ve used in the last 10 minutes. Turn it on there too. Quiet and focus keep it where it is.')),
+    h('div', {}, h('label', { class: 'on' }, newsBox, 'Share Claude Code updates'), h('p', {}, 'Mote tells you wherever it is, and says which device. Shares the project folder’s name, never prompts, answers or commands. Turn it on there too; each device also needs “Tell me when Claude Code is done” in its menu.')),
     message,
     h('section', {}, h('h2', {}, 'This device'), myName),
     h('section', {}, h('h2', {}, 'Paired with'), none, list),

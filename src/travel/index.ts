@@ -1,4 +1,5 @@
 export * from './messages';
+export * from './news';
 export * from './phrases';
 export * from './sim-network';
 export * from './traveler';
