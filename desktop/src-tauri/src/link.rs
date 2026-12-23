@@ -40,6 +40,8 @@ static ON: AtomicBool = AtomicBool::new(false);
 static OWN: AtomicBool = AtomicBool::new(false);
 /// And this one: Claude Code's updates are shared between the devices.
 static NEWS: AtomicBool = AtomicBool::new(false);
+/// Reminders are told wherever Mote is.
+static REMINDERS: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static TICKING: AtomicBool = AtomicBool::new(false);
 static PAIRED: Mutex<Option<Devices>> = Mutex::new(None);
@@ -193,6 +195,7 @@ fn page_state() -> Value {
         "own": OWN.load(Ordering::Relaxed),
         "idle": if open && OWN.load(Ordering::Relaxed) { idle::seconds() } else { None },
         "news": NEWS.load(Ordering::Relaxed),
+        "reminders": REMINDERS.load(Ordering::Relaxed),
         "me": d.map(|d| d.me().id.clone()),
         "name": d.map(|d| d.me().name.clone()),
         "devices": d.map(|d| d.paired().map(|p| json!({ "id": p.id, "name": p.name })).collect::<Vec<_>>()).unwrap_or_default(),
@@ -230,6 +233,7 @@ fn start_ticking(app: &AppHandle) {
 
 const OWN_MARK: &str = "devices-own";
 const NEWS_MARK: &str = "devices-news";
+const REMINDERS_MARK: &str = "devices-reminders";
 
 /// Turn it on or off, and remember that.
 fn set(app: &AppHandle, on: bool) -> Result<(), String> {
@@ -259,7 +263,7 @@ fn load(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn restore(app: &AppHandle) {
-    for (setting, mark) in [(&OWN, OWN_MARK), (&NEWS, NEWS_MARK)] {
+    for (setting, mark) in [(&OWN, OWN_MARK), (&NEWS, NEWS_MARK), (&REMINDERS, REMINDERS_MARK)] {
         setting.store(vault::config_file(app, mark).is_some_and(|p| p.exists()), Ordering::Relaxed);
     }
     if vault::config_file(app, "devices-on").is_some_and(|p| p.exists()) {
@@ -302,6 +306,18 @@ pub fn follow(app: &AppHandle, stopped: bool) {
 
 pub fn report_news() -> &'static str {
     if ON.load(Ordering::Relaxed) && NEWS.load(Ordering::Relaxed) { "shared" } else { "off" }
+}
+
+/// Reminders due here may be told on another device: it's on, connected, and there is one.
+pub fn shares_reminders() -> bool {
+    ON.load(Ordering::Relaxed)
+        && REMINDERS.load(Ordering::Relaxed)
+        && OPEN.lock().is_ok_and(|o| o.is_some())
+        && PAIRED.lock().is_ok_and(|p| p.as_ref().is_some_and(|d| d.paired().next().is_some()))
+}
+
+pub fn report_reminders() -> &'static str {
+    if ON.load(Ordering::Relaxed) && REMINDERS.load(Ordering::Relaxed) { "shared" } else { "off" }
 }
 
 /// Whether how long ago this computer was used is being looked at.
@@ -401,6 +417,7 @@ pub fn devices_state(window: WebviewWindow) -> Result<Value, String> {
         "on": ON.load(Ordering::Relaxed),
         "own": OWN.load(Ordering::Relaxed),
         "news": NEWS.load(Ordering::Relaxed),
+        "reminders": REMINDERS.load(Ordering::Relaxed),
         "stopped": STOPPED.load(Ordering::Relaxed),
         "connected": connected,
         "offering": offering,
@@ -425,6 +442,12 @@ pub fn devices_own(window: WebviewWindow, on: bool) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn devices_news(window: WebviewWindow, on: bool) -> Result<(), String> {
     choose(&window, &NEWS, NEWS_MARK, on)
+}
+
+/// Are reminders set here told wherever Mote is, and the other devices' reminders here?
+#[tauri::command(async)]
+pub fn devices_reminders(window: WebviewWindow, on: bool) -> Result<(), String> {
+    choose(&window, &REMINDERS, REMINDERS_MARK, on)
 }
 
 /// One of the settings above, remembered as a file that's there or not.

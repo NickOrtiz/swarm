@@ -31,6 +31,7 @@ fn main() {
             "devices_on",
             "devices_own",
             "devices_news",
+            "devices_reminders",
             "devices_code",
             "devices_ask",
             "devices_rename",

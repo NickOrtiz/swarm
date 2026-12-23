@@ -11,7 +11,7 @@ async function two() {
   let n = 0;
   const queue: Array<[string, string, string]> = [];
   const make = (me: string, other: { id: string; name: string }) => {
-    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, idle: null as number | null, told: [] as string[] };
+    const d = { here: false, blocked: null as Block | null, busy: false, locked: false, on: true, events: [] as TravelEvent[], disk: null as string | null, fails: false, shares: false, reminders: false, idle: null as number | null, told: [] as string[], reminded: [] as number[] };
     const host = new TravelHost({
       send: (to, m) => void queue.push([to, me, m]),
       save: async (s) => {
@@ -24,6 +24,9 @@ async function two() {
       busy: () => d.busy,
       here: () => d.here,
       news: (e, machine) => void d.told.push(`${e.type} ${e.project} ${machine ? `${machine.name}${machine.here ? ' (here)' : ''}` : '-'}`),
+      comeOut: () => host.summon(now),
+      remind: (due, from) => void d.told.push(...due.map((r) => `${r.text} (${from ?? 'here'})`)),
+      reminded: (ids) => void d.reminded.push(...ids),
       on: (e) => {
         d.events.push(e);
         if (e.type === 'arrive' || e.type === 'back') d.here = true;
@@ -31,7 +34,7 @@ async function two() {
       },
     });
     host.ready(null);
-    const state = () => host.state({ on: d.on, locked: d.locked, me, name: other.name === 'Mac' ? 'Linux laptop' : 'Mac', news: d.shares, own: d.idle !== null, idle: d.idle, devices: [other] }, now);
+    const state = () => host.state({ on: d.on, locked: d.locked, me, name: other.name === 'Mac' ? 'Linux laptop' : 'Mac', news: d.shares, reminders: d.reminders, own: d.idle !== null, idle: d.idle, devices: [other] }, now);
     return Object.assign(d, { host, state });
   };
   const a = make(A, { id: B, name: 'Linux laptop' });
@@ -175,6 +178,42 @@ describe('travelling, in the companion', () => {
     expect([a.here, b.here]).toEqual([false, true]);
     expect(a.told).toEqual([]);
     expect(b.told.sort()).toEqual(['approval blog Mac', 'completed SWARM Mac']);
+  });
+
+  it('a reminder is told where Mote is, only when both devices share them; you being here calls Mote back', async () => {
+    const { a, b, run, now, summon } = await two();
+    const due = (id: number, text: string) => a.host.remindersDue([{ id, at: now(), text }], now());
+    summon(b);
+    a.reminders = b.reminders = true;
+    await run(6000);
+    due(1, 'stretch');
+    await run(3000);
+    expect([a.told, b.told, a.reminded, b.here]).toEqual([[], ['stretch (Mac)'], [1], true]);
+    b.reminders = false;
+    await run(6000);
+    due(2, 'tea');
+    await run(4000);
+    expect([a.told, b.told.length, a.reminded, a.here, b.here]).toEqual([['tea (here)'], 1, [1, 2], true, false]);
+    b.reminders = true;
+    summon(b);
+    a.idle = 5;
+    await run(6000);
+    due(3, 'call');
+    await run(4000);
+    expect([a.told.at(-1), a.here]).toEqual(['call (here)', true]);
+  });
+
+  it('a reminder on a computer you left goes to you, with Mote, even with its screen locked', async () => {
+    const { a, b, run, now, summon } = await two();
+    a.reminders = b.reminders = true;
+    summon(a);
+    a.idle = 300;
+    b.idle = 0;
+    a.locked = true;
+    await run(6000);
+    a.host.remindersDue([{ id: 1, at: now(), text: 'stretch' }], now());
+    await run(8000);
+    expect([a.here, b.here, a.told, b.told, a.reminded]).toEqual([false, true, [], ['stretch (Mac)'], [1]]);
   });
 
   it('device names: the whole name, or a word only one of them has', () => {

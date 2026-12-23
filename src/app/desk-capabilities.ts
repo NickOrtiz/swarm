@@ -35,7 +35,7 @@ export function pick<T>(all: readonly T[], label: (t: T) => string, said: string
 }
 
 /** Adds them to the registry. Returns what the host calls when reminders come due. */
-export function addDeskCapabilities(all: Capabilities, host: DeskHost | null, clock: () => Date): { due(shown: Reminder[]): Outcome } {
+export function addDeskCapabilities(all: Capabilities, host: DeskHost | null, clock: () => Date): { due(shown: Reminder[], from?: string): Outcome } {
   const unavailable = () => (host ? null : NEEDS_APP);
   const always = () => true as const;
   let lastSet: number | null = null;
@@ -148,11 +148,11 @@ export function addDeskCapabilities(all: Capabilities, host: DeskHost | null, cl
     });
 
   return {
-    due(shown) {
+    due(shown, from) {
       lastShown = [...shown]; // our own copy: snoozing adds reminders while going through these
       const now = clock();
       const late = (r: Reminder) => (now.getTime() - r.at > 2 * 60_000 ? ` (it was due ${describeWhen(new Date(r.at), now)})` : '');
-      return { ok: true, message: `${shown.length === 1 ? 'Reminder' : plural(shown.length, 'reminder')}: ${shown.map((r) => r.text + late(r)).join('; ')}`.slice(0, 2000), followUps: [{ label: 'Snooze 10 min', prompt: 'snooze' }] };
+      return { ok: true, message: `${shown.length === 1 ? 'Reminder' : plural(shown.length, 'reminder')}: ${shown.map((r) => r.text + late(r)).join('; ')}`.slice(0, 1900) + (from ? ` (set on the ${from})` : ''), followUps: [{ label: 'Snooze 10 min', prompt: 'snooze' }] };
     },
   };
 }

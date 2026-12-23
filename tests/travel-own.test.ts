@@ -128,7 +128,7 @@ describe('travelling on its own', () => {
   it('tells others only "used recently" or not; an older version says nothing and is left alone', () => {
     const { a } = two();
     const hello = a.sent.find((m) => m.t === 'hello')!;
-    expect(Object.keys(hello).sort()).toEqual(['arrived', 'at', 'blocked', 'here', 'news', 't', 'v', 'welcome']);
+    expect(Object.keys(hello).sort()).toEqual(['arrived', 'at', 'blocked', 'here', 'news', 'reminders', 't', 'v', 'welcome']);
     expect(hello).toMatchObject({ welcome: true });
     expect(parseTravelMessage({ v: 1, t: 'hello', here: false, at: 0, blocked: null, arrived: null })).toMatchObject({ welcome: false });
     expect(parseTravelMessage({ v: 1, t: 'hello', here: false, at: 0, blocked: null, arrived: null, welcome: 'yes' })).toMatchObject({ welcome: false });

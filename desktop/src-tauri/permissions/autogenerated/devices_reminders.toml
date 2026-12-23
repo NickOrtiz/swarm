@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-devices-reminders"
+description = "Enables the devices_reminders command without any pre-configured scope."
+commands.allow = ["devices_reminders"]
+
+[[permission]]
+identifier = "deny-devices-reminders"
+description = "Denies the devices_reminders command without any pre-configured scope."
+commands.deny = ["devices_reminders"]

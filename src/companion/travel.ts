@@ -1,5 +1,5 @@
 import type { ContextEvent, HeldEvent, Machine } from '../perception/context-events';
-import { NewsRelay, parseNewsMessage, parseTravelRequest, placesFrom, Traveler, WHY, type Block, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
+import { NewsRelay, parseNewsMessage, parseReminderMessage, parseTravelRequest, placesFrom, ReminderRelay, Traveler, WHY, type Block, type DueReminder, type Note, type TravelEvent, type TravelMessage, type WaitingNote } from '../travel';
 
 /**
  * The companion's side of travelling between the owner's devices (docs/TRAVEL.md): keeps a `Traveler`
@@ -25,6 +25,12 @@ export interface TravelHostOptions {
   on(event: TravelEvent): void;
   /** Tell the owner here about something in another program. */
   news(event: ContextEvent, machine?: Machine, age?: number): void;
+  /** Bring Mote out here for a reminder. */
+  comeOut?(): void;
+  /** Reminders to show here. `from`: the name of the device they were set on, null for this one. */
+  remind?(due: DueReminder[], from: string | null): void;
+  /** Reminders of this device that have been shown, here or elsewhere. */
+  reminded?(ids: number[]): void;
   /** Something keeps it here for now (a running timer). */
   tied?(): boolean;
   /** Travelling on its own at once rather than now and then. */
@@ -37,14 +43,14 @@ interface Device {
 }
 
 /** The shell's message, rebuilt from known fields. */
-export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; name: string; news: boolean; devices: Device[]; idleMs: number | null } | null {
+export function parseTravelState(raw: unknown): { on: boolean; locked: boolean; me: string | null; name: string; news: boolean; reminders: boolean; devices: Device[]; idleMs: number | null } | null {
   const m = raw as Record<string, unknown> | null;
   if (typeof m !== 'object' || m === null || !Array.isArray(m.devices)) return null;
   const id = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x);
   const devices = (m.devices as Array<Record<string, unknown> | null>).slice(0, 16).flatMap((d) => (d && id(d.id) && typeof d.name === 'string' && d.name && d.name.length <= 80 ? [{ id: d.id, name: d.name }] : []));
   // Only with travelling on its own on; how long since this computer was used.
   const idleMs = m.own === true && typeof m.idle === 'number' && m.idle >= 0 ? m.idle * 1000 : null;
-  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, name: typeof m.name === 'string' ? m.name.slice(0, 80) : '', news: m.news === true, devices, idleMs };
+  return { on: m.on === true && id(m.me), locked: m.locked === true, me: id(m.me) ? m.me : null, name: typeof m.name === 'string' ? m.name.slice(0, 80) : '', news: m.news === true, reminders: m.reminders === true, devices, idleMs };
 }
 
 export class TravelHost {
@@ -54,6 +60,9 @@ export class TravelHost {
   private me: Device = { id: '', name: '' };
   /** Claude Code updates are shared between the devices (this one's setting). */
   private shares = false;
+  private reminders: ReminderRelay | null = null;
+  /** Reminders are told wherever Mote is (this one's setting). */
+  private remindsAcross = false;
   private locked = false;
   private idleMs: number | null = null;
   private key = '';
@@ -101,8 +110,9 @@ export class TravelHost {
     this.idleMs = s.idleMs;
     this.devices = s.devices;
     this.me = { id: s.me ?? '', name: s.name };
-    if (s.news !== this.shares) {
+    if (s.news !== this.shares || s.reminders !== this.remindsAcross) {
       this.shares = s.news;
+      this.remindsAcross = s.reminders;
       this.traveler?.changed();
     }
     const key = s.on && s.devices.length ? [s.me, ...s.devices.map((d) => d.id).sort()].join() : '';
@@ -113,6 +123,8 @@ export class TravelHost {
     }
     if (this.shares && this.traveler) this.relay ??= this.startRelay(s.me!);
     else this.endRelay(now);
+    // Off: the shell keeps what wasn't shown, and shows it here.
+    this.reminders = this.remindsAcross && this.traveler ? (this.reminders ?? this.startReminders()) : null;
     this.tick(now);
   }
 
@@ -121,6 +133,7 @@ export class TravelHost {
     if (!t) return;
     t.update(now);
     this.relay?.update(now);
+    this.reminders?.update(now);
     const blocked = this.blocked();
     if (blocked !== this.wasBlocked) {
       this.wasBlocked = blocked;
@@ -137,9 +150,18 @@ export class TravelHost {
       return;
     }
     this.traveler.update(now);
+    const known = this.devices.some((d) => d.id === from);
     const news = parseNewsMessage(m);
-    if (!news) this.traveler.receive(from, m);
-    else if (this.devices.some((d) => d.id === from)) this.relay?.receive(from, news, now);
+    const reminder = news ? null : parseReminderMessage(m);
+    if (news) known && this.relay?.receive(from, news, now);
+    else if (reminder) known && this.reminders?.receive(from, reminder);
+    else this.traveler.receive(from, m);
+  }
+
+  /** Reminders set here are due, and may be told elsewhere. The shell repeats this until they're done. */
+  remindersDue(due: readonly DueReminder[], now: number): void {
+    this.traveler?.update(now);
+    this.reminders?.due(due, now);
   }
 
   /** Something happened in a program on this device: told where Mote is, if the devices share that. */
@@ -184,6 +206,7 @@ export class TravelHost {
   stop(): void {
     this.traveler = null;
     this.relay = null;
+    this.reminders = null;
     this.key = '';
   }
 
@@ -215,9 +238,27 @@ export class TravelHost {
       send: (to, m) => this.o.send(to, JSON.stringify(m)),
       here: () => this.traveler?.phase === 'here',
       holder: () => this.traveler?.newsHolder() ?? null,
-      elsewhere: () => (this.traveler?.elsewhere().length ?? 0) > 0,
-      seekOwner: () => this.traveler?.seekOwner() ?? false,
+      elsewhere: () => (this.traveler?.elsewhere('news').length ?? 0) > 0,
+      seekOwner: () => this.traveler?.seekOwner('news') ?? false,
       show: ({ device, age, ...e }) => this.o.news(e, this.machine(device), age),
+    });
+  }
+
+  private startReminders(): ReminderRelay {
+    return new ReminderRelay({
+      newId: () => this.o.newId(),
+      send: (to, m) => this.o.send(to, JSON.stringify(m)),
+      place: () => {
+        const p = this.traveler?.phase;
+        return p === 'here' || p === 'away' ? p : 'moving';
+      },
+      locked: () => this.locked,
+      attended: () => this.traveler?.attended ?? false,
+      holder: () => this.traveler?.reminderHolder() ?? null,
+      seekOwner: () => this.traveler?.seekOwner('reminders') ?? false,
+      comeOut: () => this.o.comeOut?.(),
+      show: (due, from) => this.o.remind?.(due, from === null ? null : this.name(from)),
+      done: (ids) => this.o.reminded?.(ids),
     });
   }
 
@@ -268,6 +309,7 @@ export class TravelHost {
       on: (e) => this.o.on(e),
       idle: () => this.idleMs,
       news: () => this.shares,
+      reminders: () => this.remindsAcross,
       tied: () => this.o.tied?.() ?? false,
       ...(this.o.quick ? { own: QUICK } : {}),
       restore: this.saved,

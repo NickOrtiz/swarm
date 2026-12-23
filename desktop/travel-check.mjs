@@ -123,6 +123,13 @@ try {
   const CLAUDE = (type, session) => `window.__swarmDesktop.contextEvent({ source: 'claude-code', type: '${type}', session: '${session}', project: 'SWARM' })`;
   await b.ev('mote', CLAUDE('completed', 's1'));
   check('Claude Code done on the laptop: told on the desk, and which machine', await a.until('mote', `document.querySelector('.reply:not([hidden])')?.innerText.includes('Claude Code is done in SWARM on the Laptop.')`, 12_000));
+  // A reminder set on the laptop comes due while Mote is on the desk.
+  for (const x of apps) await x.call('devices_reminders', { on: true });
+  await sleep(4500);
+  await b.ev('mote', `(window.__TAURI_INTERNALS__.invoke('reminder_add', { at: Date.now() + 1500, text: 'stretch' }), 1)`);
+  check('a reminder set on the laptop: shown on the desk', await a.until('mote', `document.querySelector('.reply:not([hidden])')?.innerText.includes('Reminder: stretch (set on the Laptop)')`, 14_000));
+  await b.ev('mote', `(window.__left = null, window.__TAURI_INTERNALS__.invoke('reminder_list').then((l) => (window.__left = l.length)), 1)`);
+  check('and done with on the laptop, which stays empty', (await b.until('mote', 'window.__left === 0', 2000)) && (await b.ev('mote', HERE)) === false && (await a.ev('mote', HERE)) === true);
   // On its own (?travel=quick: within seconds).
   await sleep(6000);
   check('with the setting off, it stays put', (await a.ev('mote', HERE)) === true);

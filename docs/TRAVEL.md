@@ -11,7 +11,7 @@ Director's direction (2026-12-22): one Mote per device is a rule; the entity kno
 1. **Never two Motes on one device.** Always true.
 2. **Connected devices show one Mote between them.** The others are empty, but still working.
 3. **A device that's cut off still works.** Summon Mote there and it comes out, even if it's also out elsewhere. When the devices reconnect, it stays where you used it last and leaves the other.
-4. **Only the body travels.** Reminders, notes and the Claude Code hook keep running on their own device. What the hook hears can be told on another one ("Claude Code updates", below).
+4. **Only the body travels.** Reminders, notes and the Claude Code hook keep running on their own device. What the hook hears, and a reminder that's due, can be told on another one (below).
 
 **What changes from the approved plan:** the Mac was the only home, holding all the state. Now every device can stand alone, and "never two Motes" holds among connected devices.
 
@@ -43,6 +43,19 @@ It never arrives on a device that is locked, asleep, in quiet mode, in focus or 
 - **Nowhere to tell it** (Mote put away, or the device that has it out of touch or not sharing): it's kept where it happened, as before, for up to an hour (15 minutes for a request).
 - **What crosses:** started, finished, failed or needs you; a session number; the project folder's name; which device; how long ago. Never prompts, answers or commands. It can only be shown: you can't answer Claude Code from the other device.
 
+## Reminders (director, 2026-12-22)
+
+**A reminder finds you, whichever computer you set it on.** Another setting in the Devices window ("Share reminders"), off by default, needed on both devices.
+
+- **Kept where you set it** until it's due. Then it's shown where Mote is, and leaves the list only once that device confirms it.
+- **You're using the computer you set it on:** Mote comes back there to show it, as before. (Known only with "Let it travel on its own" on.)
+- **You've left the computer Mote is on:** with "Let it travel on its own" on, Mote goes to the one you're using and shows it there. This works from behind a locked screen too.
+- **When in doubt, at home.** No confirmation within 10 seconds, and it's shown on its own computer. It may be told twice, but it isn't lost.
+- **Mote put away everywhere:** it comes out on the computer the reminder was set on. If that one is locked, the reminder waits, as before.
+- **What crosses:** the text, when it was due, and a number. Only once it's due, never the list. It says "(set on the Mac)". Snoozing sets it again on the computer you're at.
+- The system notification still appears on its own computer.
+- A computer that's asleep or switched off can't tell anyone: its reminder comes late, when it wakes.
+
 ## How it looks (approved to build; the look needs review)
 
 - **Leaving:** it gathers, then streams up and off the top of the screen in a ribbon of dots. Always the top, never a side: Mote doesn't know where the other device sits, and leaving left for a laptop on the right breaks the illusion. (Director, 2026-12-22.)
@@ -58,7 +71,7 @@ It leaves only once the other device has agreed, and reappears if the arrival is
 
 ## What travels
 
-- **Travels:** Claude Code updates, if shared (above); which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. Later, with M9.5: mood and favourites.
+- **Travels:** Claude Code updates and due reminders, if shared (above); which device has Mote, whether each device can receive it, and messages you send. With travelling on its own on, also whether you used that device in the last 10 minutes: yes or no, never when or what for. Later, with M9.5: mood and favourites.
 - **Never travels:** notes, the clipboard, audio, camera frames, window information.
 - **A message can only be shown.** It never opens, runs or saves anything (`COMPANIONSHIP.md` item 43). Plain text, 500 characters at most.
 

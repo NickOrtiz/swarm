@@ -2287,3 +2287,18 @@ Rules in `TRAVEL.md`, "Claude Code updates".
 **Director's check (2026-12-22), Mac and Arch laptop, with real Claude Code sessions:** "done" told on the other computer, in both directions, with both signs seen; the "needs you" check, with Mote on the laptop and the owner at the Mac, reported good.
 
 **Limits:** if the confirmation is lost and Mote moves within seconds, the same news may be told twice. Waiting news is not kept when the app quits, or after a privacy stop.
+
+## Travel T2, part 5: reminders across devices (2026-12-22, branch `reminders-across`)
+
+Rules in `TRAVEL.md`, "Reminders".
+
+- **`src/travel/reminders.ts`** (`ReminderRelay`): for each reminder that's due, show it here, send it to where Mote is, or go to the owner. Separate from `NewsRelay`, because the promise differs: news may expire, a reminder may not be lost.
+- **The shell** (`show_reminders`) used to call Mote back before the page knew. With sharing on and a paired device connected, it hands the reminder to the page and lets it decide. It repeats every 5 seconds until the reminder is off the list, so a page that misses one gets it again.
+- Hellos gained `reminders`. An older version doesn't send it, and isn't sent any.
+- Mote going to the owner with news now picks only a device that takes news. Before, it could go to one that doesn't, and the news stayed behind.
+
+**Verified on the Mac:** `tests/reminders-across.test.ts` and `tests/travel-host.test.ts` (lost messages and answers, giving up, locked screens, going to the owner, cancelling); all page and Rust tests; `desktop/travel-check.mjs` with two real copies: a reminder set on one, shown on the other, gone from the first one's list.
+
+**Not verified:** the Mac and the Arch laptop; Mote going to the owner with a reminder in the real app, and from behind a really locked screen (covered in tests only); the Devices window with its fourth setting, by eye.
+
+**Limits:** if the other computer's Mote restarts just after showing a reminder and before confirming it, it may be shown twice.
