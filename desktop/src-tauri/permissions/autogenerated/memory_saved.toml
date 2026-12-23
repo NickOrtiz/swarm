@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-memory-saved"
+description = "Enables the memory_saved command without any pre-configured scope."
+commands.allow = ["memory_saved"]
+
+[[permission]]
+identifier = "deny-memory-saved"
+description = "Denies the memory_saved command without any pre-configured scope."
+commands.deny = ["memory_saved"]

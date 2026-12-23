@@ -39,6 +39,8 @@ fn main() {
             "settings_state",
             "settings_set",
             "settings_do",
+            "memory_save",
+            "memory_saved",
         ])),
     )
     .expect("tauri build");

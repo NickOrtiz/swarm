@@ -40,6 +40,7 @@ function setup(clicks: ClickThrough = 'cursor') {
     setCaptions: (on) => (status.captions = on),
     setButtons: (on) => (status.buttons = on),
     setEars: (on) => (status.ears = on),
+    forgetMemory: () => log.push('forget'),
     inputRects: () => rects,
   };
   const bridge = new DesktopBridge(async (cmd, args) => void calls.push([cmd, args]), controls, clicks);

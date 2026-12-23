@@ -85,6 +85,8 @@ export interface CompanionControls {
   setCaptions(on: boolean): void;
   setButtons(on: boolean): void;
   setEars(on: boolean): void;
+  /** Forget what it remembers about time with the owner (M9.5). */
+  forgetMemory(): void;
   /** The notes folder, or something in it, changed. */
   notesChanged(): void;
   /** Reminders came due (unchecked data from the shell). `shared`: they may be told on another device. */
@@ -118,7 +120,8 @@ export type DesktopCommand =
   | 'buttons-on'
   | 'buttons-off'
   | 'ears-on'
-  | 'ears-off';
+  | 'ears-off'
+  | 'forget-memory';
 export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'summon',
   'ask',
@@ -139,6 +142,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'buttons-off',
   'ears-on',
   'ears-off',
+  'forget-memory',
 ];
 
 export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -251,6 +255,9 @@ export class DesktopBridge {
       case 'ears-on':
       case 'ears-off':
         c.setEars(name === 'ears-on');
+        break;
+      case 'forget-memory':
+        c.forgetMemory();
         break;
       default:
         return;

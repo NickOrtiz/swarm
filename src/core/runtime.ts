@@ -156,6 +156,7 @@ export class CharacterRuntime {
   /** Separate stream for which habit, so the "whether" rolls replay as before. */
   private readonly choiceRng: Rng;
   private lastChoice: AutonomyChoice | null = null;
+  private favourite: string | null = null;
 
   private lastPointer: FocusPoint | null = null;
   private pointerTravel = 0;
@@ -649,7 +650,7 @@ export class CharacterRuntime {
     const since = this.now - Math.max(this.lastAmbientAt, this.lastActivityAt);
     const recent = this.habitMemory.recent(this.now);
     const inContext = this.character.ambientHabits.filter((h) => contextMatches(h.when, this.context));
-    const scores = new Map(scoreHabits(inContext, drives, this.now, this.habitMemory, this.character.traits, this.autonomy).map((s) => [s.id, s]));
+    const scores = new Map(scoreHabits(inContext, drives, this.now, this.habitMemory, this.character.traits, this.autonomy, this.favourite).map((s) => [s.id, s]));
     const ready = (id: string) => since >= this.character.ambientHabits.find((h) => h.id === id)!.minIntervalMs;
     const total = [...scores.values()].filter((s) => ready(s.id)).reduce((sum, s) => sum + s.weight, 0);
     const habits: HabitStanding[] = this.character.ambientHabits.map((h) => {
@@ -689,7 +690,7 @@ export class CharacterRuntime {
       const eligible = this.character.ambientHabits.filter((h) => since >= h.minIntervalMs && contextMatches(h.when, this.context));
       if (!eligible.length) continue;
       const drives = this.drives();
-      const scores = scoreHabits(eligible, drives, this.now, this.habitMemory, this.character.traits, this.autonomy);
+      const scores = scoreHabits(eligible, drives, this.now, this.habitMemory, this.character.traits, this.autonomy, this.favourite);
       const open = eligible.filter((_, i) => !scores[i]!.blocked);
       const chance = Math.min(1, open.reduce((sum, h) => sum + h.chancePerSecond, 0) * energyRate(drives.energy, this.autonomy));
       if (this.rng.next() >= chance) continue;
@@ -710,6 +711,21 @@ export class CharacterRuntime {
     if (this.focusMs !== null) return this.enter('focus', reason);
     if (this.tunerMode) return this.enter('tuning', reason);
     this.enter(this.musicMode && this.soundActive ? 'music' : 'idle', reason);
+  }
+
+  /** From earlier sessions (M9.5): how long ago each habit last ran, ms. */
+  recallHabits(ago: Readonly<Record<string, number>>): void {
+    for (const h of this.character.ambientHabits) if (ago[h.id] !== undefined) this.habitMemory.recall(h.id, this.now - ago[h.id]!);
+  }
+
+  /** How long ago each habit last ran, ms. */
+  habitsAgo(): Record<string, number> {
+    return Object.fromEntries([...this.habitMemory.all()].map(([id, at]) => [id, this.now - at]));
+  }
+
+  /** The pastime whose habits come up a little more often, or null. */
+  setFavourite(pastime: string | null): void {
+    this.favourite = pastime;
   }
 
   /** Testing aid (a host's review mode): skip dozing off after inactivity. Sleep commands still work. */

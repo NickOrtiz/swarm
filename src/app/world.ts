@@ -69,6 +69,7 @@ import {
 } from '../knowledge';
 import type { InboxStore } from './inbox';
 import { noteCapabilities } from './note-capabilities';
+import { Familiar } from './familiar';
 import { addDeskCapabilities, type DeskHost, type Reminder } from './desk-capabilities';
 import type { Capabilities } from '../capabilities';
 import { ContextInbox, parseContextEvent, type HeldEvent, type Machine } from '../perception/context-events';
@@ -388,6 +389,8 @@ export class World implements LabWorld {
     voiceOutput?: { play(u: Utterance): boolean; stop(): void };
     /** Wall clock (epoch ms) for timers; injectable for tests. */
     wallClock?: () => number;
+    /** Keep what it remembers about time with the owner (M9.5); absent = it remembers nothing. */
+    remember?: (text: string) => void;
     /** Host speech output (on-device voices only) for verbal guest characters; absent = text only. */
     speechOutput?: SpeechOutput;
   }) {
@@ -472,7 +475,49 @@ export class World implements LabWorld {
       IRIS_PACK,
     );
     this.speechOut = options.speechOutput ?? null;
+    this.familiar = options.remember
+      ? new Familiar({
+          now: () => this.clock(),
+          save: options.remember,
+          free: () => !this.player && !this.preview && !this.quiet && ['idle', 'curious'].includes(this.runtime.snapshot().state),
+          greet: () => this.presentRitual({ tone: 'greeting', caption: 'HI!', message: 'Good to see you!', source: 'scripted' }),
+          habits: () => this.runtime.habitsAgo(),
+        })
+      : null;
     this.build(options.seed);
+  }
+
+  // ── familiarity (M9.5): counts and dates only ────────────────────────────
+
+  private readonly familiar: Familiar | null;
+
+  /** What was kept from before, read by the host. Until then nothing is remembered. */
+  recall(saved: string | null): void {
+    this.familiar?.recall(saved);
+    this.applyFamiliarity();
+  }
+
+  /** The owner called it out or put it away. `greet`: a small greeting fits, if it has been a while. */
+  here(greet: boolean): void {
+    this.familiar?.here(greet);
+  }
+
+  /** Save what it remembers now. */
+  keepFamiliarity(): void {
+    this.familiar?.keep();
+  }
+
+  forgetFamiliarity(): void {
+    this.familiar?.forget();
+    this.applyFamiliarity();
+  }
+
+  private applyFamiliarity(): void {
+    const f = this.familiar?.state;
+    if (!f) return;
+    const now = this.clock().getTime();
+    this.runtime.recallHabits(Object.fromEntries(Object.entries(f.habits).map(([id, at]) => [id, Math.max(0, now - at)])));
+    this.runtime.setFavourite(f.favourite);
   }
 
   // ── guest characters (Iris: the swarm's verbal status voice) ─────────────
@@ -587,6 +632,7 @@ export class World implements LabWorld {
     this.seed = seed;
     this.guest?.reset();
     this.runtime = new CharacterRuntime({ character: MOTE, seed, timeScale: this.tuning.timing, guests: [IRIS, VOID], autonomy: autonomyFromTuning(this.tuning) });
+    this.applyFamiliarity();
     this.body = new MoteBody(seed, this.tuning);
     // Searching its own notes, Mote becomes a turning brain and the finders hop through it.
     this.body.setSearchForm(brainPoints(this.body.particles.length));
@@ -709,6 +755,7 @@ export class World implements LabWorld {
     this.advanceTopical();
     this.maybeSuggest();
     this.maybeDailyWord(dt);
+    this.familiar?.update();
     if (!this.player) this.play.tick(dt);
     if (!this.player) this.guest.tick();
     this.contextCheckInMs -= realDtMs;
@@ -822,6 +869,10 @@ export class World implements LabWorld {
       this.recordingEvents.push({ at: Math.round(this.runtime.snapshot().now - this.recordStart), event });
     }
     this.runtime.dispatch(event);
+    if (this.familiar && this.runtime.snapshot().state !== 'stopped') {
+      this.familiar.event(event);
+      this.runtime.setFavourite(this.familiar.state?.favourite ?? null);
+    }
     if (event.type === 'request.result' && this.brandAsk?.id === event.requestId) {
       const { brand } = this.brandAsk;
       this.brandAsk = null;

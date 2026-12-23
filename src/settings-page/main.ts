@@ -3,6 +3,7 @@ import '@fontsource/space-grotesk/500.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import './settings.css';
 import { h } from '../hosts/browser/dom';
+import { describeFamiliarity, parseFamiliarity } from '../familiarity';
 import { tauriInvoke } from '../hosts/desktop/bridge';
 
 /**
@@ -17,6 +18,8 @@ interface Settings {
   claudeCode: boolean;
   notes: string | null;
   canOpen: number;
+  /** What Mote remembers, as saved. */
+  memory: string | null;
 }
 type Name = 'wander' | 'quiet' | 'perch' | 'voice' | 'captions' | 'buttons' | 'ears';
 interface State {
@@ -79,6 +82,9 @@ const act = (what: string, label: string) => h('button', { type: 'button', oncli
 const notesPath = h('p');
 const forgetNotes = act('forget-notes', 'Forget it');
 const openCount = h('p');
+const memory = h('div');
+const forgetMemory = act('forget-memory', 'Forget all of this');
+let memoryShown = '';
 async function refreshSettings(): Promise<void> {
   const s = (await invoke!('settings_state')) as Settings;
   if (changing) return;
@@ -87,6 +93,10 @@ async function refreshSettings(): Promise<void> {
   boxes.get('ears')!.disabled = !s.canHear;
   notesPath.textContent = s.notes ?? 'None chosen: Mote answers from its sample notes.';
   forgetNotes.disabled = !s.notes;
+  const lines = describeFamiliarity(parseFamiliarity(s.memory), (at) => at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
+  if (lines.join() !== memoryShown) memory.replaceChildren(...lines.map((l) => h('p', {}, l)));
+  memoryShown = lines.join();
+  forgetMemory.disabled = lines.length === 1;
   openCount.textContent = `${s.canOpen} ${s.canOpen === 1 ? 'thing' : 'things'} on your list. Mote opens nothing else.`;
 }
 
@@ -191,6 +201,10 @@ else {
       h('div', {}, h('h3', {}, 'This device'), myName),
       h('div', {}, h('h3', {}, 'Paired with'), none, list),
       pairing),
+    h('section', {}, h('h2', {}, 'What Mote remembers'),
+      h('p', {}, 'Counts and dates of your time together, on this computer only. They make small differences: a greeting after a while, a favourite game. Brought up to date about once a minute.'),
+      memory,
+      h('div', { class: 'row' }, forgetMemory)),
     h('section', {}, h('h2', {}, 'Privacy'),
       h('p', {}, 'Privacy stop, in the menu, ends everything at once.'),
       h('div', { class: 'row' }, act('access', 'What Mote can access…'))),
