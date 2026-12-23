@@ -2271,7 +2271,7 @@ Two desktop apps can now share one Mote over Tailscale. Off by default.
 
 **Verified on the Mac:** `tests/travel-own.test.ts`; `desktop/travel-check.mjs`, now with a start that shows only Mote, the buttons, and trips there and back on its own.
 
-**Not verified:** the real timings, over real days; `idle.rs` on Hyprland (its Wayland code compiles, but hasn't run there).
+**Not verified:** the real timings, over real days; a trip on its own, without news, between the two computers. `idle.rs` on Hyprland was part of the "needs you" check in part 4, but wasn't measured by itself.
 
 ## Travel T2, part 4: Claude Code updates across devices (2026-12-22, branch `claude-news-across`)
 
@@ -2284,6 +2284,6 @@ Rules in `TRAVEL.md`, "Claude Code updates".
 
 **Verified on the Mac:** `tests/news.test.ts` (lost and repeated messages, Mote moving meanwhile, newer news replacing older); `desktop/travel-check.mjs`: an update from one real copy told on the other, naming the machine.
 
-**Not verified:** real Claude Code sessions on two computers; a request bringing Mote over, in the real app (covered in tests only).
+**Director's check (2026-12-22), Mac and Arch laptop, with real Claude Code sessions:** "done" told on the other computer, in both directions, with both signs seen; the "needs you" check, with Mote on the laptop and the owner at the Mac, reported good.
 
 **Limits:** if the confirmation is lost and Mote moves within seconds, the same news may be told twice. Waiting news is not kept when the app quits, or after a privacy stop.

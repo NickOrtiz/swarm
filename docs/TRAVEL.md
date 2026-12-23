@@ -93,4 +93,4 @@ It leaves only once the other device has agreed, and reappears if the arrival is
 
 ## Not verified
 
-How Tailscale behaves on both machines and the phone, including with the internet down but Wi-Fi up; delivery after sleep; the sound code through real speakers and microphones.
+How Tailscale behaves on the phone, and on the two computers with the internet down but Wi-Fi up (with it up, the Mac and the Arch laptop work together: director's check, 2026-12-22); delivery after sleep; the sound code through real speakers and microphones.
