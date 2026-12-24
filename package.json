@@ -14,6 +14,7 @@
     "check": "tsc --noEmit && vitest run",
     "smoke": "node scripts/browser-smoke.mjs",
     "vision:setup": "node scripts/vision-setup.mjs",
+    "voice:setup": "node scripts/voice-setup.mjs",
     "measure": "node scripts/companion-measure.mjs",
     "desktop": "cd desktop && tauri dev",
     "desktop:build": "cd desktop && tauri build"

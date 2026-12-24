@@ -42,4 +42,5 @@ export const IRIS_SPEECH: SpeechStyle = {
   rate: 0.9,
   pitch: 0.8,
   preferredVoices: ['Daniel', 'Arthur', 'Aaron', 'Alex', 'Evan', 'Nathan', 'Tom', 'Microsoft Guy', 'Microsoft David', 'Fred'],
+  natural: { voice: 'bm_george', speed: 0.92 }, // director's choice, 2026-12-23
 };

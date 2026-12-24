@@ -58,6 +58,8 @@ export interface DesktopStatus {
   /** Perching on window edges (M9.2): the page then asks the shell for window rectangles while Mote is out. */
   perch: boolean;
   voice: boolean;
+  /** Iris and Void speak with the natural voices, where those are set up. */
+  natural: boolean;
   /** The running narration shows on screen (answers to questions always do). */
   captions: boolean;
   /** The row of buttons above Mote shows. */
@@ -82,6 +84,7 @@ export interface CompanionControls {
   /** The desktop as plain rectangles (from the shell's window list), or null when it stops. */
   setEnvironment(env: DesktopEnvironment | null): void;
   setVoice(on: boolean): void;
+  setNatural(on: boolean): void;
   setCaptions(on: boolean): void;
   setButtons(on: boolean): void;
   setEars(on: boolean): void;
@@ -115,6 +118,8 @@ export type DesktopCommand =
   | 'perch-off'
   | 'voice-on'
   | 'voice-off'
+  | 'natural-on'
+  | 'natural-off'
   | 'captions-on'
   | 'captions-off'
   | 'buttons-on'
@@ -136,6 +141,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   'perch-off',
   'voice-on',
   'voice-off',
+  'natural-on',
+  'natural-off',
   'captions-on',
   'captions-off',
   'buttons-on',
@@ -243,6 +250,10 @@ export class DesktopBridge {
       case 'voice-on':
       case 'voice-off':
         c.setVoice(name === 'voice-on');
+        break;
+      case 'natural-on':
+      case 'natural-off':
+        c.setNatural(name === 'natural-on');
         break;
       case 'captions-on':
       case 'captions-off':

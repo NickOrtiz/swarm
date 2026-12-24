@@ -72,6 +72,8 @@ The app is unsigned: if macOS blocks it, right-click it → Open. Mote lives in 
 | ⌃⌘M | Ask |
 | ⌥⌘⇧M | Privacy stop |
 
+Optional: `pnpm voice:setup` gives Iris and Void natural voices, made on your computer ([details](docs/DESKTOP.md#natural-voices)).
+
 Then open **Settings…** from its menu to choose your notes folder and turn on what you want. **What Mote can access…** lists everything it can reach.
 
 ### On Linux

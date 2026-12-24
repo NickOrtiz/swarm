@@ -108,6 +108,22 @@ Mote can answer to its name in the desktop app, through a small native helper (`
   - `mote-ears --check` reports availability and permissions without asking for any.
 - **Linux:** not yet. The menu item says so; a local recognizer is future work.
 
+## Natural voices
+
+Iris and Void can speak with a local speech model (Kokoro) instead of the system's voices. The director chose the voices by ear (2026-12-23): George (`bm_george`) for Iris, Bella (`af_bella`) for Void. Mote has no voice of this kind: it stays nonverbal.
+
+1. Once per computer: `pnpm voice:setup`. It needs [uv](https://docs.astral.sh/uv/) and about 500 MB.
+2. Settings → **Natural voices for Iris and Void**. On to start on a Mac, off on Linux. Each computer keeps its own choice.
+
+To hear them: "talk to Void", or "talk to Iris".
+
+- **All on this computer.** The text goes to a helper process and the sound comes back. No network, and nothing is written.
+- **The model loads when you open Ask,** and is let go after two quiet minutes (it holds about 470 MB). Privacy stop and quitting end it at once.
+- **If it fails or isn't set up,** the system's voice speaks instead.
+- **The app only:** a browser tab, the Habitat window and the Stage keep the system's voices.
+- **License:** the setup downloads its packages to your computer. One step, turning text into phonemes, uses GPL code (phonemizer, espeak-ng). None of it is in this repository or in the app. Sort that out before ever bundling it.
+- **Check it:** `(cd desktop/src-tauri && cargo build) && node desktop/voice-check.mjs`, with `pnpm dev` running. Silent, under a minute.
+
 ## Running it
 
 - **Development:** run `pnpm dev`, then in another terminal `pnpm desktop`. This loads the companion page from the dev server, so page changes reload live. Use a terminal opened after Rust was installed, or run `source ~/.cargo/env` first.
