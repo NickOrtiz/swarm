@@ -42,6 +42,8 @@ fn main() {
             "settings_do",
             "memory_save",
             "memory_saved",
+            "voice_state",
+            "voice_say",
         ])),
     )
     .expect("tauri build");

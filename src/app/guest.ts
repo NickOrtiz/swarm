@@ -37,6 +37,8 @@ const FORM_MS = 1300;
 const TAIL_MS = 900;
 /** If the voice never reports its end, give up this long after the plan says it should have finished. */
 const SPEECH_GRACE_MS = 6000;
+/** Longest wait for a voice that is still being made. */
+const VOICE_WAIT_MS = 30_000;
 /** Drop a queued report that never found a calm moment. */
 const QUEUE_TTL_MS = 20_000;
 /** Keep the colours while the dots travel home, then hand the body back fully. */
@@ -66,7 +68,7 @@ export function speakable(text: string, max = MAX_SPOKEN_CHARS): string {
 type Job =
   | { phase: 'queued'; pack: GuestPack; text: string; since: number; log: boolean }
   | { phase: 'forming'; pack: GuestPack; text: string; at: number }
-  | { phase: 'speaking'; pack: GuestPack; text: string; heard: boolean; follow: SpeechFollower; done: boolean; endBy: number }
+  | { phase: 'speaking'; pack: GuestPack; text: string; heard: boolean; waiting: boolean; follow: SpeechFollower; done: boolean; endBy: number }
   | { phase: 'returning'; pack: GuestPack; until: number };
 
 /**
@@ -102,6 +104,7 @@ export class GuestStage {
     if (this.host.replaying()) return;
     if (this.job && this.job.phase !== 'queued' && this.job.phase !== 'returning') this.end(false);
     this.job = { phase: 'queued', pack, text, since: this.host.snapshot().now, log: opts.log !== false };
+    if (this.host.voiceAllowed()) this.host.speech?.prepare?.(text, pack.speech);
   }
 
   /** A turn waiting for a calm moment (for tests and the host). */
@@ -141,7 +144,7 @@ export class GuestStage {
       case 'speaking': {
         if (s.state !== 'guest') return this.interrupted();
         // The figure follows the predicted loudness of the words (re-anchored by the voice when it's heard).
-        this.host.body()!.setFormationLevel(job.follow.level(now));
+        this.host.body()!.setFormationLevel(job.waiting ? 0 : ((job.heard ? this.host.speech?.level?.() : null) ?? job.follow.level(now)));
         if (!job.heard && job.follow.remainingMs(now) <= 0 && now >= job.endBy) job.done = true;
         if (job.heard && now >= job.endBy) job.done = true; // the voice never said it finished
         if (job.done) this.end(true);
@@ -166,18 +169,28 @@ export class GuestStage {
 
   private startSpeaking(pack: GuestPack, text: string, now: number): void {
     const plan = planSpeech(text, pack.speech.rate);
-    const job: Extract<Job, { phase: 'speaking' }> = { phase: 'speaking', pack, text, heard: false, follow: new SpeechFollower(plan, now), done: false, endBy: now + plan.durationMs + TAIL_MS };
+    const job: Extract<Job, { phase: 'speaking' }> = { phase: 'speaking', pack, text, heard: false, waiting: false, follow: new SpeechFollower(plan, now), done: false, endBy: now + plan.durationMs + TAIL_MS };
     this.job = job;
     if (this.host.voiceAllowed() && this.host.speech) {
       job.heard = this.host.speech.speak(text, pack.speech, {
         onWord: (charIndex) => {
-          if (this.job === job) job.follow.wordAt(charIndex, this.host.snapshot().now);
+          if (this.job !== job) return;
+          const at = this.host.snapshot().now;
+          job.follow.wordAt(charIndex, at);
+          if (!job.waiting) return;
+          job.waiting = false;
+          job.endBy = at + job.follow.remainingMs(at) * 1.6 + SPEECH_GRACE_MS;
+        },
+        onWait: () => {
+          if (this.job !== job) return;
+          job.waiting = true;
+          job.endBy = this.host.snapshot().now + VOICE_WAIT_MS;
         },
         onEnd: () => {
           if (this.job === job) job.done = true;
         },
       });
-      if (job.heard) job.endBy = now + plan.durationMs * 1.6 + SPEECH_GRACE_MS;
+      if (job.heard && !job.waiting) job.endBy = now + plan.durationMs * 1.6 + SPEECH_GRACE_MS;
     }
   }
 

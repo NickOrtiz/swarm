@@ -91,6 +91,7 @@ Void forms from the swarm's own dots, as Iris does. The figure is built from the
 
 - **Text always.** Speech plays only when the owner has turned the voice on (V), never while the microphone is open, and only with **on-device** voices.
 - **Direction:** warm, composed, intimate; natural pacing; comfortable with pauses; never breathy, theatrical or sentimental.
+- **Natural voice (director, 2026-12-23):** Bella (Kokoro `af_bella`, speed 0.95), in the desktop app where it is set up (`DESKTOP.md`). The next point is for the system's voices, used everywhere else.
 - **Current setting:** normal pitch, slightly slower than default. It prefers warm local voices (Moira, Serena, Karen, Tessa, …) that differ from Iris's preferred voices, so the two are easy to tell apart. Voice, accent and gender presentation are the director's choice.
 
 ## When it appears (now)

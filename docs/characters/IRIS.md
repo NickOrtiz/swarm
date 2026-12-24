@@ -111,6 +111,7 @@ Today Iris acts as the swarm's **status voice**: it reports what a knowledge sea
 - **Text always.** Speech plays only when the owner has turned the voice on (V), and never while the microphone is open.
 - **Voice choice:** only **on-device** synthesized voices (`localService`). Browser cloud voices that would send the text to a server are never used.
 - **Direction:** mid-to-low register, controlled and measured, precise articulation, minimal inflection, occasional deadpan, comfortable with silence. No exaggerated robotic processing. A restrained British accent is a possible direction, not a requirement.
+- **Natural voice (director, 2026-12-23):** George (Kokoro `bm_george`, speed 0.92), in the desktop app where it is set up (`DESKTOP.md`). The rest of this list is for the system's voices, used everywhere else.
 - **Current setting:** a little slower and lower than default. It prefers calm, clear voices such as "Daniel" (British) on macOS, falling back to any local English voice. The Laboratory shows which voice will be used.
 
 ## Future (with a model connected)

@@ -38,4 +38,5 @@ export const VOID_SPEECH: SpeechStyle = {
   rate: 0.94,
   pitch: 1,
   preferredVoices: ['Moira', 'Serena', 'Karen', 'Tessa', 'Fiona', 'Ava', 'Allison', 'Microsoft Aria', 'Microsoft Zira'],
+  natural: { voice: 'af_bella', speed: 0.95 }, // director's choice, 2026-12-23
 };

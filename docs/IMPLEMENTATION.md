@@ -2372,3 +2372,18 @@ Rules in `TRAVEL.md`, "What it remembers".
 ## Petting ends by itself (2026-12-22, branch `petting-ends`)
 
 Petting and tickling ended only on a later pointer movement near Mote. Leaving quickly, or resting the pointer, could mean none came: Mote stayed in its petted pose, and the petting wasn't remembered. Both now end about 0.6 s after the last movement. Found while the director tried familiarity; the bug is older. Tested in `tests/familiarity.test.ts`.
+
+## Natural voices for Iris and Void (2026-12-23, branch `guest-voices`)
+
+Asked for by the director, who picked the voices by ear from samples: George for Iris, Bella for Void. How to use it: `DESKTOP.md`, "Natural voices".
+
+- **`desktop/voice/speak.py`**, run by **`voice.rs`**: one sentence in, samples out, over the helper's own pipes. `pnpm voice:setup` prepares its environment, everything pinned by hash.
+- **`src/hosts/desktop/natural-voice.ts`** fills the existing `SpeechOutput`, so the characters only gained a voice name. It plays one sentence while the next is made, and hands over to the system's voice if one fails.
+- **`SpeechOutput`** gained three optional parts: `prepare` (the words are coming), `level` (how loud it is now) and a hook for waiting. Iris's eye and Void's ring now follow the measured loudness of a natural voice, and hold still until it starts.
+- **Python, not Rust, for now:** the quickest way to hear it in the app. Replacing the helper changes only `voice.rs` and the setup, and is the moment to replace the GPL phoneme step.
+
+**Verified on the 2020 Intel MacBook:** `tests/natural-voice.test.ts`; Rust tests for what is accepted from the page and the helper; `desktop/voice-check.mjs` in the real app, silently. The voice starts 1.5 s after the dots begin to gather when Ask was open for 5 s first, 6.8 s from cold (measured before two sentences were made ahead). The helper held about 465 MB.
+
+**Not verified:** how it sounds and feels in the app (the check is silent); the release build; Linux, where the smaller model may be needed; that the native privacy stop ends the helper in the middle of a sentence (the page going silent is checked).
+
+**Limits:** a pause of about a second can follow a very short first sentence ("Hello."). Asked by voice, without opening Ask, the first answer starts from cold.
