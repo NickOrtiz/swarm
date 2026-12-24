@@ -112,7 +112,7 @@ Mote can answer to its name in the desktop app, through a small native helper (`
 
 Iris and Void can speak with a local speech model (Kokoro) instead of the system's voices. The director chose the voices by ear (2026-12-23): George (`bm_george`) for Iris, Bella (`af_bella`) for Void. Mote has no voice of this kind: it stays nonverbal.
 
-1. Once per computer: `pnpm voice:setup`. It needs [uv](https://docs.astral.sh/uv/) and about 500 MB.
+1. Once per computer: `pnpm voice:setup`. It needs [uv](https://docs.astral.sh/uv/) and about 500 MB. `pnpm voice:speed` then says whether the computer is fast enough.
 2. Settings → **Natural voices for Iris and Void**. On to start on a Mac, off on Linux. Each computer keeps its own choice.
 
 To hear them: "talk to Void", or "talk to Iris".

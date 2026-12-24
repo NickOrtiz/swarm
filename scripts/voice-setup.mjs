@@ -20,6 +20,16 @@ const MODELS = {
   'voices-v1.0.bin': 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d',
 };
 
+// pnpm voice:speed: is this computer fast enough?
+if (process.argv.includes('--speed')) {
+  if (!existsSync(join(DIR, 'ready'))) {
+    console.error('Run this first: pnpm voice:setup');
+    process.exit(1);
+  }
+  execFileSync(join(DIR, 'env/bin/python'), [join(import.meta.dirname, '../desktop/voice/speed.py'), DIR], { stdio: 'inherit' });
+  process.exit(0);
+}
+
 async function sha(file) {
   const hash = createHash('sha256');
   await pipeline(createReadStream(file), hash);
