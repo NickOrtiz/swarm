@@ -1,14 +1,14 @@
 # Companionship — Mote as a living desktop creature (approved 2026-12-16)
 
-**Status: director-approved direction (2026-12-16).** Nothing new here is built yet. It comes from the owner's proposal "Swarm — Artificial Life & Desktop Companionship" (2026-12-16), checked against the repository and narrowed. The director approved all 58 suggestions below. Item numbers are kept so decisions can be traced. This document fills in the M9 (Desktop presence) and M10 (Expanded presence) rows of `ROADMAP.md`. It does not replace them or the Spatial track.
+**Status: director-approved direction (2026-12-16).** Most of it is now built (updated 2026-12-23): see Milestones below for what is and isn't. The numbered items are the plan as approved, with later decisions dated. It comes from the owner's proposal "Swarm — Artificial Life & Desktop Companionship" (2026-12-16), checked against the repository and narrowed. The director approved all 58 suggestions below. Item numbers are kept so decisions can be traced. This document fills in the M9 (Desktop presence) and M10 (Expanded presence) rows of `ROADMAP.md`. It does not replace them or the Spatial track.
 
 Mote should be able to live in four places: **A** the browser Habitat, **B** the webcam Stage, **C** the desktop, and later **D** a small physical device. Most of the value is in the shared parts (autonomy, familiarity, objects, events), which work in all four. Desktop is the riskiest piece and serves only one.
 
 > **Guiding principle:** Mote should be entertaining when it knows nothing, useful when it knows something, and recognizable regardless of what it knows. *(Added to the bible, item 3.)*
 
-## What already exists (item 2)
+## What already existed on 2026-12-16 (item 2)
 
-Big parts of the proposal are already built. Extend them rather than rebuilding them.
+Big parts of the proposal were already built. Extend them rather than rebuilding them.
 
 | Proposal | Already in the repo |
 |---|---|
@@ -223,12 +223,12 @@ Mote isn't the window it's drawn in. It's state that one body at a time is lent:
 | Milestone | Delivers | Gate |
 |---|---|---|
 | M9.3 — Artificial life (built 2026-12-21: drives, scoring, novelty, caps, Laboratory, quiet mode, proposed gags, social nearness in wandering; see `IMPLEMENTATION.md`; the 7-day log remains) | Scored habit selection, three drives, novelty memory, Laboratory display and tuning, first proposed gags (item 17) | Seeded replay is identical; 8-hour simulation has no repeat loops; quiet, focus and privacy always win; works offline; 7-day log reviewed |
-| M9.1 — Desktop presence | Spike report, then a floating overlay that lets clicks through, menu-bar controls, global shortcut | Clicks pass through empty space; pause or dismiss at once; no special permissions; CPU and memory measured; 8-hour stability; browser build unchanged |
-| M9.2 — Environment | Surface, boundary, occluder and anchor; perching, riding, falling, fallback | Perches on a window edge, follows it, recovers when it closes; reproducible from test layouts. **Built 2026-12-21 on macOS** (`IMPLEMENTATION.md`, "M9.2 window perching"); Linux waits for L3 |
-| M9.4 — Objects | Registry, ball lying out, hourglass, nest; plain alternatives | Objects trigger existing actions only; Mote uses them by itself and on request |
-| M9.5 — Familiarity | Versioned store, slow preferences, return greeting, inspect and reset | Preferences survive restart; corruption recovers; nothing beyond counts and dates stored; identity unchanged |
-| M10.1 — Context events | Event contract, local listener with a token, Claude Code hook, merging duplicates | An authorized task-done event shows as a sign; unknown sources rejected; duplicates merged; quiet and focus respected; events never act |
-| M10.2 — Several places | Shared identity and familiarity between places | Each new place solves a real need; no hosted service |
+| M9.1 — Desktop presence | Spike report, then a floating overlay that lets clicks through, menu-bar controls, global shortcut | Clicks pass through empty space; pause or dismiss at once; no special permissions; CPU and memory measured; 8-hour stability; browser build unchanged. **Built 2026-12-17 on macOS and Hyprland**; the 8-hour run remains |
+| M9.2 — Environment | Surface, boundary, occluder and anchor; perching, riding, falling, fallback | Perches on a window edge, follows it, recovers when it closes; reproducible from test layouts. **Built 2026-12-21 on macOS** (`IMPLEMENTATION.md`, "M9.2 window perching"), and on Hyprland the same day (L3, first slice), inside the top strip only |
+| M9.4 — Objects | Registry, ball lying out, hourglass, nest; plain alternatives | Objects trigger existing actions only; Mote uses them by itself and on request. **Built 2026-12-21/22**: the nest, then the ball and object list |
+| M9.5 — Familiarity | Versioned store, slow preferences, return greeting, inspect and reset | Preferences survive restart; corruption recovers; nothing beyond counts and dates stored; identity unchanged. **Built 2026-12-22**, except a movable nest; how it feels needs the director's review |
+| M10.1 — Context events | Event contract, local listener with a token, Claude Code hook, merging duplicates | An authorized task-done event shows as a sign; unknown sources rejected; duplicates merged; quiet and focus respected; events never act. **Built 2026-12-21 for Claude Code** (`CHANNEL.md`) |
+| M10.2 — Several places | Shared identity and familiarity between places | Each new place solves a real need; no hosted service. **Mac ↔ Linux built 2026-12-22** (`TRAVEL.md`); Android on hold |
 
 ## Bible and behaviour changes approved with this document (2026-12-16)
 
@@ -237,6 +237,6 @@ Mote isn't the window it's drawn in. It's state that one body at a time is lent:
 
 ## Known limitations and open questions
 
-- The desktop facts in items 32–34 and 47 are expectations, not tested. The spike settles them.
+- The desktop facts in items 32–34 and 47 were expectations when written. What the spike and the build found is in `spikes/DESKTOP.md` and `DESKTOP.md`.
 - Drive weights and novelty decay are guesses until the Laboratory sliders and the 7-day log tune them.
 - Charm and timing are the director's call; automated tests only cover determinism, arbitration and loops.

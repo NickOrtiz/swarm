@@ -1,6 +1,23 @@
-# Implementation status — M0–M4
+# Implementation status
 
-**Date:** 2026-12-08 · **Scope:** M0 (foundation), M1 (physical entity), M2 (character laboratory), a personality pass, the approved pre-M3 audio spike (manual music mode), and M4 (communication). A proposed retrieval performance is previewable as a labeled mock.
+A running log, oldest first: what was built, why, what was verified and what wasn't. Each entry is true as of its date, and later entries may replace earlier ones.
+
+**Where things stand (2026-12-23)**
+
+| | State |
+|---|---|
+| M0–M8 | Built. No language model |
+| M9.1 Desktop | Built on macOS and Hyprland. The 8-hour soak hasn't been run |
+| M9.2 Perching | Built on macOS; on Hyprland inside the top strip |
+| M9.3 Artificial life | Built. The 7-day log remains |
+| M9.4 Objects | Built: the ball lying out, the object list, the nest |
+| M9.5 Familiarity | Built, and shared between devices. How it feels needs the director's review |
+| M10.1 Context events | Built for Claude Code |
+| M10.2 Several places | Mac ↔ Linux built (`TRAVEL.md`). Android on hold |
+| Daily assistant (`ASSISTANT.md`) | U1, U2 and U4 built. U0's soak, U3 (a week of real use) and U5 remain |
+| Camera Stage (`SPATIAL.md`) | In progress. Palm landing and contact shadows (`PRESENCE.md`) not built |
+
+The sections from here to "M4 — Communication" describe the first build (M0–M4, 2026-12-08).
 
 ## Run it
 
@@ -92,7 +109,7 @@ The dependency rule is tested (`tests/boundaries.test.ts`): `core` imports only 
 - **Reduced motion:** honors `prefers-reduced-motion`. It cuts displacement and drift, removes jitter, critically damps the springs and slows signs, but signs still form. Every expression also appears as readable text in the Habitat (`aria-live`).
 - **No React.** The lab is vanilla DOM via a small helper that never uses `innerHTML`. A meta CSP restricts scripts to self.
 
-## What is mocked
+## What is mocked (as of M4, 2026-12-08)
 
 Everything is local. Music mode uses your real microphone only when you turn it on; the synthetic band and scenario audio are labeled mock. The gags (`REALLY?`, `OOPS`) come from fixture events marked `mock: true`, and the intent carries that flag through to the UI ("[mock fixture]"). The warning button sends a mock message. There is no AI, retrieval, research, media, network or storage beyond localStorage. Audio is analyzed in memory and never recorded.
 
@@ -128,7 +145,7 @@ Everything is local. Music mode uses your real microphone only when you turn it 
 - Frame cost (headless, CPU canvas): ~0.05 ms physics + ~0.25 ms render per frame at 220 particles; ~0.07 + ~0.46 ms at 400.
 - Headless Chrome screenshots confirm rendering of the Habitat, the Laboratory, the stretch, the curious lean with scouts, the delight jump and the readable REALLY? sign.
 
-## Not verified / known limitations
+## Not verified / known limitations (as of M4, 2026-12-08)
 
 - **Charm and timing need human review.** Tests prove transitions, not appeal. Particle feel was checked only in still frames.
 - Interaction has been exercised by automation (`pnpm smoke`), not yet by a person. Preset *import from file* is unit-tested but not driven in the browser.
@@ -139,7 +156,7 @@ Everything is local. Music mode uses your real microphone only when you turn it 
 - Listening, music, discovery and the other later rituals aren't implemented. Unsupported intent kinds fall back to an idle pose plus readable text.
 - The names (Swarm, Mote, Habitat, Laboratory) remain provisional.
 
-## Next smallest step
+## Next smallest step (as of M4, 2026-12-08)
 
 (Updated after M4.) Try a few typed prompts and the *Proposals* previews in the Lab, then approve or redirect the retrieval performance before M5 builds on it. After that: a director review session: run Demo 1, tune cohesion, elasticity and energy, and save an approved "Mote v1" preset. Then capture reference frames with `?scenario=…&at=…`.
 
