@@ -15,13 +15,15 @@ interface Settings {
   status: Record<Name, boolean> & { stopped: boolean; listening: boolean };
   canPerch: boolean;
   canHear: boolean;
+  /** The natural voices are set up on this computer. */
+  canSpeak: boolean;
   claudeCode: boolean;
   notes: string | null;
   canOpen: number;
   /** What Mote remembers, as saved. */
   memory: string | null;
 }
-type Name = 'wander' | 'quiet' | 'perch' | 'voice' | 'captions' | 'buttons' | 'ears';
+type Name = 'wander' | 'quiet' | 'perch' | 'voice' | 'natural' | 'captions' | 'buttons' | 'ears';
 interface State {
   on: boolean;
   /** Travelling on its own. */
@@ -93,6 +95,7 @@ async function refreshSettings(): Promise<void> {
   for (const [name, box] of boxes) box.checked = name === 'claude-code' ? s.claudeCode : s.status[name];
   boxes.get('perch')!.disabled = !s.canPerch;
   boxes.get('ears')!.disabled = !s.canHear;
+  boxes.get('natural')!.disabled = !s.canSpeak;
   notesPath.textContent = s.notes ?? 'None chosen: Mote answers from its sample notes.';
   forgetNotes.disabled = !s.notes;
   const lines = describeFamiliarity(parseFamiliarity(s.memory), (at) => at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
@@ -187,6 +190,7 @@ else {
       setting('quiet', 'Quiet', 'Company without starting anything, and without sound. Also in the menu.')),
     h('section', {}, h('h2', {}, 'Sound and display'),
       setting('voice', 'Voice', 'Its chirps and hums.'),
+      setting('natural', 'Natural voices for Iris and Void', `Made on this computer, and nothing is sent anywhere. Off, they use the system’s voices. Needs a one-time setup: pnpm voice:setup.${apple ? '' : ' On an older computer they may be slow to start.'}`),
       setting('buttons', 'Buttons above Mote', 'Until Mote quits. Right-clicking Mote does the same.'),
       setting('captions', 'Captions', 'Says in words what Mote is doing. Until Mote quits.')),
     h('section', {}, h('h2', {}, 'Listening'),

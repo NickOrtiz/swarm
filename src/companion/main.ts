@@ -23,6 +23,8 @@ import type { Reminder } from '../app/desk-capabilities';
 import { desktopListener } from '../hosts/desktop/ears';
 import { SoundPlayer } from '../hosts/browser/sound-player';
 import { BrowserSpeech } from '../hosts/browser/speech-synthesis';
+import { IRIS_SPEECH } from '../characters/iris';
+import { NaturalSpeech, webAudioOut } from '../hosts/desktop/natural-voice';
 import { MicrophoneSource } from '../hosts/browser/microphone';
 import { onDeviceListener } from '../hosts/browser/speech';
 import { loadFixtureVault } from '../app/fixture-vault';
@@ -70,6 +72,23 @@ const notes: DesktopNotes | null = invoke
       else world.setKnowledge(vault ?? loadFixtureVault(), vault ? notes : localInbox);
     })
   : null;
+// Iris's and Void's voices: natural ones in the desktop app where they're set up (`pnpm voice:setup`) and
+// the owner wants them, the system's otherwise. Each computer keeps its own setting.
+const NATURAL_KEY = 'swarm.companion.natural';
+let naturalOn = false;
+let naturalReady = false;
+const systemVoice = new BrowserSpeech();
+const guestVoice = invoke ? new NaturalSpeech(invoke, systemVoice, () => naturalOn && naturalReady, webAudioOut(params.has('silent') ? 0 : 1)) : systemVoice;
+function setNatural(on: boolean): void {
+  naturalOn = on;
+  storage.setItem(NATURAL_KEY, on ? 'on' : 'off');
+}
+void invoke?.('voice_state').then((v) => {
+  const s = v as { installed?: unknown; startsOn?: unknown } | null;
+  naturalReady = s?.installed === true;
+  const kept = storage.getItem(NATURAL_KEY);
+  naturalOn = kept ? kept === 'on' : s?.startsOn === true;
+}, () => undefined);
 const world: World = new World({
   deviceName: () => crypto.randomUUID().slice(0, 8),
   remember: (text) => {
@@ -80,7 +99,7 @@ const world: World = new World({
   tuning: prefersReduced ? { ...saved, reducedMotion: true } : { ...saved },
   storage,
   voiceOutput: voicePlayer,
-  speechOutput: new BrowserSpeech(),
+  speechOutput: guestVoice,
   openMicrophone: (deviceId, purpose) => MicrophoneSource.open(deviceId, purpose),
   // In the desktop app, its native on-device ears; in a browser, the browser's (if on-device).
   // ?ears=0 (tests): none, whatever the setting, so a check never opens the microphone.
@@ -360,6 +379,7 @@ function openAsk(): void {
   if (!summoned) summon();
   ask.hidden = false;
   input.focus();
+  if (guestVoice instanceof NaturalSpeech) guestVoice.warm(IRIS_SPEECH);
 }
 function closeAsk(): void {
   input.value = '';
@@ -815,7 +835,7 @@ function explainStayingHome(toggled = false): void {
 if (wanderOn && world.getTuning().reducedMotion) narration.textContent = 'Mote stays home while reduced motion is on.';
 
 // The surface a desktop shell talks to (the Tauri menu bar app, through src/hosts/desktop/bridge.ts).
-const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, perch: perchOn, voice: world.voiceEnabled, captions: captionsOn, buttons: !tools.hidden, ears: world.nameListening.enabled, listening: world.nameListening.active });
+const status = () => ({ summoned, stopped: world.snapshot().state === 'stopped', wander: wanderOn, quiet: world.quiet, perch: perchOn, voice: world.voiceEnabled, natural: naturalOn && naturalReady, captions: captionsOn, buttons: !tools.hidden, ears: world.nameListening.enabled, listening: world.nameListening.active });
 const api = {
   /** Which notes Mote is using, and how many (for the self-test). */
   notes: () => [world.vault?.label ?? null, world.vault?.index.size ?? 0],
@@ -844,7 +864,7 @@ function inputRects(): Array<{ x: number; y: number; w: number; h: number }> {
 const desktop = connectDesktop({ hitTest, status, summon, ask: openAsk, notesChanged: () => notes?.changed(), remindersDue, contextEvent: (raw) => {
   const e = parseContextEvent(raw);
   if (e && world.snapshot().state !== 'stopped') travel.event(e, Date.now());
-}, travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setCaptions, setButtons, setEars: (on) => world.setNameListening(on), forgetMemory: () => world.forgetFamiliarity(), inputRects });
+}, travelState: (raw) => travel.state(raw, Date.now()), travelMessage: (from, raw) => travel.message(from, raw, Date.now()), dismiss, privacyStop, setWander: (on) => setWander(on, true), setQuiet: (on) => setQuiet(on, true), setPerch: (on) => setPerch(on, true), setEnvironment, setVoice: (on) => void setVoice(on), setNatural, setCaptions, setButtons, setEars: (on) => world.setNameListening(on), forgetMemory: () => world.forgetFamiliarity(), inputRects });
 // The notes are read and watched only while Mote is out.
 if (notes) setInterval(() => notes.setActive(summoned && world.snapshot().state !== 'stopped'), 250);
 if (inDesktop && (storage.getItem(VOICE_KEY) ?? 'on') === 'on') void setVoice(true);

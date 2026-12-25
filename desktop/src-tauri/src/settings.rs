@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::devices::write_private;
-use super::{ears, environment, events, launch, vault};
+use super::{ears, environment, events, launch, vault, voice};
 
 fn allowed(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == super::SETTINGS { Ok(()) } else { Err("not for this window".into()) }
@@ -20,6 +20,7 @@ fn page_command(name: &str, on: bool) -> Option<&'static str> {
         "quiet" => ("quiet-on", "quiet-off"),
         "perch" => ("perch-on", "perch-off"),
         "voice" => ("voice-on", "voice-off"),
+        "natural" => ("natural-on", "natural-off"),
         "captions" => ("captions-on", "captions-off"),
         "buttons" => ("buttons-on", "buttons-off"),
         "ears" => ("ears-on", "ears-off"),
@@ -37,6 +38,7 @@ pub fn settings_state(window: WebviewWindow) -> Result<Value, String> {
         "status": status,
         "canPerch": environment::available(),
         "canHear": ears::AVAILABLE,
+        "canSpeak": voice::installed(app),
         "claudeCode": events::on(),
         "notes": vault::root().map(|r| r.display().to_string()),
         "canOpen": launch::count(app),
