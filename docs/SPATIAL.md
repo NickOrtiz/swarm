@@ -195,6 +195,21 @@ Tests: 6 in `tests/touch-recording.test.ts` (round trip replays to the same touc
 
 **Next in Touch:** landing in an open palm (palm facing up, held still) uses the same hand model; needs the director's approval of the behaviour. It fits the "sits on my hand" direction above.
 
+### Landing on your palm (2026-12-24, `PRESENCE.md` B1)
+
+Hold out a flat hand, palm up, and keep it still for half a second.
+
+- **It looks first** (0.7 s), then hops over and lands with a squash. With reduced motion it glides instead of hopping.
+- **Now and then it would rather not** (1 in 4, never twice running): it shows its "no". It won't consider that hand again until you put it away.
+- **It rides your hand**, with a soft shadow under it. Close your hand and it's a grasp, as before.
+- **Tilt your hand** and it slides off that way, wobbles, and goes back to its spot. Pull your hand away and it's left in the air.
+- **It gets off by itself** after 20–50 s, and then rests at least 4 s before landing again.
+- **Only Mote, only when resting:** not while busy, asleep, quiet or behind you, and not while Iris or Void is out. T switches it off with the other touches.
+
+**If it doesn't land,** the HUD shows what it reads: `palm up` (needs 0.5), `flat` (1.45) and `moving` (at most 0.2). The numbers are in `PALM` in `src/spatial/palm.ts`.
+
+**Demo without a camera or a hand:** `pnpm dev`, then `node scripts/palm-demo.mjs`.
+
 ## Personalities on the Stage (2026-12-10)
 
 **I** and **O** (or the buttons) ask for Iris or Void, the same as "talk to Iris" / "meet Void" in the Habitat: the guest forms from Mote's dots where Mote is, introduces itself, and hands back. While a guest is at the front (forming, speaking, leaving), the controller uses **that character's spatial profile**; the HUD shows who is moving. Each profile is tunable in the Laboratory (Stage section → "Movement of"), saved per character.

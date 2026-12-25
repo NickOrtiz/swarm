@@ -72,6 +72,7 @@ export function recordFrame(t: number, char: SpatialPose, person: PersonPose | n
         wrist: pt(h.wrist),
         confidence: keep(h.confidence),
         ...(h.openness === undefined ? {} : { openness: keep(h.openness) }),
+        ...(h.facing ? { facing: { ...h.facing } } : {}),
       })),
     },
     events: events.map((e) => e.kind),
@@ -148,7 +149,7 @@ const isPt = (v: unknown): v is Pt => !!v && typeof v === 'object' && num((v as 
 function parseHand(v: unknown): HandPoint | null {
   const h = v as HandPoint;
   if (!h || typeof h !== 'object' || !num(h.id) || !isPt(h.tip) || !isPt(h.palm) || !isPt(h.wrist) || !num(h.confidence)) return null;
-  return { id: h.id, tip: pt(h.tip), palm: pt(h.palm), wrist: pt(h.wrist), confidence: h.confidence, ...(num(h.openness) ? { openness: h.openness } : {}) };
+  return { id: h.id, tip: pt(h.tip), palm: pt(h.palm), wrist: pt(h.wrist), confidence: h.confidence, ...(num(h.openness) ? { openness: h.openness } : {}), ...(num(h.facing?.up) && num(h.facing.lean) && num(h.facing.flat) ? { facing: { up: h.facing.up, lean: h.facing.lean, flat: h.facing.flat } } : {}) };
 }
 
 function parsePerson(v: unknown): PersonPose | null | undefined {

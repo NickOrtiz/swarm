@@ -1,5 +1,5 @@
-import { FilesetResolver, HandLandmarker, ImageSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
-import { cropInSource, shapeFromCrop, type CropRect, type HandPoint, type HandShape, type PersonPose, type Pt } from '../../spatial';
+import { FilesetResolver, HandLandmarker, ImageSegmenter, PoseLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
+import { cropInSource, palmFacing, shapeFromCrop, type CropRect, type HandPoint, type HandShape, type PalmFacing, type PersonPose, type Pt } from '../../spatial';
 
 /**
  * Local vision with Google MediaPipe Tasks (Apache-2.0): pose landmarks and a
@@ -111,7 +111,7 @@ export class LocalVision {
     const res = this.handTask.detectForVideo(src, t);
     const hands: HandShape[] = [];
     res.landmarks?.forEach((lm, i) => {
-      const shape = toHandShape(lm, mirrored, aspect, res.handedness?.[i]?.[0]?.score ?? 1);
+      const shape = toHandShape(lm, mirrored, aspect, res.handedness?.[i]?.[0]?.score ?? 1, facingOf(res, i, aspect, mirrored));
       if (shape) hands.push(shape);
     });
     return { hands, ms: performance.now() - t0 };
@@ -138,7 +138,7 @@ export class LocalVision {
     const hands: HandShape[] = [];
     res.landmarks?.forEach((lm, i) => {
       // Measured in the (unmirrored, pixel-square) crop, then moved to display coordinates.
-      const shape = toHandShape(lm, false, 1, res.handedness?.[i]?.[0]?.score ?? 1);
+      const shape = toHandShape(lm, false, 1, res.handedness?.[i]?.[0]?.score ?? 1, facingOf(res, i, 1, mirrored));
       if (shape) hands.push(shapeFromCrop(shape, rect, mirrored));
     });
     return { hands, ms: performance.now() - t0 };
@@ -149,6 +149,18 @@ export class LocalVision {
     this.poseTask.close();
     this.seg.close();
   }
+}
+
+/**
+ * Which way the palm faces. The picture given to the model is never mirrored, and its left/right label is
+ * then the person's own hand (checked on MediaPipe's sample photos). Mirrored on screen, the lean flips.
+ */
+function facingOf(res: HandLandmarkerResult, i: number, aspect: number, mirrored: boolean): PalmFacing | undefined {
+  const world = res.worldLandmarks?.[i];
+  const side = res.handedness?.[i]?.[0]?.categoryName;
+  if (!world || (side !== 'Left' && side !== 'Right')) return undefined;
+  const f = palmFacing(world, res.landmarks[i]!.map((p) => ({ x: p.x * aspect, y: p.y })), side === 'Right');
+  return f ? { ...f, lean: mirrored ? -f.lean : f.lean } : undefined;
 }
 
 type Lm = { x: number; y: number; visibility?: number };
@@ -184,7 +196,7 @@ function toPerson(lm: Lm[] | undefined, mirrored: boolean): PersonPose | null {
  * Openness = mean fingertip distance from the wrist over the wrist-to-middle-knuckle distance,
  * measured with x scaled by the aspect so it doesn't depend on the frame shape.
  */
-function toHandShape(lm: Lm[], mirrored: boolean, aspect: number, confidence: number): HandShape | null {
+function toHandShape(lm: Lm[], mirrored: boolean, aspect: number, confidence: number, facing?: PalmFacing): HandShape | null {
   if (lm.length < 21) return null;
   const pt = (i: number): Pt => ({ x: mirrored ? 1 - lm[i]!.x : lm[i]!.x, y: lm[i]!.y });
   const d = (a: number, b: number) => Math.hypot((lm[a]!.x - lm[b]!.x) * aspect, lm[a]!.y - lm[b]!.y);
@@ -193,5 +205,5 @@ function toHandShape(lm: Lm[], mirrored: boolean, aspect: number, confidence: nu
   const reach = ([8, 12, 16, 20].reduce((s, i) => s + d(0, i), 0) / 4) / palmSize;
   const palmIdx = [0, 5, 9, 13, 17];
   const palm = palmIdx.map(pt).reduce((s, p) => ({ x: s.x + p.x / palmIdx.length, y: s.y + p.y / palmIdx.length }), { x: 0, y: 0 });
-  return { wrist: pt(0), palm, openness: reach, confidence };
+  return { wrist: pt(0), palm, openness: reach, confidence, ...(facing ? { facing } : {}) };
 }

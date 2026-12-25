@@ -99,6 +99,9 @@ export function voiceFor(intent: ExpressionIntent): VoiceChoice | null {
       // Caught in a hand: a small surprised sound; bursting free: a happy one.
       if (v === 'grasp') return { kind: 'notice', mood: tweak('notice', { arousal: 0.8, intensity: 0.45 }), key: 'hold', cooldownMs: 5_000 };
       if (v === 'escaped') return { kind: 'celebrate', mood: tweak('celebrate', { arousal: 0.85, intensity: 0.55 }), key: 'escaped', cooldownMs: 4_000 };
+      // Landing on a palm: a small pleased sound; sliding off: a wobbly one.
+      if (v === 'perch') return { kind: 'notice', mood: tweak('notice', { arousal: 0.45, intensity: 0.4 }), key: 'perch', cooldownMs: 8_000 };
+      if (v === 'slipped') return { kind: 'play', mood: tweak('play', { intensity: 0.4 }), key: 'slipped', cooldownMs: 4_000 };
       if (v === 'flung') return { kind: 'celebrate', mood: tweak('celebrate', { arousal: 1, intensity: 0.7 }), key: 'flung', cooldownMs: 2_000 };
       if (v === 'unsquish') return { kind: 'play', mood: tweak('play', { intensity: 0.4 }), key: 'squish', cooldownMs: 3_000 };
       return null;
