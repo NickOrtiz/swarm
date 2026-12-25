@@ -87,8 +87,8 @@ export type InputEvent =
    * intentional pointer gestures on its body): stroking, tickling, holding, squeezing.
    */
   | { type: 'touch.start'; touch: TouchKind }
-  /** The touch ended. A held character may be thrown: velocity in surface widths/heights per second. */
-  | { type: 'touch.end'; touch: TouchKind; fling?: { vx: number; vy: number } }
+  /** The touch ended. A held character may be thrown: velocity in surface widths/heights per second. `slip`: it slid off a hand it was sitting on. */
+  | { type: 'touch.end'; touch: TouchKind; fling?: { vx: number; vy: number }; slip?: true }
   /** The owner started a focus session; the character keeps quiet company until it ends. */
   | { type: 'focus.start'; durationMs: number }
   /** The session ended: its time ran out (completed) or the owner stopped it. */
@@ -107,9 +107,9 @@ export type InputEvent =
 
 /**
  * hold: picked up and dangling (a pointer drag). grasp: held inside a hand (a closed fist on the
- * Stage); letting go is an escape. Characters perform each their own way.
+ * Stage); letting go is an escape. perch: it sits on an open palm, by its own choice. Characters perform each their own way.
  */
-export const TOUCH_KINDS = ['pet', 'tickle', 'hold', 'squish', 'grasp'] as const;
+export const TOUCH_KINDS = ['pet', 'tickle', 'hold', 'squish', 'grasp', 'perch'] as const;
 export type TouchKind = (typeof TOUCH_KINDS)[number];
 export const GAMES = ['catch'] as const;
 export type GameId = (typeof GAMES)[number];

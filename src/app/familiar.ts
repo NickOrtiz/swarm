@@ -141,7 +141,7 @@ function pastimeOf(e: InputEvent): Pastime | null | undefined {
     case 'game.start':
       return 'ball';
     case 'touch.end':
-      return e.touch === 'pet' ? 'calm' : e.touch === 'hold' && !e.fling ? null : 'lively';
+      return e.touch === 'pet' || e.touch === 'perch' ? 'calm' : e.touch === 'hold' && !e.fling ? null : 'lively';
     case 'interaction.poke':
       return null;
     case 'request.start':

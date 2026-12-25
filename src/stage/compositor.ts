@@ -16,6 +16,15 @@ export interface Frame {
   h: number;
 }
 
+/** Where the character touches something: frame coordinates, and how strongly (0..1). */
+export interface Contact {
+  x: number;
+  y: number;
+  amount: number;
+}
+/** The shadow's half-width in character diameters, its height over its width, and its darkness. */
+export const CONTACT_SHADOW = { width: 0.42, flat: 0.3, dark: 0.42 } as const;
+
 /** Fit a video of size vw × vh inside the surface (letterboxed), so OBS gets the whole picture. */
 export function fitFrame(sw: number, sh: number, vw: number, vh: number): Frame {
   const k = Math.min(sw / vw, sh / vh);
@@ -31,6 +40,8 @@ export class Compositor {
   private readonly mctx = this.maskCanvas.getContext('2d')!;
   private hasMask = false;
   backing = true;
+  /** A soft shadow on what the character sits on (frame coordinates), or null. */
+  contact: Contact | null = null;
 
   /** Latest person mask (alpha), in camera orientation. */
   setMask(mask: ImageData | null): void {
@@ -77,6 +88,21 @@ export class Compositor {
       g.addColorStop(1, 'rgba(4, 8, 18, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    const c = this.contact;
+    if (c && c.amount > 0) {
+      const r = dPx * CONTACT_SHADOW.width;
+      ctx.save();
+      ctx.translate(f.x + c.x * f.w, f.y + c.y * f.h);
+      ctx.scale(1, CONTACT_SHADOW.flat);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      const a = CONTACT_SHADOW.dark * Math.min(1, c.amount);
+      g.addColorStop(0, `rgba(4, 8, 18, ${a})`);
+      g.addColorStop(0.5, `rgba(4, 8, 18, ${a * 0.5})`);
+      g.addColorStop(1, 'rgba(4, 8, 18, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.restore();
     }
     const k = dPx / charDiameterPx;
     const side = charLayer.width * k;

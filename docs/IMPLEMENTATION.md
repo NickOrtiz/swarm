@@ -15,7 +15,7 @@ A running log, oldest first: what was built, why, what was verified and what was
 | M10.1 Context events | Built for Claude Code |
 | M10.2 Several places | Mac ↔ Linux built (`TRAVEL.md`). Android on hold |
 | Daily assistant (`ASSISTANT.md`) | U1, U2 and U4 built. U0's soak, U3 (a week of real use) and U5 remain |
-| Camera Stage (`SPATIAL.md`) | In progress. Palm landing and contact shadows (`PRESENCE.md`) not built |
+| Camera Stage (`SPATIAL.md`) | In progress. Palm landing and its contact shadow (`PRESENCE.md`, B1 and A3) built, not yet tried with a real hand |
 
 The sections from here to "M4 — Communication" describe the first build (M0–M4, 2026-12-08).
 
@@ -2372,3 +2372,21 @@ Rules in `TRAVEL.md`, "What it remembers".
 ## Petting ends by itself (2026-12-22, branch `petting-ends`)
 
 Petting and tickling ended only on a later pointer movement near Mote. Leaving quickly, or resting the pointer, could mean none came: Mote stayed in its petted pose, and the petting wasn't remembered. Both now end about 0.6 s after the last movement. Found while the director tried familiarity; the bug is older. Tested in `tests/familiarity.test.ts`.
+
+## Landing on your palm (2026-12-24, branch `palm-landing`)
+
+B1 and A3 of `PRESENCE.md`. What it does and its numbers: `SPATIAL.md`, "Landing on your palm".
+
+- **`src/spatial/palm.ts`:** `palmFacing` (which way a palm faces, from the hand model's 3D points) and `PalmPerch` (notice, hop, sit, slide or hop off). Seeded, with no camera or DOM, and nothing about Mote.
+- **Core:** a new touch, `perch`, and `slip` on its end. Mote's performances are `perch` and `slipped`; each has a text version and a small sound.
+- **Contact shadow** in both renderers.
+- **Poke, pet and grasp:** their rules are unchanged, with two exceptions. The hand Mote sits on doesn't pet or poke it, and a palm-up hand, seen edge-on, isn't taken for a fist.
+
+**Verified on the Mac:** `tests/palm.test.ts` (made-up hands); `scripts/palm-demo.mjs` (the real Stage page with a made-up hand, in Canvas 2D; the shadow matches in WebGL); `scripts/stage-smoke.mjs`. The left/right convention was checked with the real hand model on MediaPipe's sample photos.
+
+**Not verified:** a real palm held up to a camera. On the sample photos (each also turned 90°) the 3D direction was right for the four hands showing a right hand's back or a palm, but unsteady and sometimes wrong for the two showing a left hand's back. None showed a palm facing up. The thresholds are guesses until then.
+
+**Limits:**
+- The shadow is a fixed ellipse at the palm's centre. It isn't cut to the hand's outline, and Mote is never hidden behind your fingers.
+- The hand model now also runs, about 4 times a second, when a hand is up to 6 radii away and Mote is resting. The cost on camera hasn't been measured.
+- Dents where you touch (B3) aren't built.

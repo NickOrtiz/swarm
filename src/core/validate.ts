@@ -141,6 +141,10 @@ export function parseInputEvent(raw: unknown): InputEvent {
       return { type, touch: raw.touch as TouchKind };
     case 'touch.end': {
       if (!TOUCH_KINDS.includes(raw.touch as TouchKind)) throw new ValidationError('invalid touch');
+      if (raw.slip !== undefined) {
+        if (raw.slip !== true || raw.touch !== 'perch' || raw.fling !== undefined) throw new ValidationError('slip is for a perch only');
+        return { type, touch: raw.touch, slip: true };
+      }
       if (raw.fling === undefined) return { type, touch: raw.touch as TouchKind };
       const f = raw.fling;
       const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 20;

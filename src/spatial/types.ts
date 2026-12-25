@@ -9,6 +9,16 @@ export interface Pt {
   y: number;
 }
 
+/** Which way a palm faces, from the hand model. A guess from one camera: noisy. */
+export interface PalmFacing {
+  /** 1 = straight up, 0 = sideways or towards the camera, -1 = down. */
+  up: number;
+  /** Tipping to the side, as shown on screen: -1 left, 1 right. */
+  lean: number;
+  /** Fingertip reach over palm size, measured in 3D (so an edge-on hand doesn't look closed). */
+  flat: number;
+}
+
 /** A hand, coarsely (from body pose: wrist, index and pinky), in display coordinates. */
 export interface HandPoint {
   /** Which of the person's hands (stable while it stays visible): 0 or 1. */
@@ -25,6 +35,7 @@ export interface HandPoint {
    * palm size (about 2 open, about 1 a fist). Undefined when unknown.
    */
   openness?: number;
+  facing?: PalmFacing;
 }
 
 /** A hand seen by a hand model (finer than the pose's hand points), in display coordinates. */
@@ -35,6 +46,7 @@ export interface HandShape {
   /** Fingertip reach over palm size: about 2 open, about 1 a fist. */
   openness: number;
   confidence: number;
+  facing?: PalmFacing;
 }
 
 /** The parts of a tracked person the spatial layer uses (display coordinates). */
