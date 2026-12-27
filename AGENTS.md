@@ -24,3 +24,14 @@ Build Swarm as a reusable platform for embodied intelligence. Mote, a nonverbal 
 ## Definition of done for each milestone
 
 Working implementation, a reproducible demo, tests appropriate to the milestone, documentation updated, limitations stated, and no avoidable regressions to character or privacy behavior.
+
+## Hangar status
+
+Hangar (the project dashboard) reads `HANGAR.md` at the root of this repository. Before you finish a session that changed something, update it:
+
+- Rewrite **Left off** (2-4 plain sentences) and **Next** (most important first). Replace old text; this is not a log.
+- Tick a milestone only when it was actually verified. Never infer it from commits.
+- Set `health` honestly. Change `stage` or `mode` only when the owner says so.
+- Follow the format in the comment at the top of the file, and keep the section names.
+- No secrets, addresses, private paths or personal details. If this repository is public, so is the file.
+- This does not replace the other status documents here, and it is not permission to commit or push.
