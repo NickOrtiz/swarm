@@ -22,10 +22,10 @@ A small particle creature that lives on your desktop, finds notes and plays alon
 Make Mote worth having around every day.
 
 ## Left off
-Natural voices for Iris and Void are merged. Landing on an open palm is built and waiting in a pull request; it hasn't been tried with a real hand on camera.
+Natural voices for Iris and Void are merged. Landing on an open palm is merged too, with its tests and browser checks passing; it hasn't been tried with a real hand on camera.
 
 ## Next
-- Try the palm landing on camera, then merge pull request 47
+- Try the palm landing with a real hand on camera
 - Test a reminder that follows you between computers
 - Check the settings window on Linux
 
