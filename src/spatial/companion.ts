@@ -76,7 +76,7 @@ const CLEAR_RADIUS = 0.65;
 /** The largest bump a poke or a throw can give (normalized units per second). */
 const NUDGE_MAX = 2.5;
 /** Carried: how far above the hand it rides, in character diameters. */
-const CARRY_LIFT = 0.45;
+export const CARRY_LIFT = 0.45;
 /** Below this, a pose is not trusted. */
 const MIN_CONFIDENCE = 0.4;
 /** Hold still this long after tracking drops before settling somewhere safe. */

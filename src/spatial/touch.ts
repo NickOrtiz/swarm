@@ -73,6 +73,9 @@ export const HAND_GESTURES: Partial<GestureConfig> = {
   tickleReversals: Number.POSITIVE_INFINITY,
 };
 
+/** A palm facing up at least this much is seen nearly edge-on. */
+const PALM_UP = 0.4;
+
 /**
  * Give each pose hand the openness of the hand-model hand nearest its wrist (each used once),
  * within `maxDist` (normalized display units). Pure: returns a new pose.
@@ -92,7 +95,9 @@ export function attachOpenness(person: PersonPose, shapes: readonly HandShape[],
     });
     if (best < 0) return h;
     const [s] = free.splice(best, 1);
-    return { ...h, openness: s!.openness };
+    const f = s!.facing;
+    // Palm up, the camera sees the hand edge-on and it looks half closed: go by its 3D shape.
+    return { ...h, openness: f && f.up > PALM_UP ? Math.max(s!.openness, f.flat) : s!.openness, ...(f ? { facing: f } : {}) };
   });
   return { ...person, hands };
 }
@@ -166,6 +171,8 @@ export class HandTouch {
    * huddle and start swirling before the grab. 0 while held (the grasp takes over) or with no hand.
    */
   cupping = 0;
+  /** The hand the character sits on (or is hopping to): it can close around it, but doesn't poke or pet it. */
+  perchedOn: number | null = null;
   private prevNear: { t: number; id: number; x: number; y: number } | null = null;
 
   constructor(private readonly aspect = 16 / 9) {}
@@ -263,7 +270,7 @@ export class HandTouch {
     let near: { id: number; x: number; y: number; d: number } | null = null;
     for (const hand of person?.hands ?? []) {
       const h = this.hands.get(hand.id);
-      if (!h) continue;
+      if (!h || hand.id === this.perchedOn) continue;
       const p = h.palmAt;
       const d = Math.hypot(p.x, p.y);
       if (!near || d < near.d) near = { id: hand.id, ...p, d };
@@ -346,7 +353,7 @@ export class HandTouch {
     while (h.tips.length && t - h.tips[0]!.t > HAND_TOUCH.pokeWindowMs) h.tips.shift();
 
     // Poke: in from outside, quickly, heading for the centre. Not while being petted or held.
-    if (this.petting || this.holdHand !== null || t - this.lastPoke < HAND_TOUCH.pokeRefractoryMs) return;
+    if (hand.id === this.perchedOn || this.petting || this.holdHand !== null || t - this.lastPoke < HAND_TOUCH.pokeRefractoryMs) return;
     const now = h.tips.at(-1)!;
     if (Math.hypot(now.x, now.y) > HAND_TOUCH.pokeInto) return;
     const from = h.tips.find((s) => Math.hypot(s.x, s.y) > HAND_TOUCH.pokeFrom);

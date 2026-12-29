@@ -593,6 +593,37 @@ function touchPose(ctx: PerformanceContext): Pose {
     case 'grasp':
       // Inside a hand: packed in and hidden, squirming; strays try to get out (the body does those).
       return { ...NEUTRAL, enclosed: 1, jitter: 0.2, liveliness: 1.3, brightness: 1 };
+    case 'perch': {
+      // Lands on an open palm: squashes on contact, springs, then sits a little flat, looking about.
+      const land = keyframes(
+        Math.min(1, t / 0.75),
+        [
+          { p: 0, sx: 0.94, sy: 1.08 },
+          { p: 0.16, sx: 1.28, sy: 0.72, oy: 0.24, brightness: 1 },
+          { p: 0.42, sx: 0.93, sy: 1.1, oy: -0.08 },
+          { p: 0.7, sx: 1.12, sy: 0.89, oy: 0.1 },
+          { p: 1, sx: 1.07, sy: 0.94, oy: 0.06, brightness: 0.95 },
+        ],
+        NEUTRAL,
+      );
+      return { ...land, tilt: 0.05 * seg(t, 0.75, 2) * Math.sin(t * 0.9), liveliness: 0.7, breathe: 1.2, smile: 0.8 * seg(t, 0.8, 1.3) * (1 - seg(t, 2.8, 3.4)) };
+    }
+    case 'slipped': {
+      // The hand tipped: a slide, arms-out wobble in the air, then composed again.
+      const way = ctx.variation < 0.5 ? 1 : -1;
+      return keyframes(
+        p,
+        [
+          { p: 0, sx: 1.07, sy: 0.94, oy: 0.06 },
+          { p: 0.15, sx: 0.88, sy: 1.18, tilt: 0.35 * way, jitter: 0.25, brightness: 1 },
+          { p: 0.35, sx: 1.12, sy: 0.9, tilt: -0.3 * way, jitter: 0.15 },
+          { p: 0.52, sx: 0.98, sy: 1.03, tilt: 0.2 * way, jitter: 0 },
+          { p: 0.7, tilt: -0.1 * way, sx: 1, sy: 1 },
+          { p: 1, tilt: 0, sx: 1, sy: 1, oy: 0, brightness: 0.88 },
+        ],
+        NEUTRAL,
+      );
+    }
     case 'escaped': {
       // Bursts out of the hand (the body gives the dots their outward kick), overshoots,
       // regroups, shakes itself off, and looks pleased with itself.

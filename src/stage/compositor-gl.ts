@@ -1,6 +1,6 @@
 import type { LensDraw } from '../characters/mote';
 import type { SpatialPose } from '../spatial';
-import { fitFrame, type Frame } from './compositor';
+import { CONTACT_SHADOW, fitFrame, type Contact, type Frame } from './compositor';
 
 /**
  * Stage compositing on the GPU (WebGL2 renderer test). Same picture as the
@@ -44,6 +44,8 @@ uniform bool u_hasVideo;
 uniform bool u_mirror;
 uniform float u_behind;   // 0..1, 0 = no cut-out
 uniform vec3 u_backing;   // cx, cy, r (framebuffer px); r = 0 → off
+uniform vec4 u_contact;   // cx, cy, half-width (framebuffer px), darkness; darkness = 0 → off
+uniform float u_contactFlat;
 uniform vec4 u_lens;      // cx, cy, Einstein radius (framebuffer px), amount; amount = 0 → off
 uniform float u_lensShadow; // shadow radius (framebuffer px)
 out vec4 o;
@@ -74,6 +76,10 @@ void main() {
     float a = t < 0.55 ? mix(0.42, 0.22, t / 0.55) : t < 1.0 ? mix(0.22, 0.0, (t - 0.55) / 0.45) : 0.0;
     col = mix(col, vec3(4.0, 8.0, 18.0) / 255.0, a);
   }
+  if (u_contact.w > 0.0) {
+    vec2 q = (px - u_contact.xy) / vec2(u_contact.z, u_contact.z * u_contactFlat);
+    col = mix(col, vec3(4.0, 8.0, 18.0) / 255.0, u_contact.w * max(0.0, 1.0 - length(q)));
+  }
   vec4 ch = texelFetch(u_char, ivec2(gl_FragCoord.xy), 0);
   col = min(vec3(1.0), ch.rgb + col * (1.0 - ch.a));
   if (u_behind > 0.0 && u_hasVideo && inFrame) {
@@ -86,6 +92,8 @@ void main() {
 export class GlCompositor {
   readonly gl: WebGL2RenderingContext;
   backing = true;
+  /** A soft shadow on what the character sits on (frame coordinates), or null. */
+  contact: Contact | null = null;
   /** Bend the video around a figure with an unlit centre (Void). */
   lensing = true;
   private readonly program: WebGLProgram;
@@ -109,7 +117,7 @@ export class GlCompositor {
     if (!gl) throw new Error(why || 'WebGL2 is not available');
     this.gl = gl;
     this.program = link(gl, VS, FS);
-    for (const n of ['u_video', 'u_char', 'u_mask', 'u_size', 'u_frame', 'u_hasVideo', 'u_mirror', 'u_behind', 'u_backing', 'u_lens', 'u_lensShadow']) this.u[n] = gl.getUniformLocation(this.program, n);
+    for (const n of ['u_video', 'u_char', 'u_mask', 'u_size', 'u_frame', 'u_hasVideo', 'u_mirror', 'u_behind', 'u_backing', 'u_contact', 'u_contactFlat', 'u_lens', 'u_lensShadow']) this.u[n] = gl.getUniformLocation(this.program, n);
     this.vao = gl.createVertexArray()!;
     this.videoTex = texture(gl, gl.LINEAR);
     this.maskTex = texture(gl, gl.LINEAR);
@@ -202,6 +210,9 @@ export class GlCompositor {
     gl.uniform1i(u.u_mirror!, mirrored ? 1 : 0);
     gl.uniform1f(u.u_behind!, hasVideo && this.hasMask ? Math.min(1, Math.max(0, pose.behind > 0.01 ? pose.behind : 0)) : 0);
     gl.uniform3f(u.u_backing!, cx * dpr, cy * dpr, this.backing ? dPx * 1.1 * dpr : 0);
+    const c = this.contact;
+    gl.uniform4f(u.u_contact!, (f.x + (c?.x ?? 0) * f.w) * dpr, (f.y + (c?.y ?? 0) * f.h) * dpr, dPx * CONTACT_SHADOW.width * dpr, c ? CONTACT_SHADOW.dark * Math.min(1, Math.max(0, c.amount)) : 0);
+    gl.uniform1f(u.u_contactFlat!, CONTACT_SHADOW.flat);
     const L = this.lensing && hasVideo ? lens : null;
     if (L) gl.uniform4f(u.u_lens!, xf.ox + L.x * xf.k, xf.oy + L.y * xf.k, L.einstein * xf.k, Math.min(1, Math.max(0, L.amount)));
     else gl.uniform4f(u.u_lens!, 0, 0, 0, 0);

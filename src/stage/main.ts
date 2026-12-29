@@ -21,7 +21,7 @@ import { wikipedia } from '../hosts/browser/wikipedia';
 import { fetchReleases } from '../hosts/browser/github';
 import { IRIS_SPATIAL } from '../characters/iris';
 import { VOID_SPATIAL } from '../characters/void';
-import { attachOpenness, handCrop, CompanionController, HAND_TOUCH, HandTouch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
+import { attachOpenness, handCrop, CompanionController, HAND_TOUCH, HandTouch, PALM, PalmPerch, sanitizeSpatialProfile, type SpatialProfile, type HandShape, type PersonPose, spatialProfileKey, type SpatialIntent, type SpatialPose, type VisionObservation } from '../spatial';
 import { Compositor } from './compositor';
 import { GlCompositor } from './compositor-gl';
 import { maskOccupancy } from './occupancy';
@@ -160,6 +160,8 @@ function syncMover(): void {
 }
 /** Poke and pet with your hands (docs/SPATIAL.md, Touch). T switches it off and on. */
 const touch = new HandTouch();
+/** Hold out a flat, still palm, facing up, and Mote may land on it (docs/PRESENCE.md, B1). */
+const palm = new PalmPerch(Number(params.get('seed') ?? Date.now()));
 /** How hard a poke bumps the character (frame widths per second). */
 const POKE_BUMP = 0.6;
 // Movement tuned in the Laboratory (another window) applies here at once.
@@ -198,6 +200,9 @@ const state = {
 const HAND_INTERVAL_MS = 100;
 /** "Near": a pose hand within this many character radii. */
 const HAND_NEAR_RADII = 3;
+/** A hand further off may still be holding out a palm: a slower look, only while Mote could take it up. */
+const PALM_INTERVAL_MS = 220;
+const PALM_WILLING: ReadonlySet<string> = new Set(['idle', 'curious']);
 const FRAME_ASPECT = 16 / 9;
 /** A person mask older than this is not used to decide behind / in front (the pose outline is). */
 const MASK_FRESH_MS = 250;
@@ -316,8 +321,8 @@ function nearestHand(person: PersonPose | null, p: SpatialPose) {
 }
 
 /** Is a pose hand within reach of the character (so the hand model is worth running)? */
-function handNear(person: PersonPose | null, p: SpatialPose): boolean {
-  const r = (p.size / 2) * HAND_NEAR_RADII;
+function handNear(person: PersonPose | null, p: SpatialPose, radii = HAND_NEAR_RADII): boolean {
+  const r = (p.size / 2) * radii;
   return (person?.hands ?? []).some((h) => Math.hypot(h.palm.x - p.x, (h.palm.y - p.y) / FRAME_ASPECT) < r);
 }
 
@@ -326,7 +331,7 @@ function handNear(person: PersonPose | null, p: SpatialPose): boolean {
  * position goes to the runtime as a pointer over Mote's own drawing layer.
  */
 function sendAttention(pose: SpatialPose, L: number): void {
-  const a = touch.attention;
+  const a = palm.attention ?? touch.attention;
   const now = performance.now();
   if (!a) {
     if (state.attending) world.dispatch({ type: 'pointer.leave' });
@@ -350,9 +355,25 @@ function stageTouch(t: 'pet' | 'hold'): 'pet' | 'grasp' {
   return t === 'hold' ? 'grasp' : 'pet';
 }
 
+/** Mote could take up an offered palm: resting, and nobody else at the front. */
+function palmWilling(): boolean {
+  return PALM_WILLING.has(world.snapshot().state) && !world.guest.active && !world.quiet && touch.touching === null;
+}
+/** A push as it leaves a palm (frame widths per second); the spring brings it back. */
+const SLIDE = 0.35;
+/** Off the palm without a word: something else has hold of it. */
+function stepOff(): void {
+  if (palm.state === 'on') world.dispatch({ type: 'touch.end', touch: 'perch' });
+  palm.reset();
+  touch.perchedOn = null;
+}
+
 /** End a touch in progress (camera stopped, touch switched off). */
 function releaseTouch(): void {
   if (touch.touching) world.dispatch({ type: 'touch.end', touch: stageTouch(touch.touching) });
+  if (palm.state === 'on') world.dispatch({ type: 'touch.end', touch: 'perch' });
+  palm.reset();
+  touch.perchedOn = null;
   if (state.attending) world.dispatch({ type: 'pointer.leave' });
   state.attending = false;
   companion.carry(null);
@@ -476,8 +497,8 @@ startLoop((dt) => {
     const needHands =
       touch.enabled &&
       p !== null &&
-      performance.now() - state.handShapes.at >= HAND_INTERVAL_MS &&
-      (touch.touching === 'hold' || handNear(state.lastPerson, p));
+      ((performance.now() - state.handShapes.at >= HAND_INTERVAL_MS && (touch.touching === 'hold' || palm.state !== 'away' || handNear(state.lastPerson, p))) ||
+        (performance.now() - state.handShapes.at >= PALM_INTERVAL_MS && palmWilling() && handNear(state.lastPerson, p, PALM.reach)));
     state.visionTick++;
     // Pose every other frame; the frames between go to the mask and/or the hand model.
     const odd = state.visionTick % 2 === 1;
@@ -526,6 +547,7 @@ startLoop((dt) => {
         companion.nudge(e.dir.x * POKE_BUMP, e.dir.y * POKE_BUMP);
         state.lastTouch = 'poked';
       } else if (e.kind === 'start') {
+        if (e.touch === 'hold' && palm.handId !== null) stepOff(); // the hand it sits on closed around it
         world.dispatch({ type: 'touch.start', touch: stageTouch(e.touch) });
         if (e.touch === 'pet') companion.attending = true;
         state.lastTouch = e.touch === 'pet' ? 'petting' : 'held';
@@ -543,6 +565,28 @@ startLoop((dt) => {
       }
     }
   }
+
+  if (obs) {
+    const open = touch.enabled && pose.tracking === 'ok' && !pose.crossing && pose.behind === 0 && touch.touching !== 'hold' && !world.guest.active;
+    palm.calm = Boolean(world.getTuning().reducedMotion);
+    for (const e of palm.update(obs.t, pose, obs.person, open, palmWilling())) {
+      state.lastTouch = e.kind === 'off' ? `off your palm (${e.why})` : `palm: ${e.kind}`;
+      if (e.kind === 'decline') world.decline(`${world.characterName} looks at your hand, and would rather not just now.`);
+      else if (e.kind === 'land') world.dispatch({ type: 'touch.start', touch: 'perch' });
+      else if (e.kind === 'off') {
+        if (e.landed) world.dispatch({ type: 'touch.end', touch: 'perch', ...(e.why === 'slip' ? { slip: true as const } : {}) });
+        companion.carry(null);
+        if (e.why === 'slip') companion.nudge(e.dir * SLIDE, SLIDE);
+        else if (e.why === 'bored') companion.nudge(0, -SLIDE);
+      }
+    }
+    touch.perchedOn = palm.handId;
+  }
+  // Every drawn frame, so a hop is smooth between looks at the camera. (In a fist, touch does the carrying.)
+  const onPalm = palm.target(performance.now());
+  if (onPalm) companion.carry(onPalm);
+  comp.contact = palm.shadow(pose);
+  if (gpu) gpu.comp.contact = comp.contact;
 
   // Mote draws itself into a square layer sized so it renders near 1:1 on screen.
   const frameW = Math.min(surface.width, (surface.height * 16) / 9);
@@ -586,6 +630,7 @@ startLoop((dt) => {
       world.brainShown ? `brain (U) · details ${world.brainDetail ? 'on' : 'off'} (Y)` : '',
       `sound ${world.voiceEnabled ? 'on' : 'off'}${world.voiceEnabled && performance.now() - caption.at < 2500 ? ` · ${caption.text}` : ''}`,
       `touch ${touch.enabled ? 'on' : 'off'}${touch.touching ? ` · ${touch.touching === 'hold' ? 'held' : 'petting'}` : state.lastTouch ? ` · last: ${state.lastTouch}` : ''} · hands ${obsHands}${handGrips()}`,
+      palm.state !== 'away' ? `palm: ${palm.state}` : palm.readout ? `palm up ${palm.readout.up.toFixed(2)} (≥${PALM.offerUp}) · flat ${palm.readout.flat.toFixed(2)} (≥${PALM.open}) · moving ${palm.readout.speed.toFixed(2)} (≤${PALM.stillSpeed})` : '',
       `hand model (${state.vision?.handMode ?? '—'}) ${performance.now() - state.handShapes.at < 1000 ? `${s.handRate.toFixed(0)}/s · found ${Math.round(s.handFoundRate * 100)}%` : 'idle'} · tracking ${s.handTrackMs ? `${s.handTrackMs.toFixed(0)} ms` : '—'} · searching ${s.handSearchMs ? `${s.handSearchMs.toFixed(0)} ms` : '—'}`,
       `distance ${pose.userDepth === null ? 'measuring…' : `×${pose.userDepth.toFixed(2)} of start (R resets)`}`,
       state.error ? `error: ${state.error}` : '',
@@ -599,7 +644,7 @@ refreshUi();
 setRenderer(params.get('renderer') === 'webgl');
 void fillCameras();
 // For tests and the smoke run (no secrets here): read-only stage state.
-(window as unknown as { swarmStage: unknown }).swarmStage = { state, world, companion, start: startCamera, stop: stopCamera, setRenderer: (webgl: boolean) => (state.renderer === 'webgl') !== webgl && switchRenderer() };
+(window as unknown as { swarmStage: unknown }).swarmStage = { state, world, companion, palm, start: startCamera, stop: stopCamera, setRenderer: (webgl: boolean) => (state.renderer === 'webgl') !== webgl && switchRenderer() };
 
 function parseJson(s: string | null): unknown {
   try {
